@@ -119,6 +119,9 @@ def _decide(request, checks: tuple, agent: dict | None) -> PolicyDecision:
             return refusal
 
     asked: PolicyDecision | None = None
+    if request.actor.startswith("agent:") and request.level in ((agent or {}).get("approvals") or ()):
+        asked = PolicyDecision(ASK, f"Stufe '{LEVEL_LABELS[request.level]}' braucht deine Freigabe (Vertrag).",
+                               "agent.approval")
     allowed: PolicyDecision | None = None
     for check in checks:
         result = check(request)

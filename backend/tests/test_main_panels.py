@@ -394,3 +394,24 @@ def test_function_test_answers_with_checks_and_can_be_switched_off(tmp_path):
     assert ask(off, {"type": "function_test"}) == [
         {"type": "function_test_result", "checks": [], "ready": True, "skipped": True}]
     off.local.ask.assert_not_called()
+
+
+def test_agents_panel_saves_tests_and_audits_through_the_policy_engine():
+    """27.3, 28.1 (2026-11-18): anlegen, aktivieren, testen, exportieren — jede Änderung im Audit-Protokoll."""
+    core = make_core()
+    info = ask(core, {"type": "agents_get"})[0]
+    assert info["type"] == "agents_info" and info["enabled"] is True
+    assert {"trinity", "code"} <= {a["id"] for a in info["agents"]} and info["catalog"]["levels"]
+    saved = ask(core, {"type": "agent_save", "agent": {"name": "Leser", "levels": ["read"],
+                                                         "memory_areas": {"Fakten": "read"}}})[0]
+    assert saved["ok"] is True and "Leser" in saved["message"]
+    assert json.loads(Path(config.SETTINGS_PATH).read_text(encoding="utf-8"))["agents"]["custom"][0]["id"] == "leser"
+    assert ask(core, {"type": "agent_op", "op": "status", "id": "leser", "status": "active"})[0]["ok"] is True
+    rows = {r["what"]: r["decision"] for r in ask(core, {"type": "agent_op", "op": "test", "id": "leser"})[0]["rows"]}
+    assert rows["Gedächtnis Fakten lesen"] == "allow" and rows["Stufe Daten ändern"] == "deny"
+    assert '"trinity_agent": 1' in ask(core, {"type": "agent_op", "op": "export", "id": "leser"})[0]["json"]
+    assert ask(core, {"type": "agent_op", "op": "status", "id": "code", "status": "paused"})[0]["ok"] is False
+    audit = ask(core, {"type": "audit_get"})[0]
+    assert [e["action"] for e in audit["entries"]][:2] == ["agent.status", "agent.save"]
+    off = make_core(agents={"enabled": False})
+    assert ask(off, {"type": "agent_save", "agent": {"name": "X"}})[0]["ok"] is False

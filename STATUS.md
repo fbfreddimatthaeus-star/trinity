@@ -21,7 +21,20 @@
   - Die Schleuse fragt im Kontext Personal, weil die Modellwahl den HUD-Kontext noch nicht kennt (18.4 offen). Der Workflow-Pilot im Kontext Work läuft noch nicht über `decide`.
   - Die Policy Engine lässt sich nicht abschalten (Sicherheitskern). Die Schleuse bleibt über `data_gate.enabled` schaltbar, das Protokoll vermerkt dann `data_gate.off`.
   - Aufbewahrung des Audit-Protokolls im Kontext Personal: unbegrenzt, lesen darf nur der Nutzer (OE-13).
-- **Nächster Schritt:** Schritt 14, Agentenverwaltung mit Agent Contract (27.3, 28.1).
+- **Schritt 14, Agentenverwaltung mit Agent Contract (27.3, 28.1), PROTOTYP:**
+  - `backend/services/agent_registry.py` (neu): sechs eingebaute Agenten (Trinity, Recherche, Lernen, Ziele, Coding-Agent, Selbstentwicklung), nur lesbar, Status aus ihrem Feature-Schalter. Eigene Agenten mit Vertrag: Id, Version, Eigentümer, Herkunft, Zweck, Stufen, Modelle, Werkzeuge, Gedächtnisbereiche, Ein- und Ausgabeformat, Abnahme, Grenzen (Kosten, Laufzeit), Wiederholungen, Freigaben (`validate`).
+  - Anlegen (startet pausiert), Bearbeiten mit bis zu 10 Versionen, Wiederherstellen, Aktivieren, Pausieren, Abschalten, Duplizieren, Exportieren und Importieren als JSON. „Testen“ fragt die Policy Engine je Stufe, Modell, Werkzeug und Gedächtnisbereich, ohne Audit-Zeile.
+  - Jede Änderung läuft als Stufe Verwalten durch die Policy Engine und steht im Audit-Protokoll. Ein Agent oder Trinity kann keinen Vertrag ändern. Stufen, die der Vertrag unter „Freigaben“ nennt, fragen nach (`agent.approval`), ein Prüfschritt kann trotzdem ablehnen.
+  - Panel Agenten (`electron/renderer/panel-agents.js`, Rail-Knopf, Hilfetext) mit den letzten 30 Audit-Zeilen. WS `agents_get`, `agent_save`, `agent_op`, `audit_get`. Einstellung `agents.enabled` (Standard an), `agents.custom`.
+  - Schutzliste der Selbstentwicklung um `agent_registry.py` erweitert.
+  - Tests: `backend/tests/test_agent_registry.py` (9, neu), `test_policy_engine.py` (+1, Freigabe im Vertrag), `test_main_panels.py` (+1, Panel speichert, testet und protokolliert über die Engine), Electron (Panel-Struktur, Hilfe).
+  - Prüfung: Backend 3701 bestanden (1 übersprungen), Electron 666 von 666, Dateiscan 0 Funde, Hashes vorher und nachher gleich, `logs/audit.jsonl` von den Tests nicht angelegt.
+  - Gefundener Fehler: Ein Test erwartete, dass der Agententest gar kein Audit-Protokoll anlegt. Anlegen und Statuswechsel davor protokollieren aber richtig. Der Test zählt jetzt die Zeilen vorher und nachher.
+- **Annahmen (Schritt 14):**
+  - Eingebaute Agenten beschreiben den Ist-Stand. Die Engine prüft sie noch nicht über ihren Vertrag, sie laufen wie bisher über ihre eigenen Prüfungen.
+  - Eigene Agenten laufen noch nicht selbstständig. Der Vertrag und der Test zeigen, was sie dürften.
+  - `agents.enabled` schaltet nur die Verwaltung ab. Die Policy Engine bleibt immer an. Das HUD handelt als Akteur `user`.
+- **Nächster Schritt:** Schritt 15, Gedächtnis-Zugriff je Agent (PE-5, 27.2).
 
 ## Stand 2026-11-17, vierter Auftrag (Zieldatei Abschnitte 26–34, Produktreife)
 

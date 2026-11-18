@@ -92,6 +92,7 @@ SELF_DEV_PROTECTED_PATHS = {
     "backend/services/sleep_review.py",            # 11.6: Belegprüfung der Korrekturen an den Fakten
     "backend/services/policy_engine.py",           # ADR 0003: Entscheidung und Audit — nie von Trinity selbst
     "backend/services/file_access.py",             # Ordner-Freigaben, die die Policy Engine prüft
+    "backend/services/agent_registry.py",          # Agent Contracts (28.1): ein Agent erweitert sich nie selbst
     "backend/run_supervised.py",
     "config/settings.json",
     "config/settings.example.json",

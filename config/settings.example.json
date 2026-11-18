@@ -166,6 +166,10 @@
   "workflows": {
     "enabled": true
   },
+  "agents": {
+    "enabled": true,
+    "custom": []
+  },
   "backup": {
     "enabled": true
   },

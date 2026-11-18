@@ -99,6 +99,16 @@ def test_an_agent_can_never_administer_even_if_its_contract_says_so():
     assert decision.rule_id == "actor.user_only"
 
 
+def test_a_level_the_contract_marks_for_approval_asks_and_a_check_can_still_deny():
+    agent = {**AGENT, "approvals": ["external"]}
+    call = dict(actor="agent:rechercheur", level="external", action="model.call", resource="groq/openai/gpt-oss-120b")
+    decision = pe.decide(req(**call), agent=agent, audit=False)
+    assert decision.action == pe.ASK and decision.rule_id == "agent.approval"
+    deny = lambda _r: (pe.DENY, "Schleuse", "data_gate.blocked")  # noqa: E731
+    assert pe.decide(req(**call), checks=(deny,), agent=agent, audit=False).action == pe.DENY
+    assert pe.decide(req(actor="agent:rechercheur"), agent=agent, audit=False).allowed   # Lesen ohne Freigabe
+
+
 # --- Persönlicher Kontext: dieselben Ergebnisse wie vor der Engine -------------------------------------------
 
 GATE_SETTINGS = [

@@ -18,7 +18,7 @@ const railIds = [...html.matchAll(/class="rail-btn[^"]*"[^>]*data-panel="([a-z]+
 
 describe("Hilfe je Panel — Texte", () => {
   it("jedes Panel der Leiste hat einen Hilfetext, und es gibt keinen ohne Panel", () => {
-    assert.equal(railIds.length, 17);
+    assert.equal(railIds.length, 18);
     for (const id of railIds) assert.ok(Help.text(id).length > 40, `Hilfe fehlt: ${id}`);
     assert.deepEqual(Object.keys(Help.TEXTS).sort(), [...railIds].sort());
   });

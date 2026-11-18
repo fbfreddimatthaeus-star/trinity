@@ -452,6 +452,11 @@ PANEL_WS_HANDLERS = {
     "workflow_start": "_ws_workflow_start",
     "workflow_decide": "_ws_workflow_decide",
     "workflow_cancel": "_ws_workflow_cancel",
+    # 2026-11-18 (Zieldatei 27.3, 28.1): Agentenverwaltung und Audit-Protokoll der Policy Engine (ADR 0003)
+    "agents_get": "_ws_agents_get",
+    "agent_save": "_ws_agent_save",
+    "agent_op": "_ws_agent_op",
+    "audit_get": "_ws_audit_get",
     "discover_start": "_ws_discover_start",
     "ollama_install": "_ws_ollama_install",
     # 2026-11-07 — Erweiterungen (Zieldatei 5, 1.0-Kriterium 1)
@@ -5559,6 +5564,64 @@ class TrinityCore:
     async def _ws_workflow_cancel(self, ws, data) -> None:
         if not self.workflows.cancel(str(data.get("id") or "")):
             await self._reply(ws, {"type": "workflow_error", "text": "Dieser Workflow läuft nicht mehr."})
+
+    # 2026-11-18 (Zieldatei 27.3, 28.1): Verträge ändern darf nur der Nutzer — das HUD spricht als actor "user",
+    # die Policy Engine protokolliert jede Änderung (Stufe Verwalten).
+    async def _ws_agents_get(self, ws, data, ok: bool = False, message: str = "") -> None:  # noqa: ARG002
+        from backend.services import agent_registry
+
+        info = await self._in_executor(agent_registry.public, self.settings)
+        await self._reply(ws, {"type": "agents_info", **info, "ok": ok, "message": message})
+
+    async def _save_agents(self, ws, patch: dict | None, message: str) -> None:
+        ok = patch is not None and await self._in_executor(update_settings, patch)
+        if ok:
+            self.settings.setdefault("agents", {})["custom"] = patch["agents"]["custom"]
+            self_optimize.log_event("agents", custom=len(patch["agents"]["custom"]))
+        elif patch is not None:
+            message = "Konnte die Einstellung nicht speichern — die Agenten sind unverändert."
+        await self._ws_agents_get(ws, {}, ok=bool(ok), message=message)
+
+    async def _ws_agent_save(self, ws, data) -> None:
+        from backend.services import agent_registry
+
+        if not agent_registry.enabled(self.settings):
+            await self._ws_agents_get(ws, data, message="Agentenverwaltung ist ausgeschaltet (agents.enabled).")
+            return
+        patch, message = await self._in_executor(agent_registry.save, self.settings, data.get("agent"))
+        await self._save_agents(ws, patch, message)
+
+    async def _ws_agent_op(self, ws, data) -> None:
+        from backend.services import agent_registry as ar
+
+        op, agent_id = str(data.get("op") or ""), str(data.get("id") or "")
+        if not ar.enabled(self.settings):
+            await self._ws_agents_get(ws, data, message="Agentenverwaltung ist ausgeschaltet (agents.enabled).")
+            return
+        if op == "test":
+            rows = await self._in_executor(ar.test, self.settings, agent_id)
+            await self._reply(ws, {"type": "agent_test", "id": agent_id, "rows": rows})
+            return
+        if op == "export":
+            await self._reply(ws, {"type": "agent_export", "id": agent_id,
+                                   "json": await self._in_executor(ar.export, self.settings, agent_id) or ""})
+            return
+        if op == "status":
+            result = await self._in_executor(ar.set_status, self.settings, agent_id, str(data.get("status") or ""))
+        elif op == "duplicate":
+            result = await self._in_executor(ar.duplicate, self.settings, agent_id)
+        elif op == "import":
+            result = await self._in_executor(ar.import_agent, self.settings, str(data.get("raw") or ""))
+        elif op == "restore":
+            result = await self._in_executor(ar.restore, self.settings, agent_id, data.get("version"))
+        else:
+            result = (None, "Unbekannte Aktion.")
+        await self._save_agents(ws, *result)
+
+    async def _ws_audit_get(self, ws, data) -> None:  # noqa: ARG002
+        from backend.services import policy_engine
+
+        await self._reply(ws, {"type": "audit_info", "entries": await self._in_executor(policy_engine.read_audit, 30)})
 
     async def _ws_discover_start(self, ws, data) -> None:
         tile_id = data.get("id") if isinstance(data.get("id"), str) else ""

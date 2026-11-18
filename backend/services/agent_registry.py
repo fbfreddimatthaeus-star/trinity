@@ -1,0 +1,309 @@
+"""Agentenverwaltung (Zieldatei 27.3, 28.1, PE-2).
+
+Jeder Agent hat einen Vertrag: Zweck, Fähigkeiten, erlaubte Modelle, Werkzeuge, Gedächtnisbereiche, Stufen,
+Grenzen, Wiederholungen, nötige Freigaben, Ein- und Ausgabeformat, Abnahmekriterien. Was ein Agent wirklich
+darf, entscheidet die Policy Engine (`policy_engine.decide` mit dem Vertrag) — nicht der Agent, nicht ein Modell.
+
+- Eigene Agenten liegen in settings.json unter `agents.custom` (Konfiguration, kein Gedächtnis-Inhalt).
+- Eingebaute Agenten werden aus Code und Einstellungen abgeleitet und sind nur lesbar.
+- Ändern, Duplizieren, Importieren und Wiederherstellen darf nur der Nutzer (Stufe Verwalten): ein Agent kann
+  seine eigenen Berechtigungen nie erweitern (28.1).
+- PROTOTYP: eigene Agenten laufen noch nicht selbstständig — ihr Vertrag wird gespeichert, geprüft ("Testen")
+  und gilt für jede Anfrage, die als dieser Agent an die Policy Engine geht.
+"""
+from __future__ import annotations
+
+import copy
+import json
+import re
+from datetime import datetime, timezone
+
+from backend.services import policy_engine as pe
+from backend.services.config import get as cfg_get
+
+STATUSES = ("active", "paused", "disabled")
+STATUS_LABELS = {"active": "aktiv", "paused": "pausiert", "disabled": "abgeschaltet"}
+AGENT_LEVELS = tuple(level for level in pe.LEVELS if level not in pe.USER_ONLY_LEVELS)
+TOOLS = {
+    "web_search": "Websuche", "web_fetch": "Webseite lesen", "vault_search": "Gedächtnis durchsuchen",
+    "file_read": "Dateien lesen (Settings → Dateizugriff)", "file_write": "Dateien ändern (mit Rückfrage)",
+    "telegram_send": "Telegram-Nachricht senden", "browser": "Browser steuern", "windows": "Programme öffnen",
+}
+LOCAL_MODELS = ("ollama/qwen2.5:7b", "ollama/llama3.1:8b")
+MEMORY_MODES = ("read", "write")
+MAX_HISTORY = 10
+_MODEL = re.compile(r"^[a-z0-9_-]{2,30}/[A-Za-z0-9_.:/-]{1,80}$")
+_TEXT_LIMIT = 300
+
+# Eingebaute Agenten — Beschreibung des Ist-Stands, nur lesbar. Status aus dem Feature-Schalter (Regel 9).
+_BUILTIN = (
+    {"id": "trinity", "name": "Trinity", "role": "Orchestrator", "flag": None,
+     "goal": "Gespräch führen, Absicht erkennen, Aufgaben an die passenden Agenten geben.",
+     "capabilities": ["Gespräch", "Absicht erkennen", "Gedächtnis nutzen"], "models": list(LOCAL_MODELS),
+     "tools": ["vault_search", "windows", "browser"], "levels": ["read", "task_write", "delegate", "tool_run"],
+     "memory_areas": {"Fakten": "read", "Sessions": "write", "Projekte": "read", "Entscheidungen": "read",
+                      "FAQs": "read"}},
+    {"id": "research", "name": "Recherche", "role": "Web-Recherche", "flag": "web_research.enabled",
+     "goal": "Fragen im Netz recherchieren und mit Quellen berichten.", "capabilities": ["Websuche", "Bericht"],
+     "models": list(LOCAL_MODELS), "tools": ["web_search", "web_fetch"], "levels": ["read", "task_write", "external"],
+     "memory_areas": {"research": "write"}},
+    {"id": "learn", "name": "Lernen", "role": "Lern-Modus", "flag": "learn.enabled",
+     "goal": "Ein Thema lernen und als Notiz ablegen.", "capabilities": ["Lernen", "Zusammenfassen"],
+     "models": list(LOCAL_MODELS), "tools": ["web_search", "web_fetch"], "levels": ["read", "task_write", "external"],
+     "memory_areas": {"research": "write", "Skills": "write"}},
+    {"id": "goals", "name": "Ziele", "role": "Ziel-Verfolgung", "flag": "goal_engine.enabled",
+     "goal": "Ziele in Schritte zerlegen und verfolgen.", "capabilities": ["Planen", "Erinnern"],
+     "models": list(LOCAL_MODELS), "tools": ["vault_search"], "levels": ["read", "task_write", "delegate"],
+     "memory_areas": {"Ziele": "write", "Projekte": "read"}},
+    {"id": "code", "name": "Coding-Agent", "role": "Code in freigegebenen Ordnern", "flag": "code_agent.enabled",
+     "goal": "Code lesen und mit Rückfrage ändern.", "capabilities": ["Code lesen", "Code ändern", "Tests"],
+     "models": list(LOCAL_MODELS), "tools": ["file_read", "file_write"], "levels": ["read", "tool_run", "data_change"],
+     "memory_areas": {}, "approvals": ["data_change"]},
+    {"id": "self_dev", "name": "Selbstentwicklung", "role": "Trinity verbessert sich (Sandkasten)",
+     "flag": "self_dev.enabled", "goal": "Vorschläge im Sandkasten bauen, prüfen und zur Genehmigung vorlegen.",
+     "capabilities": ["Code-Vorschlag", "Tests"], "models": list(LOCAL_MODELS), "tools": ["file_read"],
+     "levels": ["read", "task_write", "tool_run", "data_change", "external"], "memory_areas": {},
+     "approvals": ["data_change", "external"]},
+)
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _text(value, limit: int = _TEXT_LIMIT) -> str:
+    return " ".join(str(value or "").split())[:limit]
+
+
+def _slug(name: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower().replace("ä", "ae").replace("ö", "oe").replace("ü", "ue")
+                  .replace("ß", "ss")).strip("-")
+    return slug[:40] or "agent"
+
+
+def enabled(settings: dict | None) -> bool:
+    return bool(cfg_get(settings or {}, "agents.enabled", True))
+
+
+def memory_area_names() -> list[str]:
+    from backend.services import memory_explorer as mx
+
+    names = set(mx.KIND) | set(mx.ORIGIN) | set(mx.FUNCTION_FOLDERS) | set(mx.DELETABLE)
+    return sorted(names - {mx.ROOT})
+
+
+def builtin_agents(settings: dict | None) -> list[dict]:
+    out = []
+    for spec in _BUILTIN:
+        agent = {k: copy.deepcopy(v) for k, v in spec.items() if k != "flag"}
+        on = spec["flag"] is None or bool(cfg_get(settings or {}, spec["flag"], True))
+        agent.update(status="active" if on else "disabled", builtin=True, origin="eingebaut", owner="Trinity",
+                     version=1, contexts=["personal"], approvals=spec.get("approvals", []), retries=0,
+                     limits={"cost_eur_per_day": 0, "runtime_min": 0}, input_format="", output_format="",
+                     acceptance="", history=[])
+        out.append(agent)
+    # Spezialisten der Ziel-Architektur: je eingeschaltete Rolle ein Agent, der nur sein Modell nach außen ruft
+    roles = cfg_get(settings or {}, "specialists.roles", {}) or {}
+    master = bool(cfg_get(settings or {}, "specialists.enabled", False))
+    from backend.services.specialists import ROLES
+
+    for role_id, role in ROLES.items():
+        conf = roles.get(role_id) if isinstance(roles.get(role_id), dict) else {}
+        provider = str(conf.get("provider") or role["provider"])
+        model = str(conf.get("model") or "")
+        out.append({
+            "id": f"specialist-{role_id}", "name": f"Spezialist {role_id}", "role": role["label"],
+            "goal": role["label"], "capabilities": [role["label"]], "builtin": True, "origin": "eingebaut",
+            "owner": "Trinity", "version": 1, "status": "active" if master and conf.get("enabled") else "disabled",
+            "models": [f"{provider}/{model}"] if model else [], "tools": [], "levels": ["read", "external"],
+            "memory_areas": {}, "contexts": ["personal"], "approvals": [], "retries": 0,
+            "limits": {"cost_eur_per_day": 0, "runtime_min": 0}, "input_format": "", "output_format": "",
+            "acceptance": "", "history": [],
+        })
+    return out
+
+
+def custom_agents(settings: dict | None) -> list[dict]:
+    raw = cfg_get(settings or {}, "agents.custom", []) or []
+    return [copy.deepcopy(a) for a in raw if isinstance(a, dict) and isinstance(a.get("id"), str)]
+
+
+def all_agents(settings: dict | None) -> list[dict]:
+    return builtin_agents(settings) + custom_agents(settings)
+
+
+def find(settings: dict | None, agent_id: str) -> dict | None:
+    return next((a for a in all_agents(settings) if a.get("id") == agent_id), None)
+
+
+def catalog(settings: dict | None) -> dict:
+    models = list(LOCAL_MODELS)
+    for agent in builtin_agents(settings):
+        models += [m for m in agent["models"] if m not in models]
+    return {"levels": [{"id": lv, "label": pe.LEVEL_LABELS[lv]} for lv in AGENT_LEVELS],
+            "tools": [{"id": k, "label": v} for k, v in TOOLS.items()], "memory_areas": memory_area_names(),
+            "models": models, "contexts": list(pe.CONTEXTS), "statuses": list(STATUSES)}
+
+
+def validate(data) -> tuple[dict | None, str]:
+    """Vertrag aus der Eingabe des Nutzers (Vertrauensgrenze): nur bekannte Werte, alles andere fällt weg."""
+    if not isinstance(data, dict):
+        return None, "Kein gültiger Agent."
+    name = _text(data.get("name"), 60)
+    if not name:
+        return None, "Der Agent braucht einen Namen."
+    areas = set(memory_area_names())
+    memory = {k: v for k, v in (data.get("memory_areas") or {}).items()
+              if k in areas and v in MEMORY_MODES} if isinstance(data.get("memory_areas"), dict) else {}
+    levels = [lv for lv in AGENT_LEVELS if lv in (data.get("levels") or [])]
+    limits = data.get("limits") if isinstance(data.get("limits"), dict) else {}
+
+    def number(value, low, high, default):
+        try:
+            return max(low, min(high, float(value)))
+        except (TypeError, ValueError):
+            return default
+
+    contract = {
+        "name": name, "role": _text(data.get("role"), 80), "goal": _text(data.get("goal")),
+        "capabilities": [_text(c, 80) for c in (data.get("capabilities") or []) if _text(c, 80)][:12],
+        "models": [m for m in dict.fromkeys(str(m).strip() for m in (data.get("models") or [])) if _MODEL.match(m)][:10],
+        "tools": [t for t in TOOLS if t in (data.get("tools") or [])],
+        "memory_areas": memory, "levels": levels,
+        "contexts": [c for c in pe.CONTEXTS if c in (data.get("contexts") or ["personal"])] or ["personal"],
+        "approvals": [lv for lv in levels if lv in (data.get("approvals") or [])],
+        "limits": {"cost_eur_per_day": round(number(limits.get("cost_eur_per_day"), 0, 100, 0), 2),
+                   "runtime_min": int(number(limits.get("runtime_min"), 1, 240, 30))},
+        "retries": int(number(data.get("retries"), 0, 5, 1)),
+        "input_format": _text(data.get("input_format")), "output_format": _text(data.get("output_format")),
+        "acceptance": _text(data.get("acceptance")),
+    }
+    if "file_write" in contract["tools"] and "data_change" not in levels:
+        return None, "Dateien ändern braucht die Stufe „Daten ändern“."
+    return contract, ""
+
+
+def _admin(actor: str, action: str, agent_id: str):
+    """Verwalten ist Stufe admin: nur der Nutzer — die Policy Engine sagt es, nicht dieses Modul."""
+    return pe.decide(pe.PolicyRequest("personal", actor, "admin", action, f"agent:{agent_id}", purpose="agents"))
+
+
+def _patch(agents: list[dict]) -> dict:
+    return {"agents": {"custom": agents}}
+
+
+def save(settings: dict | None, data, actor: str = "user") -> tuple[dict | None, str]:
+    """Neuer oder geänderter Agent → (settings-Patch, Meldung). Jede Änderung bekommt eine neue Version."""
+    contract, message = validate(data)
+    if contract is None:
+        return None, message
+    agents = custom_agents(settings)
+    agent_id = str((data or {}).get("id") or "")
+    current = next((a for a in agents if a["id"] == agent_id), None)
+    if agent_id and current is None:
+        return None, "Eingebaute Agenten lassen sich nicht ändern — dupliziere ihn." if find(settings, agent_id) \
+            else "Diesen Agenten gibt es nicht."
+    if current is None:
+        taken = {a["id"] for a in all_agents(settings)}
+        base = _slug(contract["name"])
+        agent_id = next(c for c in [base] + [f"{base}-{n}" for n in range(2, 100)] if c not in taken)
+    decision = _admin(actor, "agent.save", agent_id)
+    if not decision.allowed:
+        return None, decision.reason
+    if current is None:
+        agent = {"id": agent_id, **contract, "status": "paused", "origin": "eigen", "owner": "Nutzer",
+                 "created_at": _now(), "version": 1, "history": []}
+        agents.append(agent)
+        return _patch(agents), f"Agent „{contract['name']}“ angelegt (pausiert, bis du ihn aktivierst)."
+    old = {k: current.get(k) for k in contract}
+    if old == contract:
+        return None, "Nichts geändert."
+    current["history"] = ([{"version": current.get("version", 1), "at": _now(), "contract": old}]
+                          + list(current.get("history") or []))[:MAX_HISTORY]
+    current.update(contract, version=int(current.get("version", 1)) + 1, changed_at=_now())
+    changed = ", ".join(k for k in contract if old.get(k) != contract[k])
+    return _patch(agents), f"„{contract['name']}“ gespeichert (Version {current['version']}: {changed})."
+
+
+def set_status(settings: dict | None, agent_id: str, status: str, actor: str = "user") -> tuple[dict | None, str]:
+    if status not in STATUSES:
+        return None, "Unbekannter Status."
+    agents = custom_agents(settings)
+    agent = next((a for a in agents if a["id"] == agent_id), None)
+    if agent is None:
+        return None, ("Eingebaute Agenten schaltest du über ihre Einstellung." if find(settings, agent_id)
+                      else "Diesen Agenten gibt es nicht.")
+    decision = _admin(actor, "agent.status", agent_id)
+    if not decision.allowed:
+        return None, decision.reason
+    agent["status"] = status
+    return _patch(agents), f"„{agent['name']}“ ist jetzt {STATUS_LABELS[status]}."
+
+
+def duplicate(settings: dict | None, agent_id: str, actor: str = "user") -> tuple[dict | None, str]:
+    source = find(settings, agent_id)
+    if source is None:
+        return None, "Diesen Agenten gibt es nicht."
+    patch, message = save(settings, {**source, "id": "", "name": f"{source['name']} (Kopie)"[:60]}, actor)
+    if patch is not None:
+        patch["agents"]["custom"][-1]["origin"] = f"Kopie von {agent_id}"
+    return patch, message
+
+
+def export(settings: dict | None, agent_id: str) -> str | None:
+    agent = find(settings, agent_id)
+    if agent is None:
+        return None
+    contract, _ = validate(agent)
+    return json.dumps({"trinity_agent": 1, "id": agent_id, **(contract or {})}, ensure_ascii=False, indent=2)
+
+
+def import_agent(settings: dict | None, raw: str, actor: str = "user") -> tuple[dict | None, str]:
+    try:
+        data = json.loads(str(raw or ""))
+    except ValueError:
+        return None, "Das ist kein gültiges JSON."
+    if not isinstance(data, dict) or data.get("trinity_agent") != 1:
+        return None, "Das ist kein exportierter Trinity-Agent."
+    patch, message = save(settings, {**data, "id": ""}, actor)
+    if patch is not None:
+        patch["agents"]["custom"][-1]["origin"] = "importiert"
+    return patch, message
+
+
+def restore(settings: dict | None, agent_id: str, version, actor: str = "user") -> tuple[dict | None, str]:
+    agent = next((a for a in custom_agents(settings) if a["id"] == agent_id), None)
+    if agent is None:
+        return None, "Diesen Agenten gibt es nicht."
+    old = next((h for h in agent.get("history") or [] if str(h.get("version")) == str(version)), None)
+    if old is None:
+        return None, "Diese Version gibt es nicht mehr."
+    patch, message = save(settings, {**old["contract"], "id": agent_id}, actor)
+    return patch, (message.replace("gespeichert", f"auf Version {version} zurückgesetzt") if patch else message)
+
+
+def test(settings: dict | None, agent_id: str) -> list[dict]:
+    """PROTOTYP-Probe: was die Policy Engine diesem Agenten tatsächlich erlaubt (ohne Audit, ohne Ausführung)."""
+    agent = find(settings, agent_id)
+    if agent is None:
+        return []
+    actor = f"agent:{agent_id}"
+    probes = [("Stufe " + pe.LEVEL_LABELS[lv], dict(level=lv, action="probe")) for lv in pe.LEVELS]
+    probes += [(f"Modell {m}", dict(level="external", action="model.call", resource=m))
+               for m in agent.get("models") or []]
+    probes += [(f"Werkzeug {TOOLS.get(t, t)}", dict(level="tool_run", action="tool.run", resource=t))
+               for t in agent.get("tools") or []]
+    for area in memory_area_names():
+        probes.append((f"Gedächtnis {area} lesen", dict(level="read", action="memory.read", resource=area)))
+        probes.append((f"Gedächtnis {area} schreiben", dict(level="data_change", action="memory.write",
+                                                             resource=area)))
+    rows = []
+    for label, fields in probes:
+        fields = {"resource": agent_id, **fields}
+        decision = pe.decide(pe.PolicyRequest("personal", actor, **fields), agent=agent, audit=False)
+        rows.append({"what": label, "decision": decision.action, "reason": decision.reason})
+    return rows
+
+
+def public(settings: dict | None) -> dict:
+    return {"enabled": enabled(settings), "agents": all_agents(settings), "catalog": catalog(settings)}
