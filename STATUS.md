@@ -34,7 +34,12 @@
   - Eingebaute Agenten beschreiben den Ist-Stand. Die Engine prüft sie noch nicht über ihren Vertrag, sie laufen wie bisher über ihre eigenen Prüfungen.
   - Eigene Agenten laufen noch nicht selbstständig. Der Vertrag und der Test zeigen, was sie dürften.
   - `agents.enabled` schaltet nur die Verwaltung ab. Die Policy Engine bleibt immer an. Das HUD handelt als Akteur `user`.
-- **Nächster Schritt:** Schritt 15, Gedächtnis-Zugriff je Agent (PE-5, 27.2).
+- **Schritt 15, Gedächtnis-Zugriff je Agent (PE-5, 27.2), PROTOTYP:**
+  - `agent_registry.area_access`: je Gedächtnisbereich die Agenten, die ihn laut Vertrag lesen oder schreiben dürfen, mit Status. Der Memory Explorer (WS `memory_explore`) hängt die Liste an jede Kategorie. Das Memory-Panel zeigt unter der gewählten Kategorie „Zugriff laut Vertrag: …“ oder „Kein Agent hat laut Vertrag Zugriff auf diesen Bereich.“
+  - Tests: `test_agent_registry.py` (+1), `test_main_panels.py` (Panel-Test um den Memory Explorer erweitert), Electron (Panel-Struktur).
+  - Prüfung (ein Lauf für die Schritte 15 und 16, beide waren im Arbeitsbaum): Backend 3703 bestanden (1 übersprungen), Electron 667 von 667, Dateiscan 0 Funde, Hashes vorher und nachher gleich, `logs/audit.jsonl` nicht angelegt.
+- **Annahme (Schritt 15):** Die Anzeige zeigt den Vertrag. Durchgesetzt wird er bei eigenen Agenten über die Policy Engine. Eingebaute Agenten greifen weiter über ihre bisherigen Wege auf das Gedächtnis zu.
+- **Nächster Schritt:** Schritt 16, beteiligte Agenten je Aufgabe (27.4).
 
 ## Stand 2026-11-17, vierter Auftrag (Zieldatei Abschnitte 26–34, Produktreife)
 

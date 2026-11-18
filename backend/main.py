@@ -4044,8 +4044,17 @@ class TrinityCore:
             result = await self._in_executor(fn, self.memory, *args)
         await self._reply(ws, {"type": reply_type, **result})
 
+    def _explore_with_agents(self, memory, query: str, category: str) -> dict:
+        """Memory Explorer plus Zugriff je Agent laut Vertrag (PE-5, 27.2)."""
+        from backend.services import agent_registry
+        result = memory_explorer.explore(memory, query, category)
+        access = agent_registry.area_access(self.settings)
+        for cat in result.get("categories") or []:
+            cat["agents"] = access.get(cat["name"], [])
+        return result
+
     async def _ws_memory_explore(self, ws, data) -> None:
-        await self._memory_explorer(ws, "memory_entries", memory_explorer.explore, str(data.get("query") or ""),
+        await self._memory_explorer(ws, "memory_entries", self._explore_with_agents, str(data.get("query") or ""),
                                     str(data.get("category") or ""))
 
     async def _ws_memory_note_read(self, ws, data) -> None:

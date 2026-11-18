@@ -707,6 +707,11 @@
       r.category.value = data.category || "";
       const current = (data.categories || []).find((c) => c.name === data.category);
       r.dropCategory.hidden = !(current && current.deletable);
+      // PE-5 (27.2): welche Agenten diesen Bereich laut Vertrag lesen oder schreiben dürfen
+      const access = (current && current.agents) || [];
+      r.access.textContent = !current ? "" : access.length
+        ? `Zugriff laut Vertrag: ${access.map((a) => `${a.name} (${a.mode === "write" ? "schreiben" : "lesen"}${a.status === "active" ? "" : ", nicht aktiv"})`).join(", ")}`
+        : "Kein Agent hat laut Vertrag Zugriff auf diesen Bereich.";
       clear(r.facts);
       for (const f of data.facts || []) r.facts.appendChild(memoryFactRow(f, ctx));
       if (!(data.facts || []).length) r.facts.appendChild(h("li", { class: "sp-empty", text: data.query ? "Kein Fakt passt." : "Noch keine Fakten." }));
@@ -742,10 +747,11 @@
         const category = h("select", { class: "sp-select", attrs: { "aria-label": "Kategorie" } }, [h("option", { value: "", text: "Alle Kategorien" })]);
         const dropCategory = h("button", { class: "sp-btn danger", type: "button", text: "Kategorie löschen", attrs: { hidden: "" } });
         const explorerStatus = h("div", { class: "sp-status" });
+        const access = h("div", { class: "sp-small sp-muted", attrs: { "data-memory-access": "" } });
         const facts = h("ul", { class: "sp-list" });
         const notes = h("ul", { class: "sp-list" });
         const reader = h("div");
-        memoryRefs = { vault, vaultBadge, folders, recent, stats, query, category, dropCategory, explorerStatus, facts, notes, reader, copies: [] };
+        memoryRefs = { vault, vaultBadge, folders, recent, stats, query, category, dropCategory, explorerStatus, access, facts, notes, reader, copies: [] };
         query.addEventListener("keydown", (e) => { if (e.key === "Enter") memoryExplore(ctx); });
         category.addEventListener("change", () => memoryExplore(ctx));
         dropCategory.addEventListener("click", () => memoryConfirmDelete(`Alle Notizen in „${category.value}“`, ctx, { action: "delete_category", category: category.value }));
@@ -762,6 +768,7 @@
             h("div", { class: "sp-row" }, [query, category,
               h("button", { class: "sp-btn", type: "button", text: "Suchen", on: { click: () => memoryExplore(ctx) } }), dropCategory]),
             explorerStatus,
+            access,
             reader,
           ]),
           section("Fakten", [h("div", { class: "sp-small sp-muted", text: "Fließen in jede Antwort ein. identity.md und laufende Sitzungen lassen sich hier nur lesen." }), facts]),

@@ -62,7 +62,7 @@ Kennzeichnungen nach Zieldatei Abschnitt 12, verschärft durch 33.5: IMPLEMENTIE
 | persönlicher Hauptagent | Chat und Sprache (Kern, Kriterium 4) | erfüllt |
 | lokale, Cloud- und Hybrid-Nutzung | 4, 6 | erfüllt |
 | Datenschleuse und Provider-Kontrolle | 3, 5 | erfüllt |
-| kontrollierbares Memory | nicht in 7.1 | PROTOTYP (Schritt 4), ohne Zugriff je Agent |
+| kontrollierbares Memory | nicht in 7.1 | PROTOTYP (Schritt 4), Zugriff je Agent sichtbar seit Schritt 15 |
 | Agentenverwaltung und Berechtigungen | 1 nur für Erweiterungen | PROTOTYP seit Schritt 13 und 14 |
 | Aufgabensteuerung und Fehlerbehandlung | Presence und Hintergrundaufgaben | weitgehend erfüllt; Kosten je Aufgabe und „blockiert“ seit Schritt 8 und 9, beteiligte Agenten fehlen |
 | Freigaben und Unterbrechung | Freigaben im HUD und per Telegram | gezielt erfüllt; globaler Stopp fehlt, Schritt 2 |
@@ -94,7 +94,7 @@ Jede mit Standardantwort. Antwortet der Nutzer nicht, gilt der Standard. Bei all
 | PE-2 | Was ist ein „persönlicher Agent“ (27.3, 28.1)? Vorschlag: eine benannte Konfiguration aus Rolle, Modell, erlaubten Tools, Memory-Bereichen und Grenzen nach ADR 0004, geprüft durch die Policy Engine (ADR 0003) | Entschieden am 2026-11-18: Der Nutzer hat Policy Engine und Agentenverwaltung in Auftrag gegeben. Gebaut nach dem Vorschlag (Schritte 13 und 14) |
 | PE-3 | Was gehört ins Backup? | Vault, `memory/`, Definitionen, Einstellungen ohne Geheimnisse. Gesprächsprotokoll nur auf Wunsch. Schlüssel nie, auch nicht verschlüsselt (27.5 erlaubt „ausschließen“) |
 | PE-4 | Wie weit reicht der globale Kill Switch? | Er stoppt laufende Arbeit und Sprache und sperrt neue Hintergrundarbeit bis „Weiter“. Er schaltet die Cloud nicht ab; dafür gibt es das Betriebsmodell „Lokal“. Keine Änderung an der Datenschleuse |
-| PE-5 | Memory-Zugriff je Agent (27.2) | Zurückgestellt, hängt an PE-2 |
+| PE-5 | Memory-Zugriff je Agent (27.2) | Gebaut am 2026-11-18 (Schritt 15): Der Memory Explorer zeigt je Bereich, welcher Agent ihn laut Vertrag lesen oder schreiben darf (`agent_registry.area_access`). Die Policy Engine prüft Gedächtniszugriffe eigener Agenten über den Vertrag, eingebaute Agenten noch nicht |
 | PE-6 | Update-Kanäle und Rückkehr zur Vorversion (27.6) | Erst nach der Wahl des Update-Hostings (offener Punkt aus dem 1.0-Auftrag). Der Updater gehört zum Sicherheitskern |
 
 Release-Gates (26.3) gibt nur der Nutzer frei. Dieses Dokument schlägt kein Gate als erfüllt vor.

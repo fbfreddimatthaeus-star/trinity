@@ -26,6 +26,16 @@ def created(settings=None):
     return apply(settings, patch), message
 
 
+def test_memory_access_names_every_agent_per_area_with_mode_and_status():
+    """PE-5 (27.2): eingebaute und eigene Agenten, unbekannte Bereiche fallen beim Speichern schon weg."""
+    access = ar.area_access(created()[0])
+    research = {a["id"]: a for a in access["research"]}
+    assert research["rechercheur"]["mode"] == "write" and research["rechercheur"]["status"] == "paused"
+    assert {"research", "learn"} <= set(research)
+    assert {a["id"]: a["mode"] for a in access["Fakten"]} == {"trinity": "read", "rechercheur": "read"}
+    assert "Erfunden" not in access
+
+
 def test_a_new_agent_keeps_only_known_values_and_starts_paused():
     settings, message = created()
     agent = ar.custom_agents(settings)[0]

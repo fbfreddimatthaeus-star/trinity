@@ -125,6 +125,8 @@ describe("Panels — Sicherheits- und Stil-Disziplin", () => {
     assert.match(memory, /type: "memory_explore"/);
     assert.match(memory, /type: "memory_note_read"/);
     assert.match(memory, /action: "edit_fact"/);
+    assert.match(memory, /current\.agents/, "PE-5: Zugriff je Agent aus dem Backend");
+    assert.match(memory, /r\.access\.textContent = /, "als Text, nie als HTML");
     const ask = memory.slice(memory.indexOf("function memoryConfirmDelete"), memory.indexOf("function memoryFactRow"));
     assert.ok(ask.indexOf("window.confirm(") > 0 && ask.indexOf("window.confirm(") < ask.indexOf('type: "memory_change"'), "erst fragen, dann senden");
     assert.match(ask, /confirm: true/);

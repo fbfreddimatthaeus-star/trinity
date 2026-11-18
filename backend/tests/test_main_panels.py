@@ -6,7 +6,7 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -407,7 +407,13 @@ def test_agents_panel_saves_tests_and_audits_through_the_policy_engine():
     assert saved["ok"] is True and "Leser" in saved["message"]
     assert json.loads(Path(config.SETTINGS_PATH).read_text(encoding="utf-8"))["agents"]["custom"][0]["id"] == "leser"
     assert ask(core, {"type": "agent_op", "op": "status", "id": "leser", "status": "active"})[0]["ok"] is True
-    rows = {r["what"]: r["decision"] for r in ask(core, {"type": "agent_op", "op": "test", "id": "leser"})[0]["rows"]}
+    # PE-5 (27.2): der Memory Explorer nennt je Bereich die Agenten mit Zugriff laut Vertrag
+    vault = {"ok": True, "categories": [{"name": "Fakten", "notes": 1}, {"name": "Leer", "notes": 0}]}
+    with patch("backend.services.memory_explorer.explore", return_value=vault):
+        areas = {c["name"]: c["agents"] for c in ask(core, {"type": "memory_explore"})[0]["categories"]}
+    assert {"id": "leser", "name": "Leser", "mode": "read", "status": "active"} in areas["Fakten"]
+    assert areas["Leer"] == []
+    rows ={r["what"]: r["decision"] for r in ask(core, {"type": "agent_op", "op": "test", "id": "leser"})[0]["rows"]}
     assert rows["Gedächtnis Fakten lesen"] == "allow" and rows["Stufe Daten ändern"] == "deny"
     assert '"trinity_agent": 1' in ask(core, {"type": "agent_op", "op": "export", "id": "leser"})[0]["json"]
     assert ask(core, {"type": "agent_op", "op": "status", "id": "code", "status": "paused"})[0]["ok"] is False

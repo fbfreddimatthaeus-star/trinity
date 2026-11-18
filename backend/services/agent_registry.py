@@ -307,3 +307,13 @@ def test(settings: dict | None, agent_id: str) -> list[dict]:
 
 def public(settings: dict | None) -> dict:
     return {"enabled": enabled(settings), "agents": all_agents(settings), "catalog": catalog(settings)}
+
+
+def area_access(settings: dict | None) -> dict[str, list[dict]]:
+    """PE-5 (27.2): welcher Agent laut Vertrag welchen Gedächtnisbereich lesen oder schreiben darf."""
+    access: dict[str, list[dict]] = {}
+    for agent in all_agents(settings):
+        for area, mode in (agent.get("memory_areas") or {}).items():
+            access.setdefault(area, []).append(
+                {"id": agent["id"], "name": agent["name"], "mode": mode, "status": agent["status"]})
+    return access
