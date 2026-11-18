@@ -219,8 +219,9 @@ class ModelChain:
                                           options={"temperature": 0.1}, on_chunk=on_chunk,
                                           cancel=(cancel.is_set if cancel is not None else None))
                 else:
-                    text = str(self.cloud.call_sync(provider, model, messages, system, 4096, 240,
-                                                    task_type="code").get("text") or "")
+                    with policy_engine.agent_scope("code"):  # Vertrag (28.1)
+                        text = str(self.cloud.call_sync(provider, model, messages, system, 4096, 240,
+                                                        task_type="code").get("text") or "")
                 if str(text).strip():
                     label = f"{provider}:{model}"
                     if label not in self.used:

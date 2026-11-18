@@ -33,6 +33,7 @@ import re
 import time
 import urllib.parse
 
+from backend.services import policy_engine
 from backend.services.config import get as cfg_get
 from backend.services.web_browser_service import WebBrowserService
 
@@ -127,12 +128,13 @@ class WebResearchAgent:
             f"nichts dazu.\n\n{raw_findings}"
         )
         try:
-            result = self.model_router.ask(
-                "Du fasst Web-Recherche-Ergebnisse präzise und knapp auf Deutsch zusammen.",
-                [{"role": "user", "content": prompt}],
-                task_type="chat",
-                local_only=local_only,
-            )
+            with policy_engine.agent_scope("research"):  # Vertrag (28.1)
+                result = self.model_router.ask(
+                    "Du fasst Web-Recherche-Ergebnisse präzise und knapp auf Deutsch zusammen.",
+                    [{"role": "user", "content": prompt}],
+                    task_type="chat",
+                    local_only=local_only,
+                )
             if meta is not None:
                 meta["model"] = result.get("source") or ""
             return (result.get("text") or "").strip() or raw_findings

@@ -58,7 +58,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from backend.services import self_optimize
+from backend.services import policy_engine, self_optimize
 from backend.services.data_gate import register_safe_system_prompt
 
 # Feste, unpersönliche System-Prompts des Lern-Modus — dürfen durch die Datenschleuse hinaus (Linie S Phase 2).
@@ -1172,10 +1172,11 @@ class LearnAgent:
             partial: dict = {"sources": []}
             started = time.monotonic()
             try:
-                result = await asyncio.wait_for(
-                    self._research_subtopic(sub["name"], budget, session=session, partial=partial, subtopic_info=sub),
-                    timeout=budget,
-                )
+                with policy_engine.agent_scope("learn"):  # Vertrag (28.1)
+                    result = await asyncio.wait_for(
+                        self._research_subtopic(sub["name"], budget, session=session, partial=partial, subtopic_info=sub),
+                        timeout=budget,
+                    )
                 sub["status"] = "done" if result.get("complete") else "incomplete"
             except asyncio.TimeoutError:
                 result = self._mechanical_result(sub["name"], partial.get("sources", []), note="Zeitbudget abgelaufen")
@@ -1297,15 +1298,16 @@ class LearnAgent:
         """Echte Websuche über Perplexity (nur wenn der Nutzer den Provider mit Key
         aktiviert hat) — als eine weitere Quelle neben den API-Quellen."""
         try:
-            result = await asyncio.wait_for(
-                asyncio.to_thread(
-                    self.cloud.call_sync, "perplexity", None,
-                    [{"role": "user", "content": f'Erkläre sachlich und mit Fakten: "{subtopic}" im Kontext von "{topic}". '
-                                                 "Nenne die wichtigsten Punkte."}],
-                    "Du recherchierst im Web und antwortest faktenbasiert auf Deutsch.", 700, timeout, "learn",
-                ),
-                timeout=timeout + 2,
-            )
+            with policy_engine.agent_scope("learn"):  # Vertrag (28.1)
+                result = await asyncio.wait_for(
+                    asyncio.to_thread(
+                        self.cloud.call_sync, "perplexity", None,
+                        [{"role": "user", "content": f'Erkläre sachlich und mit Fakten: "{subtopic}" im Kontext von "{topic}". '
+                                                     "Nenne die wichtigsten Punkte."}],
+                        "Du recherchierst im Web und antwortest faktenbasiert auf Deutsch.", 700, timeout, "learn",
+                    ),
+                    timeout=timeout + 2,
+                )
         except Exception as exc:  # noqa: BLE001 — Perplexity ist eine Zusatzquelle, kein Muss
             logger.debug("Perplexity-Quelle für '%s' übersprungen: %s", subtopic, exc)
             return None
@@ -1406,8 +1408,9 @@ class LearnAgent:
         local = {"local_only": True} if session is not None and session.mode == "local" else {}
 
         def _call():
-            result = self.router.ask(system, [{"role": "user", "content": prompt}], task_type="learn",
-                                     timeout_seconds=timeout, **local)
+            with policy_engine.agent_scope("learn"):  # Vertrag (28.1)
+                result = self.router.ask(system, [{"role": "user", "content": prompt}], task_type="learn",
+                                         timeout_seconds=timeout, **local)
             return result, self._usage_for(result.get("source") if isinstance(result, dict) else None)
 
         try:

@@ -27,7 +27,7 @@ from pathlib import Path
 
 log = logging.getLogger("trinity.policy")
 
-POLICY_VERSION = "2026-11-18.2"
+POLICY_VERSION = "2026-11-18.3"
 
 LEVELS = ("read", "task_write", "delegate", "tool_run", "data_change", "external", "approve", "admin")
 LEVEL_LABELS = {
@@ -58,6 +58,9 @@ WORK_EXTERNAL_ACTIONS = ("model.call",)
 # ContextVar statt Parameter — so erreicht er die Datenschleuse, ohne dass jede Schicht ihn durchreicht.
 _SCOPE: contextvars.ContextVar[tuple[str, tuple[str, ...]] | None] = contextvars.ContextVar(
     "trinity_policy_scope", default=None)
+# Agent des laufenden Aufrufs (28.1): die Aufrufstelle setzt ihn, die Datenschleuse fragt dann als dieser Agent
+# mit seinem Vertrag statt als "trinity".
+_AGENT: contextvars.ContextVar[str | None] = contextvars.ContextVar("trinity_policy_agent", default=None)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 AUDIT_PATH = PROJECT_ROOT / "logs" / "audit.jsonl"
@@ -118,6 +121,22 @@ def current_scope() -> tuple[str, tuple[str, ...]]:
     """(Kontext, beim Start freigegebene Anbieter). Ohne Bereich der persönliche Kontext: Gespräch und Stimme
     bleiben Personal (ADR 0001), nur ein Work-Workflow setzt einen Bereich."""
     return _SCOPE.get() or ("personal", ())
+
+
+@contextlib.contextmanager
+def agent_scope(agent_id: str):
+    """Was in diesem Ablauf nach außen will, geht als `agent:<agent_id>` mit dessen Vertrag an die Policy Engine.
+    Innen gesetzt gilt der innere Agent (Spezialist in der Selbstentwicklung)."""
+    token = _AGENT.set(str(agent_id or "").strip() or None)
+    try:
+        yield
+    finally:
+        _AGENT.reset(token)
+
+
+def current_agent() -> str | None:
+    """Agent des laufenden Ablaufs, sonst None (dann fragt "trinity")."""
+    return _AGENT.get()
 
 
 def decide(request: PolicyRequest, *, checks: Iterable[Check] = (), agent: dict | None = None,
@@ -196,7 +215,7 @@ def _agent_refusal(request: PolicyRequest, agent: dict | None) -> PolicyDecision
         return PolicyDecision(DENY, "Der Agent ist pausiert oder abgeschaltet.", "agent.inactive")
     if request.level not in (agent.get("levels") or ()):
         return PolicyDecision(DENY, f"Stufe '{LEVEL_LABELS[request.level]}' steht nicht im Vertrag.", "agent.level")
-    if request.action == "model.call" and request.resource not in (agent.get("models") or ()):
+    if request.action == "model.call" and not _model_listed(request.resource, agent.get("models")):
         return PolicyDecision(DENY, f"Modell {request.resource} steht nicht im Vertrag.", "agent.model")
     if request.action == "tool.run" and request.resource not in (agent.get("tools") or ()):
         return PolicyDecision(DENY, f"Werkzeug {request.resource} steht nicht im Vertrag.", "agent.tool")
@@ -208,6 +227,14 @@ def _agent_refusal(request: PolicyRequest, agent: dict | None) -> PolicyDecision
     if request.context_id not in (agent.get("contexts") or ("personal",)):
         return PolicyDecision(DENY, "Der Agent ist für diesen Kontext nicht freigegeben.", "agent.context")
     return None
+
+
+def _model_listed(resource: str, models) -> bool:
+    """Genau gelistet oder `<anbieter>/*` im Vertrag. Den Platzhalter haben nur eingebaute Verträge: eigene
+    Verträge nennen ihre Modelle einzeln (agent_registry.validate lässt `*` nie durch)."""
+    models = tuple(models or ())
+    provider = str(resource or "").split("/", 1)[0]
+    return resource in models or (bool(provider) and f"{provider}/*" in models)
 
 
 # --- Prüfschritte aus den bestehenden Prüfungen (Logik unverändert) -----------------------------------------

@@ -6611,6 +6611,9 @@ async def main_async() -> None:
     # Zieldatei 4.4 (2026-11-07): Klartext-Schlüssel aus settings.json in die Windows-Anmeldeinformationsverwaltung
     migrated = migrate_secrets()
     settings = apply_text_only(load_settings())
+    from backend.services import agent_registry
+
+    agent_registry.set_settings_source(load_settings)  # Verträge folgen den Schaltern ohne Neustart (28.1)
     core = TrinityCore(settings)
     core.announce_startup_problems()
     # Anhang D.5 (2026-11-09): Verhalten aus dem Einrichtungsassistenten wird zur aktiven Verhaltens-Erweiterung

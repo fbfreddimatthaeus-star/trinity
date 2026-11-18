@@ -31,6 +31,7 @@ import logging
 import re
 from typing import Any
 
+from backend.services import policy_engine
 from backend.services.config import get as cfg_get
 
 logger = logging.getLogger("trinity.specialists")
@@ -344,8 +345,9 @@ class CodeSpecialistRouter:
         if task_type == "code" and self.cloud is not None:
             for provider, model in self.candidates():
                 try:
-                    result = self.cloud.call_sync(provider, model, messages, system_prompt, self.max_tokens,
-                                                  self.timeout, task_type="code")
+                    with policy_engine.agent_scope("specialist-code"):  # nur dieser Aufruf; der lokale Rückfall bleibt beim Aufrufer
+                        result = self.cloud.call_sync(provider, model, messages, system_prompt, self.max_tokens,
+                                                      self.timeout, task_type="code")
                     text = str(result.get("text") or "")
                     if text.strip():
                         return {"text": text, "source": f"cloud-{provider}", "model": model}

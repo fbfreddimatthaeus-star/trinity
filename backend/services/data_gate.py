@@ -215,6 +215,7 @@ class DataGate:
     def __init__(self, settings: dict | None, shortener: Callable[[str], str | None] | None = None,
                  log_fn: Callable[..., None] | None = None):
         settings = settings or {}
+        self._settings = settings  # Verträge der Agenten (28.1), falls keine aktuelle Quelle gesetzt ist
         self.enabled = bool(cfg_get(settings, "data_gate.enabled", True))
         self.allow_conversation = bool(cfg_get(settings, "data_gate.allow_conversation", False))
         self.conversation_providers = _provider_set(cfg_get(settings, "data_gate.conversation_providers",
@@ -337,6 +338,14 @@ class DataGate:
         return text
 
     # ------------------------------------------------------------------
+    def _contract(self, agent_id: str) -> dict | None:
+        try:
+            from backend.services import agent_registry
+
+            return agent_registry.contract(self._settings, agent_id)
+        except Exception:  # noqa: BLE001 — ohne Vertrag lehnt die Policy Engine ab
+            return None
+
     def apply(self, provider: str, model: str, task_type: str, messages: list[dict],
               system_prompt: str | None) -> GatePass:
         policy = self.policy_for(task_type)
@@ -345,11 +354,14 @@ class DataGate:
         # freigegeben sind — eine spätere Freigabe gilt nie rückwirkend, ein Rückzug sofort.
         context_id, started_with = policy_engine.current_scope()
         approved = tuple(p for p in started_with if p in self.work_providers) if context_id == "work" else ()
+        # Ein Agent fragt als er selbst mit seinem Vertrag (28.1, Schritt 19), alles andere als "trinity"
+        agent_id = policy_engine.current_agent()
         decision = policy_engine.decide(
-            policy_engine.PolicyRequest(context_id, "trinity", "external", "model.call", f"{provider}/{model}",
-                                        data_class=policy, provider=str(provider or ""),
-                                        purpose=str(task_type or "chat")),
-            checks=(policy_engine.gate_check(self, task_type),), allowed_providers=approved)
+            policy_engine.PolicyRequest(context_id, f"agent:{agent_id}" if agent_id else "trinity", "external",
+                                        "model.call", f"{provider}/{model}", data_class=policy,
+                                        provider=str(provider or ""), purpose=str(task_type or "chat")),
+            checks=(policy_engine.gate_check(self, task_type),), allowed_providers=approved,
+            agent=self._contract(agent_id) if agent_id else None)
         if not decision.allowed:
             passed = GatePass([], None, policy)
             self._log(provider, model, task_type, passed, "geblockt", messages, system_prompt)

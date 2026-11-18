@@ -55,7 +55,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from backend.services import self_optimize
+from backend.services import policy_engine, self_optimize
 from backend.services.config import get as cfg_get
 from backend.services.decisions import (
     GOAL_TYPE_LABELS, ActionProposal, Choice, GoalPlan, normalize_goal_type, strip_think,
@@ -1229,10 +1229,11 @@ class GoalAgent:
                 "Kennst du den Suchbegriff nicht sicher, sag das offen und beantworte stattdessen die Frage hinter dem "
                 "Schritt. Danach 'Was das für das Ziel bedeutet' (2-3 Sätze) und 'Nächste Schritte' (2-3 Punkte)."
             )
-        result = self.router.ask(
-            "Du fasst Recherchen für ein persönliches Langzeit-Ziel zusammen: sachlich, knapp, ehrlich über Unsicherheit.",
-            [{"role": "user", "content": prompt}], task_type="goal_review", timeout_seconds=self.llm_timeout,
-        )
+        with policy_engine.agent_scope("goals"):  # Vertrag (28.1)
+            result = self.router.ask(
+                "Du fasst Recherchen für ein persönliches Langzeit-Ziel zusammen: sachlich, knapp, ehrlich über Unsicherheit.",
+                [{"role": "user", "content": prompt}], task_type="goal_review", timeout_seconds=self.llm_timeout,
+            )
         if result.get("source") == "fallback" and not sources:
             return False, "Für die Recherche hat gerade weder eine Quelle noch ein Modell geantwortet."
         body = result.get("text", "") if result.get("source") != "fallback" else "_(Zusammenfassung nicht möglich — nur Quellen gesammelt.)_"
@@ -1257,10 +1258,11 @@ class GoalAgent:
             f"Aufgabe: {proposal['title']}\nThema der Notiz: {topic}\nBegründung: {proposal.get('rationale', '')}\n\n"
             "Schreibe die Notiz auf Deutsch in Markdown: konkret, umsetzbar, mit Checkliste ('- [ ]') am Ende."
         )
-        result = self.router.ask(
-            "Du schreibst Pläne, Checklisten und Entwürfe für ein persönliches Langzeit-Ziel.",
-            [{"role": "user", "content": prompt}], task_type="goal_review", timeout_seconds=self.llm_timeout,
-        )
+        with policy_engine.agent_scope("goals"):  # Vertrag (28.1)
+            result = self.router.ask(
+                "Du schreibst Pläne, Checklisten und Entwürfe für ein persönliches Langzeit-Ziel.",
+                [{"role": "user", "content": prompt}], task_type="goal_review", timeout_seconds=self.llm_timeout,
+            )
         if result.get("source") == "fallback":
             return False, "Für die Notiz hat gerade kein Modell geantwortet."
         name = f"{_slugify(proposal['title'])[:60] or 'notiz'}.md"

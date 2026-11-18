@@ -16,6 +16,7 @@ from __future__ import annotations
 import copy
 import json
 import re
+from collections.abc import Callable
 from datetime import datetime, timezone
 
 from backend.services import policy_engine as pe
@@ -36,6 +37,8 @@ _MODEL = re.compile(r"^[a-z0-9_-]{2,30}/[A-Za-z0-9_.:/-]{1,80}$")
 _TEXT_LIMIT = 300
 
 # Eingebaute Agenten — Beschreibung des Ist-Stands, nur lesbar. Status aus dem Feature-Schalter (Regel 9).
+# "cloud": der Agent darf jeden Cloud-Anbieter rufen, aber nur durch die Datenschleuse — sie entscheidet weiter,
+# was wohin darf (S1.6). Der Vertrag macht den Agenten sichtbar und sperrt ihn, wenn er aus ist (Schritt 19).
 _BUILTIN = (
     {"id": "trinity", "name": "Trinity", "role": "Orchestrator", "flag": None,
      "goal": "Gespräch führen, Absicht erkennen, Aufgaben an die passenden Agenten geben.",
@@ -46,24 +49,26 @@ _BUILTIN = (
     {"id": "research", "name": "Recherche", "role": "Web-Recherche", "flag": "web_research.enabled",
      "goal": "Fragen im Netz recherchieren und mit Quellen berichten.", "capabilities": ["Websuche", "Bericht"],
      "models": list(LOCAL_MODELS), "tools": ["web_search", "web_fetch"], "levels": ["read", "task_write", "external"],
-     "memory_areas": {"research": "write"}},
+     "memory_areas": {"research": "write"}, "cloud": True, "contexts": ["personal", "work"]},  # Work-Workflows
     {"id": "learn", "name": "Lernen", "role": "Lern-Modus", "flag": "learn.enabled",
      "goal": "Ein Thema lernen und als Notiz ablegen.", "capabilities": ["Lernen", "Zusammenfassen"],
      "models": list(LOCAL_MODELS), "tools": ["web_search", "web_fetch"], "levels": ["read", "task_write", "external"],
-     "memory_areas": {"research": "write", "Skills": "write"}},
+     "memory_areas": {"research": "write", "Skills": "write"}, "cloud": True},
     {"id": "goals", "name": "Ziele", "role": "Ziel-Verfolgung", "flag": "goal_engine.enabled",
      "goal": "Ziele in Schritte zerlegen und verfolgen.", "capabilities": ["Planen", "Erinnern"],
-     "models": list(LOCAL_MODELS), "tools": ["vault_search"], "levels": ["read", "task_write", "delegate"],
-     "memory_areas": {"Ziele": "write", "Projekte": "read"}},
+     "models": list(LOCAL_MODELS), "tools": ["vault_search"], "levels": ["read", "task_write", "delegate", "external"],
+     "memory_areas": {"Ziele": "write", "Projekte": "read"}, "cloud": True},
     {"id": "code", "name": "Coding-Agent", "role": "Code in freigegebenen Ordnern", "flag": "code_agent.enabled",
      "goal": "Code lesen und mit Rückfrage ändern.", "capabilities": ["Code lesen", "Code ändern", "Tests"],
-     "models": list(LOCAL_MODELS), "tools": ["file_read", "file_write"], "levels": ["read", "tool_run", "data_change"],
-     "memory_areas": {}, "approvals": ["data_change"]},
+     "models": list(LOCAL_MODELS), "tools": ["file_read", "file_write"],
+     "levels": ["read", "tool_run", "data_change", "external"], "memory_areas": {}, "approvals": ["data_change"],
+     "cloud": True},
     {"id": "self_dev", "name": "Selbstentwicklung", "role": "Trinity verbessert sich (Sandkasten)",
      "flag": "self_dev.enabled", "goal": "Vorschläge im Sandkasten bauen, prüfen und zur Genehmigung vorlegen.",
      "capabilities": ["Code-Vorschlag", "Tests"], "models": list(LOCAL_MODELS), "tools": ["file_read"],
      "levels": ["read", "task_write", "tool_run", "data_change", "external"], "memory_areas": {},
-     "approvals": ["data_change", "external"]},
+     # Die Freigabe für außen ist der Befehl „Selbstentwicklung“ selbst (Vorschlag, Sandkasten, Genehmigung)
+     "approvals": ["data_change"], "cloud": True},
 )
 
 
@@ -95,32 +100,44 @@ def memory_area_names() -> list[str]:
 def builtin_agents(settings: dict | None) -> list[dict]:
     out = []
     for spec in _BUILTIN:
-        agent = {k: copy.deepcopy(v) for k, v in spec.items() if k != "flag"}
+        agent = {k: copy.deepcopy(v) for k, v in spec.items() if k not in ("flag", "cloud")}
+        if spec.get("cloud"):
+            agent["models"] += _cloud_models()
         on = spec["flag"] is None or bool(cfg_get(settings or {}, spec["flag"], True))
         agent.update(status="active" if on else "disabled", builtin=True, origin="eingebaut", owner="Trinity",
-                     version=1, contexts=["personal"], approvals=spec.get("approvals", []), retries=0,
+                     version=1, contexts=list(spec.get("contexts", ["personal"])),
+                     approvals=spec.get("approvals", []), retries=0,
                      limits={"cost_eur_per_day": 0, "runtime_min": 0}, input_format="", output_format="",
                      acceptance="", history=[])
         out.append(agent)
     # Spezialisten der Ziel-Architektur: je eingeschaltete Rolle ein Agent, der nur sein Modell nach außen ruft
     roles = cfg_get(settings or {}, "specialists.roles", {}) or {}
     master = bool(cfg_get(settings or {}, "specialists.enabled", False))
+    from backend.services.cloud_llm_service import current_model
     from backend.services.specialists import ROLES
 
     for role_id, role in ROLES.items():
         conf = roles.get(role_id) if isinstance(roles.get(role_id), dict) else {}
         provider = str(conf.get("provider") or role["provider"])
-        model = str(conf.get("model") or "")
+        model = str(conf.get("model") or "").strip()
         out.append({
             "id": f"specialist-{role_id}", "name": f"Spezialist {role_id}", "role": role["label"],
             "goal": role["label"], "capabilities": [role["label"]], "builtin": True, "origin": "eingebaut",
             "owner": "Trinity", "version": 1, "status": "active" if master and conf.get("enabled") else "disabled",
-            "models": [f"{provider}/{model}"] if model else [], "tools": [], "levels": ["read", "external"],
+            # ohne festes Modell wählt die Rolle aus der Liste des Anbieters: dann jedes Modell dieses Anbieters
+            "models": [f"{provider}/{current_model(provider, model)}"] if model else [f"{provider}/*"], "tools": [],
+            "levels": ["read", "external"],
             "memory_areas": {}, "contexts": ["personal"], "approvals": [], "retries": 0,
             "limits": {"cost_eur_per_day": 0, "runtime_min": 0}, "input_format": "", "output_format": "",
             "acceptance": "", "history": [],
         })
     return out
+
+
+def _cloud_models() -> list[str]:
+    from backend.services.cloud_llm_service import PROVIDERS
+
+    return [f"{provider}/*" for provider in PROVIDERS]
 
 
 def custom_agents(settings: dict | None) -> list[dict]:
@@ -136,10 +153,32 @@ def find(settings: dict | None, agent_id: str) -> dict | None:
     return next((a for a in all_agents(settings) if a.get("id") == agent_id), None)
 
 
+# Quelle der aktuellen Einstellungen für Verträge zur Laufzeit. Nur main_async setzt sie (load_settings), damit ein
+# Schalter ohne Neustart gilt. Tests setzen sie nie und lesen so nie die echte settings.json.
+_settings_source: Callable[[], dict] | None = None
+
+
+def set_settings_source(fn: Callable[[], dict] | None) -> None:
+    global _settings_source
+    _settings_source = fn
+
+
+def contract(settings: dict | None, agent_id: str) -> dict | None:
+    """Vertrag für die Policy Engine: aus den aktuellen Einstellungen, sonst aus `settings` (Momentaufnahme)."""
+    current = settings
+    if _settings_source is not None:
+        try:
+            fresh = _settings_source()
+            current = fresh if isinstance(fresh, dict) else settings
+        except Exception:  # noqa: BLE001 — unlesbare Einstellungen: die Momentaufnahme gilt
+            current = settings
+    return find(current, agent_id)
+
+
 def catalog(settings: dict | None) -> dict:
     models = list(LOCAL_MODELS)
     for agent in builtin_agents(settings):
-        models += [m for m in agent["models"] if m not in models]
+        models += [m for m in agent["models"] if m not in models and not m.endswith("/*")]
     return {"levels": [{"id": lv, "label": pe.LEVEL_LABELS[lv]} for lv in AGENT_LEVELS],
             "tools": [{"id": k, "label": v} for k, v in TOOLS.items()], "memory_areas": memory_area_names(),
             "models": models, "contexts": list(pe.CONTEXTS), "statuses": list(STATUSES)}

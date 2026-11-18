@@ -1,6 +1,6 @@
 # ADR 0003: Policy Engine
 
-- **Status:** Gebaut 2026-11-18 (Nutzer-Auftrag „Agentenverwaltung und Policy Engine kannst du bauen“): `backend/services/policy_engine.py`, Tests `backend/tests/test_policy_engine.py`. Angeschlossen sind Datenschleuse (`DataGate.apply`), Dateizugriff im Coding-Agenten (Öffnen, Ändern) und das Wallet (nur Audit). Seit Schritt 18 (2026-11-18) angeschlossen: der Modell- und Datenweg nach Kontext (18.4), siehe „Umsetzung Schritt 18“.
+- **Status:** Gebaut 2026-11-18 (Nutzer-Auftrag „Agentenverwaltung und Policy Engine kannst du bauen“): `backend/services/policy_engine.py`, Tests `backend/tests/test_policy_engine.py`. Angeschlossen sind Datenschleuse (`DataGate.apply`), Dateizugriff im Coding-Agenten (Öffnen, Ändern) und das Wallet (nur Audit). Seit Schritt 18 (2026-11-18) angeschlossen: der Modell- und Datenweg nach Kontext (18.4), siehe „Umsetzung Schritt 18“. Seit Schritt 19 fragen die eingebauten Agenten an der Datenschleuse mit ihrem Vertrag, siehe „Umsetzung Schritt 19“.
 - **Zieldatei:** v6.0 15.3, 18.1 bis 18.6, 24.1 Schritt 3, 24.3
 - **Entscheidungen:** OE-11, OE-13, OE-15 (entschieden 2026-11-17), siehe `docs/architecture/v6-abgleich.md`
 
@@ -95,3 +95,12 @@ Es fehlen: Rechteebenen, Organisations-Policy, ein gemeinsames Entscheidungsform
 - Grundregel Arbeitskontext: `external` bleibt `deny`. Ausnahme ist nur `model.call` an einen Anbieter aus `contexts.work_providers`, der beim Start des Workflows und beim Aufruf freigegeben ist (Momentaufnahme ∩ aktuelle Einstellung). Eine spätere Freigabe wirkt nie rückwirkend, ein Rückzug sofort. Die Prüfschritte (Datenschleuse) gelten danach unverändert. Eine ausgeschaltete Schleuse öffnet den Arbeitskontext nicht.
 - Im Arbeitskontext nimmt die Schleuse keine Gedächtnis-Inhalte mit, auch nicht mit `data_gate.conversation_memory` (18.3).
 - Abweichung vom Entwurf oben: `context_id` ist `"work"`, nicht `"work:<connection_id>"`. Verbindungen je Organisation (26.1) gibt es noch nicht.
+
+## Umsetzung Schritt 19 (28.1, 2026-11-18)
+
+- `agent_scope(agent_id)` setzt eine ContextVar. `DataGate.apply` fragt darin als `agent:<id>` mit dem Vertrag aus `agent_registry.contract`, sonst wie bisher als `trinity`.
+- Angeschlossen sind die Modellaufrufe von research (Zusammenfassung), learn (auch Perplexity und die Teilthemen-Recherche), goals (Recherche, Notiz), code (ModelChain), self_dev (Codegen) und specialist-code (nur der Cloud-Aufruf; der lokale Rückfall läuft wieder als self_dev).
+- Eingebaute Verträge mit Cloud-Zugang nennen je Anbieter `<anbieter>/*`. `_model_listed` erlaubt so jedes Modell dieses Anbieters. Eigene Verträge nennen Modelle einzeln, `validate()` wirft Platzhalter heraus. Der Code-Spezialist nennt genau sein eingestelltes Modell oder `openrouter/*`.
+- Der Vertrag folgt den Schaltern ohne Neustart: `set_settings_source(load_settings)` in `main.py`. Ist die Datei unlesbar, gilt die Momentaufnahme beim Start.
+- Vergleichstest: jeder eingebaute Agent × drei Schleusen-Einstellungen × alle Anbieter × fünf Aufgaben entscheidet wie vorher `trinity`. Ein ausgeschalteter Agent bekommt `agent.inactive`, ein unbekannter `agent.no_contract`.
+- Im Arbeitskontext darf nur research hinaus (Work-Workflows recherchieren). Die übrigen eingebauten Verträge nennen nur `personal`.

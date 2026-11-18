@@ -46,7 +46,21 @@
   - Freigeben geht nur in `config/settings.json`, z. B. `"contexts": {"work_providers": ["groq"]}`. Einen Schalter im HUD gibt es noch nicht.
   - Zu Region und Speicherort je Anbieter gibt es keine Angaben. Das Panel nennt nur den Anbieter.
   - ADR 0003 nannte `work:<connection_id>`. Der Code kennt bis zu den Verbindungen (26.1) nur `work`; im ADR vermerkt.
-- **Nächster Schritt:** Schritt 19.
+- **Schritt 19, Eingebaute Agenten über ihren Vertrag (28.1), PROTOTYP:**
+  - research, learn, goals, code und self_dev fragen an der Datenschleuse jetzt als `agent:<id>` mit ihrem Vertrag (`policy_engine.agent_scope`). Der Code-Spezialist fragt als `specialist-code`, nur für seinen Cloud-Aufruf.
+  - Sie dürfen genau das, was vorher „trinity“ durfte. Der Vergleichstest prüft jeden Agenten gegen jede Schleusen-Einstellung, jeden Anbieter und jede Aufgabe.
+  - Ein ausgeschalteter Agent bekommt nichts mehr hinaus, auch wenn sein Code noch läuft. Der Schalter gilt sofort, ohne Neustart.
+  - Das Audit-Protokoll nennt den Agenten als Akteur (`agent:research` usw.) statt „trinity“.
+  - Im Arbeitskontext darf nur research hinaus. Die Work-Workflows nutzen nur research, es fällt also nichts weg.
+  - Tests: `test_agent_contracts.py` (neu, 10).
+  - Prüfung: Backend 3736 bestanden (1 übersprungen), Electron 670 von 670, Dateiscan 0 Funde, Hashes vorher und nachher gleich, logs/audit.jsonl nicht angelegt.
+- **Annahmen (Schritt 19):**
+  - self_dev braucht im Vertrag nur die Freigabe für `data_change`. Dein ausdrücklicher Befehl zur Selbstentwicklung gilt als Freigabe für den Modellaufruf, wie bisher.
+  - Trinitys eigenes Gespräch und der Eil-Spezialist (Groq) bleiben „trinity“. Sie sind kein eigener Agent.
+  - Platzhalter wie `groq/*` gibt es nur in eingebauten Verträgen. Eigene Agenten (Schritt 20) nennen ihre Modelle einzeln.
+  - research darf auch im Arbeitskontext arbeiten, weil die Work-Workflows darüber recherchieren.
+  - Bei learn läuft die ganze Teilthemen-Recherche als learn, auch die Websuche darin.
+- **Nächster Schritt:** Schritt 20.
 
 ## Stand 2026-11-18, fünfter Auftrag (Policy Engine und Agentenverwaltung)
 
