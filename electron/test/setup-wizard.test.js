@@ -40,10 +40,10 @@ describe("Wizard-Trigger: nur einmal, nur was noch fehlt (Reihenfolge nach Anhan
       behavior: { address: "du", tone: "locker", length: "kurz", humor: true, name: "" } },
   };
 
-  it("frische Installation zeigt Willkommen, Hardware, Verhalten, Aussehen, Mikrofon, Stimme, Schlüssel, Wallet", () => {
+  it("frische Installation zeigt Willkommen, Hardware, Verhalten, Aussehen, Mikrofon, Stimme, Schlüssel, Berechtigungen, Wallet", () => {
     assert.equal(logic.wizardNeeded(FRESH, nothingExists), true);
     assert.deepEqual(logic.stepsNeeded(FRESH, nothingExists),
-      ["welcome", "hardware", "behavior", "appearance", "microphone", "tts", "api_key", "wallet"]);
+      ["welcome", "hardware", "behavior", "appearance", "microphone", "tts", "api_key", "permissions", "wallet"]);
   });
 
   it("das Wallet (Zieldatei 4.6) wird nur frischen Installationen einmal angeboten, öffnet den Assistenten nie allein", () => {

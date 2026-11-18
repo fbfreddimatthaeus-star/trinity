@@ -21,7 +21,7 @@ const Appearance = require("./renderer/appearance");
 // Reihenfolge nach Zieldatei Anhang D.4 (2026-11-09): Willkommen (Datenschutz, Lizenz, „mindestens 18“), Hardware und
 // Betriebsmodell, Verhalten, Aussehen, Mikrofon und Stimme, Schlüssel. Der Gedächtnis-Ordner steht nicht in D.4 — im
 // Erststart reicht der Standard (das Backend legt ihn an), „Einrichtung öffnen“ zeigt ihn weiter.
-const ALL_STEPS = ["welcome", "hardware", "behavior", "appearance", "microphone", "tts", "api_key", "vault", "wallet"];
+const ALL_STEPS = ["welcome", "hardware", "behavior", "appearance", "microphone", "tts", "api_key", "vault", "permissions", "wallet"];
 // Junior-Modus (Zieldatei 8.4, 2026-11-12): Altersgruppe als Selbstauskunft. Die Eltern-PIN wird wie im Backend
 // gespeichert (backend/services/junior.py: PBKDF2-SHA256, PIN_ITERATIONS) — nie im Klartext.
 const JUNIOR_GROUPS = ["16-17", "u16"];
@@ -109,6 +109,9 @@ function stepsNeeded(settings, _opts = {}) {
   const engine = settings && settings.tts && settings.tts.engine;
   if (engine !== "xtts") steps.push("tts");
   if (!hasAnyCloudKey(settings)) steps.push("api_key");
+  // Zieldatei 27.1 Punkt 9: Berechtigungen einmal zeigen, wie das Wallet nur bei einer frischen Installation — der
+  // Schritt erklärt und schaltet nichts ein, später über „Einrichtung öffnen“
+  if (steps.includes("hardware")) steps.push("permissions");
   // Zieldatei 4.6: Wallet einmal anbieten, nur bei einer frischen Installation (Betriebsmodell noch nie gewählt) — allein
   // öffnet es den Assistenten nie; sonst über „Einrichtung öffnen“ oder das Panel Wallet
   if (steps.includes("hardware") && setup.wallet_seen !== true) steps.push("wallet");

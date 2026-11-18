@@ -57,6 +57,11 @@
   .count { font: 400 10.5px/14px var(--font-mono); letter-spacing: .08em; color: var(--text-meta); margin-bottom: 12px; text-transform: uppercase; }
   p { font-size: 14px; line-height: 22px; margin-bottom: 12px; color: var(--text); }
   p.hint { font-size: 12px; line-height: 17px; color: var(--text-muted); }
+  h2 { font: 500 14px/20px var(--font-sans); color: var(--text); margin: 18px 0 4px; }
+  #perm-folders { list-style: none; padding: 0; margin: 8px 0; }
+  #perm-folders li { display: flex; align-items: center; gap: 10px; padding: 4px 0; font-size: 13px; }
+  #perm-folders .path { flex: 1; font-family: var(--font-mono); overflow-wrap: anywhere; }
+  #perm-folders .detail { color: var(--text-muted); }
   code { font: 400 12px var(--font-mono); color: var(--accent-hi); }
   label { display: block; font: 400 10.5px/14px var(--font-mono); letter-spacing: .08em; color: var(--text-meta); margin: 16px 0 6px; text-transform: uppercase; }
 
@@ -350,6 +355,26 @@
       </div>
       <div class="status" id="vault-status" aria-live="polite"></div>
       <p class="hint">Der Ordner wird angelegt, falls er noch nicht existiert.</p>
+    </section>
+
+    <!-- Zieldatei 27.1 Punkt 9: Ordner gehen über die WS-Schnittstelle file_access_* (geprüft im Backend, file_access.py),
+         Programme und Integrationen sind nur erklärt. Der Schritt schaltet nichts ein; ohne Eingabe bleibt alles, wie es ist. -->
+    <section class="step" data-step="permissions" hidden>
+      <div class="count"></div>
+      <h1>Berechtigungen</h1>
+      <p>Worauf Trinity zugreifen darf. Überspringen ist in Ordnung, alles bleibt dann, wie es hier steht.</p>
+      <h2>Dateien</h2>
+      <p class="hint">Ordner, in denen Trinity lesen darf, zum Beispiel für das Coding im Terminal (Befehl trinity). Nicht freigegebene Ordner bleiben gesperrt. Ändern und Cloud stellst du später je Ordner unter Settings → Dateizugriff ein.</p>
+      <ul id="perm-folders" aria-live="polite"></ul>
+      <div class="row">
+        <input id="perm-path" type="text" spellcheck="false" maxlength="260" autocomplete="off" placeholder="C:\Projekte\mein-projekt" aria-label="Ordner freigeben" />
+        <button class="btn ghost" id="perm-add" type="button">Freigeben (nur lesen)</button>
+      </div>
+      <div class="status" id="perm-status" aria-live="polite"></div>
+      <h2>Programme</h2>
+      <p class="hint">Programme öffnen, Fenster wechseln, Dateien kopieren oder verschieben: das macht Trinity auf deinen Befehl, zum Beispiel „öffne den Editor“. Löschen oder Formatieren kann die Fenstersteuerung nicht.</p>
+      <h2>Integrationen</h2>
+      <p class="hint">Telegram und Add-ons sind aus, bis du sie einrichtest (Panels „Connections“ und „Add-ons“). Web-Dashboard und Trinity Connect sind ab Werk nur auf diesem PC erreichbar.</p>
     </section>
 
     <!-- Zieldatei 4.6 (Plan-Schritt 5): optional. Die 12 Wörter kommen genau einmal vom Backend und verschwinden, sobald

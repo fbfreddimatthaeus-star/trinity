@@ -57,7 +57,7 @@ Außerdem hilfreich: ca. **10 GB freier Arbeitsspeicher** für das Standard-Mode
 1. **Doppelklick auf `start-trinity.bat`.** Es öffnen sich zwei Fenster:
    - **Trinity Backend** — läuft im Hintergrund. Bitte offen lassen (hier siehst du Fehlermeldungen).
    - **Trinity Oberfläche** — startet Trinitys Fenster. Solange Trinity noch hochfährt (auf einem schnellen PC wenige Sekunden, beim allerersten Start und auf langsameren Rechnern gern eine halbe Minute), zeigt es den Trinity-Core (eine feine Linien-Struktur) und „Trinity startet...“. Sobald die Verbindung steht, verschwindet der Ladebildschirm von selbst.
-2. Beim allerersten Start erscheint der **Einrichtungsassistent** mit sieben kurzen Schritten:
+2. Beim allerersten Start erscheint der **Einrichtungsassistent** mit neun kurzen Schritten:
    1. **Willkommen** — kurz, was Trinity speichert (Knopf zum Datenschutzhinweis), und das Häkchen „Ich bin mindestens 18 Jahre alt.“ (eine Selbstauskunft, Trinity prüft das Alter nicht).
    2. **Hardware & Betriebsmodell** — Trinity erkennt Grafikkarte und Arbeitsspeicher und empfiehlt passende lokale Modelle. Fehlt eins, lädst du es mit „Laden“ (nur auf Knopfdruck, Ollama muss laufen). Fehlt Ollama ganz, lädt **„Ollama installieren“** den offiziellen Installer von ollama.com (ca. 1,7 GB, erst nach deiner Bestätigung) und startet ihn. Danach wählst du das Betriebsmodell:
       - **Lokal** (Standard, vorgewählt): alles bleibt auf dem PC.
@@ -68,6 +68,8 @@ Außerdem hilfreich: ca. **10 GB freier Arbeitsspeicher** für das Standard-Mode
    5. **Mikrofon** — wähle dein Mikrofon (im Zweifel „Standard“) und prüfe es mit „Mikrofon testen“: Trinity schreibt auf, was sie verstanden hat.
    6. **Sprachausgabe** — Standard ist eine natürliche deutsche Stimme (Piper: Kerstin weiblich, Thorsten männlich; `install.bat` lädt Kerstin, ca. 67 MB, Thorsten lädst du hier per Knopf). Alternativ die Windows-Stimme (springt auch ein, wenn Piper einmal nicht geht) oder XTTS (natürlich, aber langsam ohne Grafikkarte). Dazu eine weibliche oder männliche Stimme für englische Antworten, Tempo und Tonhöhe (Tonhöhe nur bei der Windows-Stimme); „Probe sprechen“ spielt alles vor. Tempo und Tonhöhe kannst du später auch im Panel „Settings“ ändern.
    7. **Cloud-Schlüssel** — *optional*, nur für Gemischt/Cloudbasiert: Groq, Gemini, OpenRouter, Claude. Je Schlüssel gibt es „Testen“ und einen Link zum Besorgen. Die Schlüssel liegen danach geschützt in der Windows-Anmeldeinformationsverwaltung („Trinity/…“), nie im Klartext in einer Datei.
+   8. **Berechtigungen** — *optional*: Ordner, die Trinity lesen darf, gibst du hier frei (nur lesen, nur lokale Modelle; Ändern und Cloud stellst du später unter Settings → Dateizugriff ein). Dazu kurz, was Trinity mit Programmen und Fenstern tun darf und dass Telegram und Add-ons aus sind, bis du sie einrichtest. Der Schritt schaltet nichts ein.
+   9. **Wallet** — *optional*: ein eigenes Wallet für Aufgaben, die Geld kosten (nur ab 18). Überspringen ist in Ordnung, anlegen kannst du es später im Panel „Wallet“.
 
    Den Gedächtnis-Ordner (`C:\trinity-vault`, dort speichert Trinity, was sie über dich lernt) legt Trinity selbst an. Ändern kannst du ihn über „Einrichtung öffnen…“.
 3. Nach „Fertig“ startet Trinity kurz neu und öffnet ihr Fenster. Ab dann: einfach reden oder unten im Fenster tippen.

@@ -94,7 +94,7 @@
     const last = index === state.steps.length - 1;
     nextBtn.textContent = unknownKeyPending && step === "api_key" ? "Trotzdem speichern" : last ? "Fertig" : "Weiter";
     renderDots();
-    const focusTarget = { welcome: "age-confirm", api_key: "key-groq", microphone: "mic-select", vault: "vault-path" }[step];
+    const focusTarget = { welcome: "age-confirm", api_key: "key-groq", microphone: "mic-select", vault: "vault-path", permissions: "perm-path" }[step];
     if (focusTarget) $(focusTarget).focus();
   }
 
@@ -442,6 +442,44 @@
     else setStatus($("wallet-status"), "Trinity Backend startet noch… bitte gleich noch einmal.", "error");
   }
 
+  // Zieldatei 27.1 Punkt 9: freigegebene Ordner — prüfen und speichern macht das Backend (file_access.py), hier nur Anzeige
+  function sendFileAccess(payload) {
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(payload));
+    else setStatus($("perm-status"), "Trinity Backend startet noch… bitte gleich noch einmal.", "error");
+  }
+
+  function applyFileAccess(data) {
+    const list = $("perm-folders");
+    list.textContent = "";
+    const folders = Array.isArray(data.folders) ? data.folders : [];
+    if (!folders.length) {
+      const empty = document.createElement("li");
+      empty.className = "detail";
+      empty.textContent = "Noch kein Ordner freigegeben.";
+      list.appendChild(empty);
+    }
+    for (const folder of folders) {
+      const item = document.createElement("li");
+      const path = document.createElement("span");
+      path.className = "path";
+      path.textContent = folder.path;
+      const detail = document.createElement("span");
+      detail.className = "detail";
+      detail.textContent = (folder.write ? "lesen und ändern" : "nur lesen") + (folder.cloud ? " · Cloud" : "");
+      const remove = document.createElement("button");
+      remove.className = "btn ghost";
+      remove.type = "button";
+      remove.textContent = "Entziehen";
+      remove.addEventListener("click", () => sendFileAccess({ type: "file_access_remove", path: folder.path }));
+      item.append(path, detail, remove);
+      list.appendChild(item);
+    }
+    if (data.type === "file_access_saved") {
+      setStatus($("perm-status"), data.message || "", data.ok ? "ok" : "error");
+      if (data.ok) $("perm-path").value = "";
+    }
+  }
+
   async function connect() {
     const url = await wsUrl();
     try {
@@ -454,6 +492,7 @@
       connects += 1;
       ws.send(JSON.stringify({ type: "get_setup_info" }));
       ws.send(JSON.stringify({ type: "hardware_get" }));
+      ws.send(JSON.stringify({ type: "file_access_get" }));
     };
     ws.onmessage = (event) => {
       try {
@@ -467,6 +506,7 @@
         else if (data.type === "piper_voice_progress" || data.type === "piper_voice_done") applyPiperVoice(data);
         else if (data.type === "wallet_created" || data.type === "wallet_check_result" || data.type === "wallet_result") applyWallet(data);
         else if (data.type === "function_test_result" && pendingCheck) pendingCheck(data);
+        else if (data.type === "file_access_info" || data.type === "file_access_saved") applyFileAccess(data);
       } catch (err) {
         /* ignorieren */
       }
@@ -881,6 +921,10 @@
     $("vault-browse").addEventListener("click", async () => {
       const picked = await window.setupAPI.pickVaultDir($("vault-path").value);
       if (picked) $("vault-path").value = picked;
+    });
+    $("perm-add").addEventListener("click", () => {
+      const path = $("perm-path").value.trim();
+      if (path) sendFileAccess({ type: "file_access_add", path, write: false, cloud: false });
     });
     document.querySelectorAll('input[name="tts"]').forEach((radio) => radio.addEventListener("change", markEngines));
     $("voice-piper").addEventListener("change", markPiper);
