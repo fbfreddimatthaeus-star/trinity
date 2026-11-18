@@ -38,6 +38,7 @@ from html.parser import HTMLParser
 
 import requests
 
+from backend.services import task_manager
 from backend.services.config import get as cfg_get
 
 logger = logging.getLogger("trinity.web_search")
@@ -192,8 +193,10 @@ class WebSearchService:
             wait = min(max(wait, 0.5), MAX_RATE_LIMIT_WAIT_SECONDS)
             if deadline is not None and time.monotonic() + wait >= deadline - 1.0:
                 break
-            logger.info("Rate-Limit (429) von %s — warte %.1f s", urllib.parse.urlparse(url).hostname, wait)
-            time.sleep(wait)
+            host = urllib.parse.urlparse(url).hostname
+            logger.info("Rate-Limit (429) von %s — warte %.1f s", host, wait)
+            with task_manager.blocked(f"Rate-Limit von {host}, warte {wait:.0f} s"):   # 27.4: im HUD „blockiert“
+                time.sleep(wait)
         r.raise_for_status()
         return r
 

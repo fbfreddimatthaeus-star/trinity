@@ -155,6 +155,22 @@ describe("Aufgaben-Leiste — Zeilen und Details", () => {
     const actions = panel.children.find((c) => c.className === "td-actions");
     assert.deepEqual(actions.children.map((b) => b.textContent), ["Weiter"]);
   });
+
+  it("blockierte Aufgabe (Zieldatei 27.4): aktiv, ohne Restzeit, mit Grund, Abbrechen ja, Pause nein", () => {
+    const task = { ...LEARN, status: "blocked", pausable: false, blocked_reason: "Rate-Limit von api.search.brave.com, warte 3 s" };
+    const f = TaskBar.format(task, NOW);
+    assert.equal(f.active, true);
+    assert.equal(f.time, "blockiert");
+    assert.match(TaskBar.line(task, NOW), /· blockiert$/);
+    const doc = fakeDocument();
+    const panel = doc.createElement("section");
+    TaskBar.renderDetails(panel, task, {}, NOW);
+    assert.equal(panel.children.find((c) => c.className === "td-meta").textContent, "blockiert · 80 % · seit 09:45");
+    assert.equal(panel.children.find((c) => c.className === "td-step td-blocked").textContent,
+      "Wartet: Rate-Limit von api.search.brave.com, warte 3 s");
+    const actions = panel.children.find((c) => c.className === "td-actions");
+    assert.deepEqual(actions.children.map((b) => b.textContent), ["Abbrechen"]);
+  });
 });
 
 describe("Aufgaben-Leiste — Verdrahtung und Sicherheit", () => {

@@ -33,7 +33,8 @@ from typing import Any, Callable
 logger = logging.getLogger("trinity.task_manager")
 
 RUNNING, PAUSED, COMPLETED, FAILED, CANCELLED = "running", "paused", "completed", "failed", "cancelled"
-ACTIVE_STATES = (RUNNING, PAUSED)
+BLOCKED = "blocked"         # Zieldatei 27.4: wartet auf eine Abhängigkeit (Rate-Limit …), siehe blocked()
+ACTIVE_STATES = (RUNNING, PAUSED, BLOCKED)
 FINISHED_STATES = (COMPLETED, FAILED, CANCELLED)
 
 # Anzeige im HUD und in Sätzen der Presence-Schicht (Icon, deutsch, englisch)
@@ -94,6 +95,20 @@ def record_usage(tokens: int, cost_usd: float) -> str | None:
     return status.task_id
 
 
+@contextlib.contextmanager
+def blocked(reason: str):
+    """Wartepunkt im Worker (Zieldatei 27.4): solange der Block läuft, steht die laufende Aufgabe auf `blocked` mit
+    Grund. Ohne Aufgabe (oder wenn sie gerade nicht läuft) ohne Wirkung. Funktioniert auch im Executor-Thread."""
+    status = _usage_target.get()
+    owner = status.owner if status is not None else None
+    done = owner is not None and owner.block_task(status.task_id, reason)
+    try:
+        yield
+    finally:
+        if done:
+            owner.unblock_task(status.task_id)
+
+
 class UsageExecutor(ThreadPoolExecutor):
     """Standard-Executor des Event-Loops: gibt die Aufgabe für `record_usage` an den Worker-Thread weiter
     (`run_in_executor` kopiert den Kontext sonst nicht). Nur diese eine Variable, sonst nichts."""
@@ -146,6 +161,8 @@ class TaskStatus:
     meta: dict = field(default_factory=dict)
     tokens: int = 0            # Modell-Tokens dieser Aufgabe (Ein- und Ausgabe), über record_usage
     cost_usd: float = 0.0
+    blocked_reason: str = ""
+    owner: Any = field(default=None, repr=False, compare=False)   # der TaskManager — für blocked() im Worker
 
     @property
     def active(self) -> bool:
@@ -171,7 +188,8 @@ class TaskStatus:
                                      if self.estimated_completion else None),
             "finished_at": self.finished_at.isoformat(timespec="seconds") if self.finished_at else None,
             "cancellable": self.cancellable and self.active,
-            "pausable": self.pausable and self.active,
+            "pausable": self.pausable and self.status in (RUNNING, PAUSED),
+            "blocked_reason": self.blocked_reason if self.status == BLOCKED else "",
             "error": self.error[:200],
             "tokens": self.tokens,
             "cost_usd": round(self.cost_usd, 6),
@@ -221,7 +239,7 @@ class TaskManager:
         self._loop = loop
 
     def add_listener(self, fn: Callable[[str, TaskStatus], None]) -> None:
-        """`fn(event, status)` mit event in started/progress/update/milestone/paused/resumed/finished. Läuft im
+        """`fn(event, status)` mit event in started/progress/update/milestone/paused/resumed/blocked/unblocked/finished. Läuft im
         Thread des Workers — ein Zuhörer muss schnell sein und darf nicht blockieren."""
         self._listeners.append(fn)
 
@@ -257,6 +275,7 @@ class TaskManager:
             announce=announce, cancellable=cancellable, pausable=pausable, language=language,
             origin_text=str(origin_text or "")[:500], meta=dict(meta or {}), started_at=now,
             estimated_completion=now + timedelta(seconds=estimated_seconds) if estimated_seconds else None,
+            owner=self,
         )
         control = _Control(on_cancel=on_cancel, on_pause=on_pause)
         control.resume.set()
@@ -426,6 +445,33 @@ class TaskManager:
         self.add_update(task_id, "Geht weiter.")
         self._log("resumed", status)
         self._emit("resumed", status)
+        return True
+
+    def block_task(self, task_id: str, reason: str) -> bool:
+        """Zieldatei 27.4: die Aufgabe wartet auf eine Abhängigkeit. Nur aus `running`; Abbrechen geht weiter,
+        Pausieren nicht (der Worker steckt in der Wartestelle). Worker nutzen meist den Kontext `blocked()`."""
+        text = str(reason or "").strip()[:200] or "wartet"
+        with self._lock:
+            status = self._tasks.get(task_id)
+            if status is None or status.status != RUNNING:
+                return False
+            status.status = BLOCKED
+            status.blocked_reason = text
+        self.add_update(task_id, f"Blockiert: {text}")
+        self._log("blocked", status, reason=text)
+        self._emit("blocked", status)
+        return True
+
+    def unblock_task(self, task_id: str) -> bool:
+        with self._lock:
+            status = self._tasks.get(task_id)
+            if status is None or status.status != BLOCKED:
+                return False
+            status.status = RUNNING
+            status.blocked_reason = ""
+        self.add_update(task_id, "Geht weiter.")
+        self._log("unblocked", status)
+        self._emit("unblocked", status)
         return True
 
     def halt(self) -> dict:

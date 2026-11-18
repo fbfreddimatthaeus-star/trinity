@@ -2732,7 +2732,7 @@ class TrinityCore:
 
     def _on_task_event(self, event: str, status) -> None:
         # Start/Ende/Pause sofort ans HUD, Fortschritt im 2-s-Takt (_task_update_loop)
-        if event in ("started", "finished", "paused", "resumed"):
+        if event in ("started", "finished", "paused", "resumed", "blocked", "unblocked"):
             self.broadcast(self._task_update_message())
         outcome = {"completed": ("fertig", "ok"), "failed": ("fehlgeschlagen", "warning"),
                    "cancelled": ("abgebrochen", "info")}.get(getattr(status, "status", None))

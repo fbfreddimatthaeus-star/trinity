@@ -120,8 +120,24 @@
   - Tests: `backend/tests/test_task_usage.py` (6, neu): ohne Aufgabe, Thread-Aufgabe, `track`, Coroutine mit `run_in_executor(None, …)`, `UsageExecutor` direkt und ein Buchungsfehler. Dazu 1 neu in `electron/test/task-bar.test.js`.
   - Grenze: Arbeit in eigenen `threading.Thread` außerhalb des TaskManagers und in eigenen Executor-Instanzen wird keiner Aufgabe zugeordnet. Eigene Instanzen gibt es im Backend derzeit keine. `data_gate.py` ist unverändert.
   - Prüfung: Backend 3619 bestanden, 1 übersprungen (5:00 min). Electron 647 bestanden. Dateiscan 0 Funde. Hashes von `config/settings.json`, `logs/interactions.json`, `logs/tokens.json` und der Vault-Liste unverändert.
-- **Danach:** Schritt 9 („blockiert“, 27.4), Schritt 10 (Hilfe je Panel, 27.7), Schritt 11 (Berechtigungen als Setup-Schritt, 27.1 Punkt 9). Dann Abschlussbericht des vierten Auftrags (PE-1 bis PE-6 und Lizenz offen, Zieldatei von dir zu committen, Freigabe Policy Engine, Keys, Merge nach `main` nur auf Anweisung, alte Datenkopien, offene Punkte).
-- **Nächster Schritt:** Schritt 9, Aufgaben-Zustand „blockiert“ (27.4): `BLOCKED` im TaskManager, erster echter Wartepunkt ist das Rate-Limit (HTTP 429) der Websuche, Anzeige in Aufgabenleiste, Inbox und Display.
+- **Schritt 9, Aufgaben-Zustand „blockiert“ (27.4, 2026-11-18), PROTOTYP:**
+  - `backend/services/task_manager.py`: neuer Zustand `BLOCKED` („blocked“), zählt zu `ACTIVE_STATES`. `block_task(task_id, reason)` geht nur aus „läuft“, `unblock_task` nur zurück nach „läuft“. Beide schreiben eine Meldung („Blockiert: …“, „Geht weiter.“), loggen und melden die Ereignisse `blocked`/`unblocked` an die Zuhörer.
+  - Wartepunkt im Worker: `with task_manager.blocked("Grund"):`. Ohne laufende Aufgabe hat das keine Wirkung. Es funktioniert auch im Executor-Thread, über dieselbe ContextVar wie die Kosten je Aufgabe (Schritt 8).
+  - Erster echter Wartepunkt: das Rate-Limit (HTTP 429) in `web_search_service.py` `_api_get`. Grund z. B. „Rate-Limit von de.wikipedia.org, warte 1 s“, höchstens 3 s je Versuch.
+  - Während „blockiert“: Abbrechen geht, Pause nicht (`pausable` ist dann `false`). Ein Abbruch greift am nächsten Checkpoint nach dem Warten.
+  - HUD: Die Aufgabenleiste zeigt „blockiert“ statt der Restzeit, die Zeile ist gedimmt wie bei „pausiert“. Die Details zeigen „Wartet: <Grund>“.
+  - Ambient Display: zeigt blockierte Aufgaben mit an. Der Filter nutzt jetzt `TrinityTaskBar.format(t).active`, damit HUD und Display dieselbe Liste haben.
+  - Presence-Sätze sagen „(blockiert)“ ohne Grund. Dieser Satz darf auch zu Groq, der Grund enthält Hostnamen.
+  - Tests: `backend/tests/test_task_blocked.py` (6, neu): ohne Aufgabe, nur aus dem richtigen Zustand, Thread-Aufgabe vorher/nachher mit Ereignissen und Meldungen, Abbruch während des Wartens, 429 der Websuche in einer Aufgabe, Grund gekürzt und nie leer. Dazu 1 neu in `electron/test/task-bar.test.js`.
+  - Grenzen:
+    - Die Inbox zeigt „blockiert“ nicht. Kurze Wartezeiten von 1 bis 3 s würden dort nur flackern.
+    - Workflows bekommen keinen Übergang. `workflows.py` überspringt unbekannte Ereignisse schon heute.
+    - Der Sprachbefehl „Pause“ antwortet bei einer blockierten Aufgabe „lässt sich nicht pausieren“.
+    - Einen Wartepunkt „fehlende Information“ gibt es noch nicht. Bisher fragt keine Aufgabe mitten im Lauf nach.
+    - Der Wartepunkt der Prüfung vor der Genehmigung (`challenge_service.py`) gehört zum Sicherheitskern und bleibt unverändert.
+  - Prüfung: Backend 3625 bestanden, 1 übersprungen. Electron 648 bestanden. Dateiscan 0 Funde. Hashes von `config/settings.json`, `logs/interactions.json`, `logs/tokens.json` und der Vault-Liste unverändert.
+- **Danach:** Schritt 10 (Hilfe je Panel, 27.7), Schritt 11 (Berechtigungen als Setup-Schritt, 27.1 Punkt 9). Dann Abschlussbericht des vierten Auftrags (PE-1 bis PE-6 und Lizenz offen, Zieldatei von dir zu committen, Freigabe Policy Engine, Keys, Merge nach `main` nur auf Anweisung, alte Datenkopien, offene Punkte).
+- **Nächster Schritt:** Schritt 10, Hilfe je Panel (27.7): neues `electron/renderer/panel-help.js` mit 2 bis 3 Sätzen je Panel, „?“-Knopf im Kopf des Seitenpanels, Text nur per `textContent`.
 
 ## Stand 2026-11-17, dritter Auftrag (alle Ollama-Modelle laden und zuweisen, CLAUDE.md)
 

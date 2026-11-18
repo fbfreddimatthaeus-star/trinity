@@ -22,7 +22,7 @@
   function renderDisplayTasks(tasks) {
     if (!displayTasks || !window.TrinityTaskBar) return;
     while (displayTasks.firstChild) displayTasks.removeChild(displayTasks.firstChild);
-    const active = (Array.isArray(tasks) ? tasks : []).filter((t) => t && (t.status === "running" || t.status === "paused"));
+    const active = (Array.isArray(tasks) ? tasks : []).filter((t) => window.TrinityTaskBar.format(t)?.active);
     for (const task of active.slice(0, 3)) {
       const row = document.createElement("div");
       row.className = "job-line";

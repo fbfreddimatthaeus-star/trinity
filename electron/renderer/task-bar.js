@@ -17,8 +17,10 @@
     image_gen: "🎨", vision: "👁️", file_analysis: "📄", projection: "🖥️", indexing: "🗂️",
   };
   const STATUS_TEXT = {
-    running: "läuft", paused: "pausiert", completed: "fertig", failed: "fehlgeschlagen", cancelled: "abgebrochen",
+    running: "läuft", paused: "pausiert", blocked: "blockiert", completed: "fertig", failed: "fehlgeschlagen",
+    cancelled: "abgebrochen",
   };
+  const WAITING = ["paused", "blocked"]; // aktiv, aber ohne Restzeit
   const BAR_WIDTH = 10;
 
   function isProgress(value) {
@@ -61,8 +63,8 @@
     if (!task || typeof task !== "object") return null;
     const status = typeof task.status === "string" ? task.status : "running";
     const description = typeof task.description === "string" && task.description ? task.description : (task.type_label || "Aufgabe");
-    const active = status === "running" || status === "paused";
-    const time = status === "paused" ? "pausiert" : active ? etaLabel(task.estimated_completion, nowMs) : STATUS_TEXT[status] || "";
+    const active = status === "running" || WAITING.includes(status);
+    const time = WAITING.includes(status) ? STATUS_TEXT[status] : active ? etaLabel(task.estimated_completion, nowMs) : STATUS_TEXT[status] || "";
     const progress = isProgress(task.progress) ? clamp01(task.progress) : null;
     return {
       id: typeof task.task_id === "string" ? task.task_id : "",
@@ -166,7 +168,7 @@
     if (f.progress !== null) meta.push(`${Math.round(f.progress * 100)} %`);
     const started = clockTime(task.started_at);
     if (started) meta.push(`seit ${started}`);
-    if (f.active && f.time && f.time !== "pausiert") meta.push(`noch ${f.time.replace("~", "etwa ")}`);
+    if (f.active && f.time && !WAITING.includes(f.status)) meta.push(`noch ${f.time.replace("~", "etwa ")}`);
     // Kosten je Aufgabe (Zieldatei 27.4): nur wenn die Aufgabe ein Modell gerufen hat
     const tokens = Number(task.tokens) || 0;
     if (tokens > 0) {
@@ -178,6 +180,9 @@
     panel.appendChild(progressNode(doc, f.progress));
     if (typeof task.current_step === "string" && task.current_step) {
       panel.appendChild(el(doc, "div", "td-step", task.current_step));
+    }
+    if (f.status === "blocked" && typeof task.blocked_reason === "string" && task.blocked_reason) {
+      panel.appendChild(el(doc, "div", "td-step td-blocked", `Wartet: ${task.blocked_reason}`));
     }
     if (typeof task.error === "string" && task.error) panel.appendChild(el(doc, "div", "td-error", task.error));
 

@@ -29,6 +29,7 @@ from backend.services import language
 from backend.services.config import get as cfg_get
 from backend.services.data_gate import register_safe_system_prompt
 from backend.services.task_manager import (
+    BLOCKED,
     CANCELLED,
     COMPLETED,
     FAILED,
@@ -213,7 +214,7 @@ def settings_for(settings: dict | None) -> dict:
 
 
 def _minutes_left(status: TaskStatus, now: datetime | None = None) -> float | None:
-    if status.estimated_completion is None or status.status == PAUSED:
+    if status.estimated_completion is None or status.status in (PAUSED, BLOCKED):
         return None
     return max(0.0, (status.estimated_completion - (now or datetime.now())).total_seconds() / 60.0)
 
@@ -254,6 +255,8 @@ def status_line(status: TaskStatus, english: bool = False, now: datetime | None 
         parts.append(f" — {status.current_step}")
     if status.status == PAUSED:
         parts.append(" (paused)" if english else " (pausiert)")
+    elif status.status == BLOCKED:   # Grund nur im HUD — dieser Satz darf auch zu Groq
+        parts.append(" (blocked)" if english else " (blockiert)")
     else:
         eta = eta_phrase(status, english, now)
         if eta:
@@ -305,6 +308,8 @@ def cloud_status_line(status: TaskStatus, english: bool = False, now: datetime |
     line = table.get(status.task_type) or ("I'm working on something" if english else "Ich arbeite gerade an etwas")
     if status.status == PAUSED:
         line += " (paused)" if english else " (pausiert)"
+    elif status.status == BLOCKED:
+        line += " (blocked)" if english else " (blockiert)"
     else:
         eta = eta_phrase(status, english, now)
         if eta:
