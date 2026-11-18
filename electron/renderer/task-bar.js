@@ -167,6 +167,13 @@
     const started = clockTime(task.started_at);
     if (started) meta.push(`seit ${started}`);
     if (f.active && f.time && f.time !== "pausiert") meta.push(`noch ${f.time.replace("~", "etwa ")}`);
+    // Kosten je Aufgabe (Zieldatei 27.4): nur wenn die Aufgabe ein Modell gerufen hat
+    const tokens = Number(task.tokens) || 0;
+    if (tokens > 0) {
+      meta.push(`${tokens.toLocaleString("de-DE")} Tokens`);
+      const cost = Number(task.cost_usd) || 0;
+      meta.push(cost > 0 ? `${cost.toFixed(4).replace(".", ",")} $` : "kostenlos");
+    }
     panel.appendChild(el(doc, "div", "td-meta", meta.join(" · ")));
     panel.appendChild(progressNode(doc, f.progress));
     if (typeof task.current_step === "string" && task.current_step) {

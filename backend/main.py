@@ -95,7 +95,7 @@ from backend.services.specialists import (
     fast_local_reason,
 )
 from backend.services.stt_service import STTService, list_input_devices, probe_input_device
-from backend.services.task_manager import CANCELLED, COMPLETED, FAILED, TaskCancelled, TaskManager
+from backend.services.task_manager import CANCELLED, COMPLETED, FAILED, TaskCancelled, TaskManager, UsageExecutor
 from backend.services.telegram_service import TelegramService
 from backend.services.trinity_connect import TrinityConnectService
 from backend.services import tts_service
@@ -6540,6 +6540,8 @@ async def main_async() -> None:
     port = cfg_get(settings, "websocket.port", 8765)
 
     loop = asyncio.get_running_loop()
+    # Kosten je Aufgabe (27.4): run_in_executor(None, …) gibt die laufende Aufgabe an den Worker weiter
+    loop.set_default_executor(UsageExecutor())
     core.bind_event_loop(loop)
     core.learn_agent.bind_loop(loop)  # Lern-Sessions laufen auf diesem Event-Loop
     core.task_manager.bind_loop(loop)  # 2026-10-31: Hintergrund-Aufgaben (Coroutinen) ebenso

@@ -21,6 +21,7 @@ from typing import Any
 
 from backend.services.config import get as cfg_get
 from backend.services.config import load_settings
+from backend.services import task_manager
 
 logger = logging.getLogger("trinity.token_log")
 
@@ -103,6 +104,13 @@ def log_usage(
         "output_tokens": output_tokens,
         "cost_usd": round(max(0.0, float(cost_usd)), 6),
     }
+    try:  # Kosten je Aufgabe (27.4) — vor _lock, ein Fehler stört das Log nie (Regel 4)
+        task_id = task_manager.record_usage(input_tokens + output_tokens, entry["cost_usd"])
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("Verbrauch nicht der Aufgabe zugeordnet: %s", exc)
+        task_id = None
+    if task_id:
+        entry["task_id"] = task_id
     # Pfad genau EINMAL lesen (siehe self_optimize._append, 2026-09-25): Lesen und
     # Schreiben dürfen nie in verschiedenen Dateien landen.
     path = TOKENS_PATH

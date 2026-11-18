@@ -110,16 +110,18 @@
   - Das Panel Meldungen zeigt keinen Code, nur der Chat.
   - Ein Code wird nie neu vergeben, auch wenn eine Meldung wegfällt.
   - Kontextbezogene Hilfe je Panel (27.7) ist noch offen.
-- **Schritt 8, Kosten je Aufgabe (27.4), noch nicht begonnen. Entwurf für die nächste Sitzung:**
-  - `TaskStatus` in `backend/services/task_manager.py` bekommt `tokens: int = 0` und `cost_usd: float = 0.0`, `to_public` gibt beide aus (Kosten auf 6 Stellen gerundet).
-  - Neue Funktion `task_manager.record_usage(tokens, cost_usd)`: addiert unter einer Sperre auf die laufende Aufgabe, ohne Aufgabe tut sie nichts. Dafür hält die ContextVar `_current_task` den `TaskStatus` statt nur der ID (`current_task_id()` bleibt gleich). Gesetzt wird sie in `_run_coro`, `start_thread_task.run()` und `track()`.
-  - `token_log.log_usage` ruft `record_usage` auf und schreibt `task_id` in den Eintrag, wenn eine Aufgabe läuft. Aufrufer: `cloud_llm_service.py`, `colibri_service.py`, `llm_service.py`, `local_llm_service.py`.
-  - `run_in_executor(None, …)` gibt den Kontext nicht weiter (41 Stellen, u. a. `main._in_executor`). Lösung: eigener `ThreadPoolExecutor`, dessen `submit` mit `contextvars.copy_context().run` umhüllt, in `main_async` nach `bind_loop` per `loop.set_default_executor(...)` setzen.
-  - HUD: Tokens und Kosten in der Meta-Zeile von `renderDetails` in `electron/renderer/task-bar.js`, Test in `electron/test/task-bar.test.js`.
-  - Grenze, in STATUS vermerken: Arbeit in eigenen `threading.Thread` außerhalb des TaskManagers wird keiner Aufgabe zugeordnet.
-  - `data_gate.py` gehört zum Sicherheitskern und wird nicht geändert. Braucht Schritt 8 eine Änderung dort, diesen Teil weglassen und dokumentieren.
-- **Danach:** Abschlussbericht des vierten Auftrags (PE-1 bis PE-6 und Lizenz offen, Zieldatei von dir zu committen, Freigabe Policy Engine, Keys, Merge nach `main` nur auf Anweisung, alte Datenkopien, offene Punkte 27.1 Punkt 9, „blockiert“, Hilfe je Panel).
-- **Nächster Schritt:** Schritt 8, Kosten je Aufgabe (27.4), nach dem Entwurf oben. Danach Abschlussbericht.
+- **Schritt 8, Kosten je Aufgabe (27.4, 2026-11-18), PROTOTYP:**
+  - `TaskStatus` in `backend/services/task_manager.py` hat `tokens` und `cost_usd`, `to_public` gibt beide aus (Kosten auf 6 Stellen gerundet).
+  - `task_manager.record_usage(tokens, cost_usd)` addiert unter einer Sperre auf die laufende Aufgabe und gibt deren `task_id` zurück. Ohne Aufgabe bucht sie nichts.
+  - `token_log.log_usage` ruft `record_usage` auf und schreibt die `task_id` in den Eintrag in `logs/tokens.json`. Das ist die eine Stelle für alle vier Aufrufer: `cloud_llm_service.py`, `colibri_service.py`, `llm_service.py`, `local_llm_service.py`. Ein Fehler beim Buchen stört das Log nie (Regel 4).
+  - Eigene ContextVar `_usage_target` statt `_current_task`: `current_task_id()` bleibt in Executor-Threads `None` wie bisher. Daran hängen `main.py` (`in_task`), `fugu_coordinator.py` und die Checkpoint-Helfer.
+  - `run_in_executor(None, …)` gibt den Kontext nicht weiter (41 Stellen, u. a. `main._in_executor`). Darum setzt `main_async` direkt nach `get_running_loop()` `UsageExecutor` als Standard-Executor. Er gibt nur diese eine Variable an den Worker weiter.
+  - HUD: Die Details der Aufgabenleiste zeigen „12.345 Tokens · 0,0123 $“ bzw. „kostenlos“ bei lokalen und Gratis-Aufrufen. Ohne Modellaufruf erscheint nichts.
+  - Tests: `backend/tests/test_task_usage.py` (6, neu): ohne Aufgabe, Thread-Aufgabe, `track`, Coroutine mit `run_in_executor(None, …)`, `UsageExecutor` direkt und ein Buchungsfehler. Dazu 1 neu in `electron/test/task-bar.test.js`.
+  - Grenze: Arbeit in eigenen `threading.Thread` außerhalb des TaskManagers und in eigenen Executor-Instanzen wird keiner Aufgabe zugeordnet. Eigene Instanzen gibt es im Backend derzeit keine. `data_gate.py` ist unverändert.
+  - Prüfung: Backend 3619 bestanden, 1 übersprungen (5:00 min). Electron 647 bestanden. Dateiscan 0 Funde. Hashes von `config/settings.json`, `logs/interactions.json`, `logs/tokens.json` und der Vault-Liste unverändert.
+- **Danach:** Schritt 9 („blockiert“, 27.4), Schritt 10 (Hilfe je Panel, 27.7), Schritt 11 (Berechtigungen als Setup-Schritt, 27.1 Punkt 9). Dann Abschlussbericht des vierten Auftrags (PE-1 bis PE-6 und Lizenz offen, Zieldatei von dir zu committen, Freigabe Policy Engine, Keys, Merge nach `main` nur auf Anweisung, alte Datenkopien, offene Punkte).
+- **Nächster Schritt:** Schritt 9, Aufgaben-Zustand „blockiert“ (27.4): `BLOCKED` im TaskManager, erster echter Wartepunkt ist das Rate-Limit (HTTP 429) der Websuche, Anzeige in Aufgabenleiste, Inbox und Display.
 
 ## Stand 2026-11-17, dritter Auftrag (alle Ollama-Modelle laden und zuweisen, CLAUDE.md)
 

@@ -25,6 +25,7 @@ import logging
 import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Callable
@@ -55,6 +56,10 @@ KEEP_FINISHED_SECONDS = 8.0  # so lange zeigt der task_update-Broadcast eine fer
 PAUSE_POLL_SECONDS = 0.25
 
 _current_task: contextvars.ContextVar[str | None] = contextvars.ContextVar("trinity_task_id", default=None)
+# Kosten je Aufgabe (Zieldatei 27.4): eigene Variable, damit `current_task_id()` in Executor-Threads unverändert
+# None bleibt — nur der Verbrauch folgt der Aufgabe über `UsageExecutor`.
+_usage_target: contextvars.ContextVar["TaskStatus | None"] = contextvars.ContextVar("trinity_usage_task", default=None)
+_usage_lock = threading.Lock()
 
 
 class TaskCancelled(BaseException):
@@ -75,6 +80,35 @@ def type_icon(task_type: str) -> str:
 def current_task_id() -> str | None:
     """Die Aufgabe, in der der aufrufende Code gerade läuft (Coroutine oder Thread eines TaskManagers)."""
     return _current_task.get()
+
+
+def record_usage(tokens: int, cost_usd: float) -> str | None:
+    """Tokens und Kosten eines Modellaufrufs auf die laufende Aufgabe buchen. Gibt deren task_id zurück,
+    ohne Aufgabe None (nichts gebucht)."""
+    status = _usage_target.get()
+    if status is None:
+        return None
+    with _usage_lock:
+        status.tokens += max(0, int(tokens))
+        status.cost_usd += max(0.0, float(cost_usd))
+    return status.task_id
+
+
+class UsageExecutor(ThreadPoolExecutor):
+    """Standard-Executor des Event-Loops: gibt die Aufgabe für `record_usage` an den Worker-Thread weiter
+    (`run_in_executor` kopiert den Kontext sonst nicht). Nur diese eine Variable, sonst nichts."""
+
+    def submit(self, fn, /, *args, **kwargs):
+        target = _usage_target.get()
+
+        def run():
+            token = _usage_target.set(target)
+            try:
+                return fn(*args, **kwargs)
+            finally:
+                _usage_target.reset(token)
+
+        return super().submit(run)
 
 
 @dataclass
@@ -110,6 +144,8 @@ class TaskStatus:
     language: str | None = None
     origin_text: str = ""
     meta: dict = field(default_factory=dict)
+    tokens: int = 0            # Modell-Tokens dieser Aufgabe (Ein- und Ausgabe), über record_usage
+    cost_usd: float = 0.0
 
     @property
     def active(self) -> bool:
@@ -137,6 +173,8 @@ class TaskStatus:
             "cancellable": self.cancellable and self.active,
             "pausable": self.pausable and self.active,
             "error": self.error[:200],
+            "tokens": self.tokens,
+            "cost_usd": round(self.cost_usd, 6),
         }
         if self.meta.get("workflow_id"):  # Workflow-Pilot: die Inbox zeigt den Workflow, nicht die Aufgabe doppelt
             data["workflow"] = self.meta["workflow_id"]
@@ -280,6 +318,7 @@ class TaskManager:
 
     async def _run_coro(self, task_id: str, coroutine) -> None:
         token = _current_task.set(task_id)
+        usage_token = _usage_target.set(self._tasks.get(task_id))
         try:
             result = await coroutine
         except asyncio.CancelledError:
@@ -293,6 +332,7 @@ class TaskManager:
             self._finish(task_id, FAILED, error=str(exc))
             return
         finally:
+            _usage_target.reset(usage_token)
             _current_task.reset(token)
         self._finish_with_result(task_id, result)
 
@@ -312,6 +352,7 @@ class TaskManager:
 
         def run() -> None:
             _current_task.set(task_id)
+            _usage_target.set(status)
             try:
                 result = fn(task_id)
             except TaskCancelled:
@@ -337,6 +378,7 @@ class TaskManager:
                                           meta=meta, estimated_seconds=None)
         status.progress = None
         token = _current_task.set(status.task_id)
+        usage_token = _usage_target.set(status)
         try:
             yield status.task_id
         except BaseException as exc:
@@ -345,6 +387,7 @@ class TaskManager:
         else:
             self._finish(status.task_id, COMPLETED)
         finally:
+            _usage_target.reset(usage_token)
             _current_task.reset(token)
 
     # ------------------------------------------------------------------

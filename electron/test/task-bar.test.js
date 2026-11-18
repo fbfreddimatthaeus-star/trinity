@@ -136,6 +136,18 @@ describe("Aufgaben-Leiste — Zeilen und Details", () => {
     assert.deepEqual(calls, [["pause", "abc123"], ["cancel", "abc123"], ["close"]]);
   });
 
+  it("Details: Tokens und Kosten der Aufgabe in der Meta-Zeile (27.4), nichts ohne Modellaufruf", () => {
+    const line = (task) => {
+      const doc = fakeDocument();
+      const panel = doc.createElement("section");
+      TaskBar.renderDetails(panel, task, {}, NOW);
+      return panel.children.find((c) => c.className === "td-meta").textContent;
+    };
+    assert.equal(line({ ...LEARN, tokens: 12345, cost_usd: 0.0123 }), "läuft · 80 % · seit 09:45 · noch etwa 12 min · 12.345 Tokens · 0,0123 $");
+    assert.equal(line({ ...LEARN, tokens: 800, cost_usd: 0 }), "läuft · 80 % · seit 09:45 · noch etwa 12 min · 800 Tokens · kostenlos");
+    assert.equal(line({ ...LEARN, tokens: 0, cost_usd: 0 }), "läuft · 80 % · seit 09:45 · noch etwa 12 min");
+  });
+
   it("pausierte Aufgabe bietet Weiter; nicht abbrechbare keinen Abbrechen-Knopf", () => {
     const doc = fakeDocument();
     const panel = doc.createElement("section");
