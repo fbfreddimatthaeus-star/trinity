@@ -111,8 +111,9 @@
   // Beta-Vorbereitung 1.3 — verständliche Systemmeldungen. Das Backend sendet
   // `system_notice {code, level, text, action?}` (z.B. Ollama nicht erreichbar,
   // Modell fehlt, kein Mikrofon, kein API Key) und hebt sie mit
-  // `system_notice_clear {code}` wieder auf. Nur Klartext, nie roher Fehlercode
-  // — der Text kommt fertig formuliert aus backend/services/user_messages.py.
+  // `system_notice_clear {code}` wieder auf. Der Text kommt fertig formuliert aus
+  // backend/services/user_messages.py. Der interne `code` bleibt unsichtbar; eine Störung bringt
+  // zusätzlich `error_code` (T-…) und `fix` mit (27.7, backend/services/error_codes.py), beide als Klartext.
   // Eine Meldung pro `code`: kommt dieselbe erneut (z.B. nach Reconnect), ersetzt
   // sie die alte statt sich zu stapeln.
   // --------------------------------------------------------------
@@ -160,6 +161,15 @@
     const text = document.createElement("span");
     text.className = "notice-text";
     text.textContent = data.text;
+    if (typeof data.error_code === "string" && typeof data.fix === "string" && data.error_code && data.fix) {
+      const fix = document.createElement("span");
+      fix.className = "notice-fix";
+      const errorCode = document.createElement("span");
+      errorCode.className = "notice-code";
+      errorCode.textContent = data.error_code;
+      fix.append(errorCode, ` ${data.fix}`);
+      text.appendChild(fix);
+    }
     el.appendChild(text);
     const action = NOTICE_ACTIONS[data.action];
     if (action) {

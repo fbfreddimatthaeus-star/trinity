@@ -772,6 +772,7 @@ import numpy as np  # noqa: E402
 
 from backend import main as main_module  # noqa: E402
 from backend.services import user_messages as um  # noqa: E402
+from backend.services import error_codes  # noqa: E402
 
 
 def make_spy_core(has_claude=False):
@@ -796,7 +797,16 @@ def test_notice_broadcasts_a_system_notice_with_action():
     assert message == {
         "type": "system_notice", "code": "api_key_missing", "level": "warning",
         "text": "Kein Key.", "action": "open_setup", "priority": "normal", "category": "system",
+        "error_code": "T-102", "fix": error_codes.CODES["api_key_missing"][1],  # 27.7
     }
+
+
+def test_notice_error_code_can_be_switched_off_and_confirmations_have_none():
+    core = make_spy_core()
+    core.notice("ollama_back", "Ollama läuft wieder.", level="ok")
+    core.notices_cfg["error_codes"] = False  # Regel 9
+    core.notice("ollama_down", "Ollama ist aus.", level="warning")
+    assert all("error_code" not in m and "fix" not in m for m in sent(core))
 
 
 def test_notice_omits_action_key_when_there_is_none():

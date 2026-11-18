@@ -97,7 +97,29 @@
 - **Annahmen (Schritt 6):**
   - Eine kurze Frage an das Hauptmodell reicht als Beweis „antwortet“. Weitere Rollen (Entscheidungen, Vision) prüft der Test nicht, sonst lägen zwei Modelle im Speicher.
   - Der Ablauf im Setup-Fenster lief nicht live, denn das echte Trinity wird hier nicht gestartet. Abgedeckt durch Quelltext-Tests, den Syntax-Test und den Backend-Test des WS-Befehls.
-- **Nächster Schritt:** Schritt 7, Fehlercodes mit Lösungshinweis (27.7), danach Kosten je Aufgabe und Abschlussbericht.
+- **Schritt 7, Fehlercodes mit Lösungshinweis (27.7, 2026-11-18):**
+  - Feste Codes T-101 bis T-501 in `backend/services/error_codes.py`, gruppiert nach Bereich: T-1xx Einstellungen und Schlüssel, T-2xx lokale Modelle, T-3xx Arbeitsspeicher und Leistung, T-4xx Mikrofon und Stimme, T-5xx Kosten. Jeder Code hat einen Lösungshinweis.
+  - `TrinityCore.notice()` hängt bei einer Störung `error_code` und `fix` an die Meldung. Der Chat zeigt beides als Klartext unter der Meldung, den Code in Geist Mono. Der interne Code bleibt unsichtbar.
+  - Das Diagnose-Paket enthält `fehlercodes.json`: nur Code, Stufe und Zeitpunkt der letzten Meldungen, kein Meldungstext (keine Namen, Beträge oder Zahlungscodes).
+  - Nutzer-Doku: `docs/product/fehlercodes.md`. Schalter `notices.error_codes` (Regel 9, Standard an).
+  - Tests: `backend/tests/test_error_codes.py` (4, neu). Ein statischer Abgleich prüft, dass jede Störungsmeldung im Backend einen Code hat, kein Code verwaist ist und die Doku genau die Codes der Tabelle nennt. Dazu je 1 neu in `test_main.py`, `test_diagnostics_service.py` und `electron/test/connection-state.test.js`.
+  - Prüfung: Backend 3612 bestanden, 1 übersprungen, 1 fehlgeschlagen (siehe unten, danach einzeln grün: 16 bestanden); Electron 646 bestanden; Dateiscan 0 Funde; Hash von `config/settings.json`, `logs/interactions.json` und der Dateiliste des echten Vaults vorher und nachher gleich.
+- **Gefundener Fehler (Schritt 7, im eigenen Entwurf):** Im neuen Electron-Test stand statt `\b` ein Steuerzeichen 0x08 (Backspace). Die Prüfung „interner Code nie im Chat“ lief dadurch ins Leere. Der Dateiscan hat es gefunden, vor dem Commit behoben. Außerdem verglich `test_prefs_set_validates_and_writes_isolated_settings` in `backend/tests/test_notices_e7.py` den ganzen `notices`-Block; der Test erwartet jetzt, dass `error_codes` beim Speichern der Meldungs-Einstellungen erhalten bleibt. Wegen Sitzungsende (Nutzer-Anweisung) lief die volle Backend-Suite danach nicht noch einmal, nur die geänderte Testdatei.
+- **Annahmen (Schritt 7):**
+  - Bestätigungen (Ollama wieder da, Mikrofon erkannt, kalibriert), Hinweise und Rückfragen zu Zahlungen bekommen keinen Code.
+  - Das Panel Meldungen zeigt keinen Code, nur der Chat.
+  - Ein Code wird nie neu vergeben, auch wenn eine Meldung wegfällt.
+  - Kontextbezogene Hilfe je Panel (27.7) ist noch offen.
+- **Schritt 8, Kosten je Aufgabe (27.4), noch nicht begonnen. Entwurf für die nächste Sitzung:**
+  - `TaskStatus` in `backend/services/task_manager.py` bekommt `tokens: int = 0` und `cost_usd: float = 0.0`, `to_public` gibt beide aus (Kosten auf 6 Stellen gerundet).
+  - Neue Funktion `task_manager.record_usage(tokens, cost_usd)`: addiert unter einer Sperre auf die laufende Aufgabe, ohne Aufgabe tut sie nichts. Dafür hält die ContextVar `_current_task` den `TaskStatus` statt nur der ID (`current_task_id()` bleibt gleich). Gesetzt wird sie in `_run_coro`, `start_thread_task.run()` und `track()`.
+  - `token_log.log_usage` ruft `record_usage` auf und schreibt `task_id` in den Eintrag, wenn eine Aufgabe läuft. Aufrufer: `cloud_llm_service.py`, `colibri_service.py`, `llm_service.py`, `local_llm_service.py`.
+  - `run_in_executor(None, …)` gibt den Kontext nicht weiter (41 Stellen, u. a. `main._in_executor`). Lösung: eigener `ThreadPoolExecutor`, dessen `submit` mit `contextvars.copy_context().run` umhüllt, in `main_async` nach `bind_loop` per `loop.set_default_executor(...)` setzen.
+  - HUD: Tokens und Kosten in der Meta-Zeile von `renderDetails` in `electron/renderer/task-bar.js`, Test in `electron/test/task-bar.test.js`.
+  - Grenze, in STATUS vermerken: Arbeit in eigenen `threading.Thread` außerhalb des TaskManagers wird keiner Aufgabe zugeordnet.
+  - `data_gate.py` gehört zum Sicherheitskern und wird nicht geändert. Braucht Schritt 8 eine Änderung dort, diesen Teil weglassen und dokumentieren.
+- **Danach:** Abschlussbericht des vierten Auftrags (PE-1 bis PE-6 und Lizenz offen, Zieldatei von dir zu committen, Freigabe Policy Engine, Keys, Merge nach `main` nur auf Anweisung, alte Datenkopien, offene Punkte 27.1 Punkt 9, „blockiert“, Hilfe je Panel).
+- **Nächster Schritt:** Schritt 8, Kosten je Aufgabe (27.4), nach dem Entwurf oben. Danach Abschlussbericht.
 
 ## Stand 2026-11-17, dritter Auftrag (alle Ollama-Modelle laden und zuweisen, CLAUDE.md)
 

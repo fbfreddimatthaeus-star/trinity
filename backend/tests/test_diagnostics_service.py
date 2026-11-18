@@ -89,6 +89,23 @@ def test_bundle_contains_tails_redacted_settings_and_system_but_no_conversations
         assert secret not in "".join(blob.values()), secret[:12]
 
 
+def test_bundle_lists_error_codes_but_never_the_notice_text(tmp_path):
+    # 27.7: nur Code, Stufe, Zeitpunkt. Zahlungs-Rückfragen haben keinen Code und bleiben mit ihrem Text draußen.
+    from backend.services import notice_store
+    notice_store.add("Ollama ist bei Max Mustermann aus.", level="warning", code="ollama_down")
+    notice_store.add("Zahlung an Max Mustermann über 42 €?", level="warning", code="payment-abc123")
+    notice_store.add("Ollama läuft wieder.", level="ok", code="ollama_back")
+    with patch.object(ds.requests, "get", side_effect=requests.ConnectionError("aus")):
+        result = ds.create_bundle(SETTINGS, output_dir=tmp_path)
+    assert "fehlercodes.json" in result["files"]
+    with zipfile.ZipFile(result["path"]) as zf:
+        codes = json.loads(zf.read("fehlercodes.json").decode("utf-8"))
+        everything = "".join(zf.read(n).decode("utf-8") for n in zf.namelist())
+    assert [(c["error_code"], c["level"]) for c in codes] == [("T-201", "warning")]
+    assert set(codes[0]) == {"timestamp", "error_code", "level"}
+    assert "Mustermann" not in everything and "42 €" not in everything and "payment-abc123" not in everything
+
+
 def test_only_the_last_five_bundles_are_kept(tmp_path):
     for i in range(7):
         (tmp_path / f"trinity-diagnose-2026010{i}-000000.zip").write_bytes(b"x")

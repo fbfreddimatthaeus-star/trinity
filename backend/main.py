@@ -39,7 +39,7 @@ from backend.agents.orchestrator import (
 from backend.agents.self_dev_orchestrator import SelfDevOrchestrator
 from backend.agents.web_research_agent import WebResearchAgent
 from backend.services import config as config_module
-from backend.services import diagnostics_service, followup_math, language, self_optimize, token_log
+from backend.services import diagnostics_service, error_codes, followup_math, language, self_optimize, token_log
 from backend.services.budget_guard import BudgetGuard
 from backend.services.challenge_service import ChallengeService
 from backend.services.challenge_service import describe as describe_challenge_run
@@ -1411,6 +1411,10 @@ class TrinityCore:
         entry = notice_store.add(text, level=level, code=code,
                                  priority=priority or notice_store.priority_for(level, bool(message.get("choices"))))
         message.update(priority=entry["priority"], category=entry["category"], timestamp=entry["timestamp"])
+        # 27.7: fester Fehlercode mit Lösungshinweis, Bestätigungen und Rückfragen haben keinen
+        known = error_codes.lookup(code) if self.notices_cfg.get("error_codes", True) else None
+        if known:
+            message["error_code"], message["fix"] = known
         if not message.get("choices") and not action \
                 and notice_store.rank(entry["priority"]) < notice_store.rank(self._notice_prefs()["min_priority"]):
             message["quiet"] = True

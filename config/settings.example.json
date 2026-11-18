@@ -264,7 +264,8 @@
   },
   "notices": {
     "min_priority": "niedrig",
-    "telegram_priority": "aus"
+    "telegram_priority": "aus",
+    "error_codes": true
   },
   "contacts": {
     "enabled": true

@@ -188,6 +188,15 @@ describe("Oberfläche zeigt keine rohen Zustände mehr", () => {
     assert.ok(!/\.innerHTML\s*=/.test(appSrc));
   });
 
+  it("Fehlercode (27.7) und Lösungshinweis stehen als Klartext unter der Meldung, der interne Code nie", () => {
+    assert.match(appSrc, /errorCode\.textContent\s*=\s*data\.error_code/);
+    assert.match(appSrc, /fix\.append\(errorCode, ` \$\{data\.fix\}`\)/);
+    assert.match(appSrc, /text\.appendChild\(fix\)/);
+    assert.ok(!/textContent\s*=\s*(data\.)?code\b/.test(appSrc));
+    assert.match(htmlSrc, /\.notice-fix\{display:block;/);
+    assert.match(htmlSrc, /\.notice-code\{font-family:var\(--font-mono\)/);
+  });
+
   it("Aktions-Buttons öffnen nur den Setup-Wizard bzw. lösen die Kalibrierung aus (feste Whitelist)", () => {
     assert.match(appSrc, /NOTICE_ACTIONS\[data\.action\]/);
     assert.match(appSrc, /open_setup:/);

@@ -112,7 +112,7 @@ def test_prefs_set_validates_and_writes_isolated_settings():
     reply = ask(core, {"type": "notices_prefs_set", "min_priority": "normal", "telegram_priority": "hoch"})[0]
     assert reply["ok"] is True and reply["prefs"] == {"min_priority": "normal", "telegram_priority": "hoch"}
     on_disk = json.loads(Path(config.SETTINGS_PATH).read_text(encoding="utf-8"))
-    assert on_disk["notices"] == {"min_priority": "normal", "telegram_priority": "hoch"}
+    assert on_disk["notices"] == {"min_priority": "normal", "telegram_priority": "hoch", "error_codes": True}  # andere Schlüssel bleiben
 
     bad = ask(core, {"type": "notices_prefs_set", "min_priority": "alles", "telegram_priority": "sofort"})[0]
     assert bad["ok"] is False and bad["prefs"]["min_priority"] == "normal"

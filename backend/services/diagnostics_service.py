@@ -9,6 +9,7 @@ eine ZIP nach outputs/diagnose/ mit:
     logs/*.log            die letzten Zeilen von trinity.log, supervisor.log, colibri.log
     settings_redacted.json  settings.json, Geheimnisse geschwärzt
     system.json           Versionen (Python, Pakete, Electron, Git), RAM, Platte, Ollama-Modelle
+    fehlercodes.json      die letzten Fehlercodes (T-…, 27.7) mit Stufe und Zeitpunkt, ohne Meldungstext
 
 Nie enthalten: Gesprächsverlauf (interactions.json), Token-Statistik, Vault-
 Inhalte, die echte settings.json, der WebSocket-Token.
@@ -43,6 +44,7 @@ from typing import Any
 import requests
 
 from backend.services import config as config_module
+from backend.services import error_codes, notice_store
 from backend.services.config import get as cfg_get
 
 logger = logging.getLogger("trinity.diagnostics")
@@ -203,6 +205,17 @@ def _system(settings: dict) -> dict:
     return data
 
 
+def _error_codes() -> list[dict]:
+    """Fehlercodes aus dem Meldungsverlauf, neueste zuerst. Nur Code, Stufe, Zeitpunkt: der Meldungstext kann
+    Namen oder Beträge tragen (Zahlungs-Rückfragen) und bleibt draußen."""
+    out = []
+    for entry in notice_store.recent():
+        known = error_codes.lookup(str(entry.get("code") or ""))
+        if known:
+            out.append({"timestamp": entry.get("timestamp"), "error_code": known[0], "level": entry.get("level")})
+    return out
+
+
 README = """Trinity — Diagnose-Paket
 ========================
 
@@ -212,6 +225,8 @@ Drin:
 - logs/        die letzten Zeilen von trinity.log, supervisor.log und colibri.log
 - settings_redacted.json  deine Einstellungen OHNE API-Keys, Tokens, PIN, Telegram-IDs
 - system.json  Versionen (Python, Pakete, Electron, Git-Stand), RAM, Platte, Ollama-Modelle
+- fehlercodes.json  die letzten Fehlercodes (T-…) mit Stufe und Zeitpunkt, ohne Meldungstext;
+  was ein Code bedeutet, steht in docs/product/fehlercodes.md
 
 Bewusst NICHT drin: dein Gesprächsverlauf, deine Notizen im Vault, die echte
 settings.json, API-Keys oder Tokens. Benutzername und Tailscale-Adresse sind
@@ -243,6 +258,8 @@ def create_bundle(settings: dict | None = None, output_dir: Path | None = None) 
             files.append("settings_redacted.json")
             zf.writestr("system.json", redact_text(json.dumps(_system(settings), ensure_ascii=False, indent=2)))
             files.append("system.json")
+            zf.writestr("fehlercodes.json", json.dumps(_error_codes(), ensure_ascii=False, indent=2))
+            files.append("fehlercodes.json")
         _prune(out_dir)
         size_kb = round(target.stat().st_size / 1024, 1)
         logger.info("Diagnose-Paket erstellt: %s (%s KB)", target.name, size_kb)
