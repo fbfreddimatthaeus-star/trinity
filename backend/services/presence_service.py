@@ -37,6 +37,7 @@ from backend.services.task_manager import (
     TaskManager,
     TaskStatus,
     TaskUpdate,
+    failure_text,
     type_icon,
     type_label,
 )
@@ -673,15 +674,15 @@ class PresenceService:
                     self._say_done(status, (f"{label} was stopped." if english else f"{label} wurde abgebrochen."))
                 return                              # ein Abbruch durch den Nutzer ist schon bestätigt
             if status.status == FAILED:
-                text = (f"{label} didn't work out, sorry." if english
-                        else f"{label} hat leider nicht geklappt.")
+                text = failure_text(status, english)                    # 27.4: was, warum, nächster Schritt
+                spoken = failure_text(status, english, detail=False)
                 if self.deliver_fn is not None:
-                    status.result = {"chat": text, "speech": text}
+                    status.result = {"chat": text, "speech": spoken}
                     self.deliver_fn(status)
                 else:
                     self._broadcast({"type": "message", "role": "trinity", "text": text, "task_id": task_id,
                                      "task_type": status.task_type, "task_final": True})
-                self._speak(self.completion_sentence(status, text, english))
+                self._speak(self.completion_sentence(status, spoken, english))
                 return
             if status.status != COMPLETED:
                 return

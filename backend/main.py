@@ -95,7 +95,8 @@ from backend.services.specialists import (
     fast_local_reason,
 )
 from backend.services.stt_service import STTService, list_input_devices, probe_input_device
-from backend.services.task_manager import CANCELLED, COMPLETED, FAILED, TaskCancelled, TaskManager, UsageExecutor
+from backend.services.task_manager import (CANCELLED, COMPLETED, FAILED, TaskCancelled, TaskManager, UsageExecutor,
+                                           failure_text)
 from backend.services.telegram_service import TelegramService
 from backend.services.trinity_connect import TrinityConnectService
 from backend.services import tts_service
@@ -2790,10 +2791,13 @@ class TrinityCore:
         if job is None:
             return None
         turn_language = self.orchestrator.turn_language or language.GERMAN
+        research = intent == "research"     # nur die Recherche wiederholt (lesend); Code, Dateien … nie von selbst
         task_id = self.task_manager.start_thread_task(
             job["task_type"], lambda tid: self._run_background_intent(tid, text, intent), job["description"],
             announce=False, pausable=bool(job.get("pausable")), language=turn_language, origin_text=text,
             meta={"intent": intent, "subject": job.get("subject", ""), "turn": self._turn_counter},
+            retries=int((self.settings.get("tasks") or {}).get("auto_retries", 1) or 0) if research else 0,
+            retryable=research,
         )
         wait = presence.inline_wait_seconds if speak else presence.sync_wait_seconds
         finished = self.task_manager.wait(task_id, wait)
@@ -2816,14 +2820,13 @@ class TrinityCore:
                 manager.checkpoint(task_id)
 
             manager.set_progress(task_id, 0.05, self._BACKGROUND_STEPS["research"])
-            try:
-                with interactive_turn():
-                    raw = self.orchestrator.handle_research(text, progress=progress)
-            except TaskCancelled:
-                raise
-            except Exception as exc:  # noqa: BLE001 — Regel 4
-                logger.error("Recherche im Hintergrund fehlgeschlagen: %s", exc)
-                raw = "Dabei ist etwas schiefgegangen."
+            # Ein Fehler (Ausnahme oder `failed` im Ergebnis) endet als `failed`, nie als Ergebnis: der TaskManager
+            # wiederholt nach Regel (tasks.auto_retries) und die Presence-Schicht sagt, was schiefging (27.4)
+            with interactive_turn():
+                raw = self.orchestrator.handle_research(text, progress=progress)
+            if isinstance(raw, dict) and raw.get("failed"):
+                return {"task_status": FAILED, "error": str(raw.get("error") or "Fehler"),
+                        "retryable": bool(raw.get("retryable", True))}
             if isinstance(raw, dict):
                 chat, speech = str(raw.get("chat") or ""), str(raw.get("speech") or raw.get("chat") or "")
             else:
@@ -2838,8 +2841,11 @@ class TrinityCore:
             result = status.result
             return {"chat": str(result.get("chat") or ""), "speech": str(result.get("speech") or result.get("chat") or ""),
                     "action": result.get("action"), "image": result.get("image"), "stage": result.get("stage")}
-        message = "Okay, abgebrochen." if status is not None and status.status == CANCELLED else \
-            "Dabei ist etwas schiefgegangen."
+        if status is not None and status.status == FAILED:
+            message = failure_text(status, status.language == language.ENGLISH)   # 27.4: was, warum, was nun
+        else:
+            message = "Okay, abgebrochen." if status is not None and status.status == CANCELLED else \
+                "Dabei ist etwas schiefgegangen."
         return {"chat": message, "speech": message, "action": None, "image": None, "stage": None}
 
     def _deliver_background_result(self, status) -> str:
@@ -3766,6 +3772,19 @@ class TrinityCore:
             action = {"task_cancel": self.task_manager.cancel_task, "task_pause": self.task_manager.pause_task,
                       "task_resume": self.task_manager.resume_task}[msg_type]
             ok = bool(task_id) and await self._in_executor(action, task_id)
+            await self._reply(ws, {"type": "task_control_result", "action": msg_type, "task_id": task_id, "ok": ok})
+            self.broadcast(self._task_update_message())
+        elif msg_type == "task_retry":
+            # 27.4: fehlgeschlagene/abgebrochene Aufgabe von Hand wiederholen (nur wenn der TaskManager es erlaubt)
+            task_id = str(data.get("task_id") or "")[:40]
+            new_id = await self._in_executor(self.task_manager.retry_task, task_id) if task_id else None
+            await self._reply(ws, {"type": "task_control_result", "action": msg_type, "task_id": task_id,
+                                   "ok": bool(new_id), "new_task_id": new_id or ""})
+            self.broadcast(self._task_update_message())
+        elif msg_type == "task_answer":
+            # 27.4: Antwort auf den Wartepunkt „fehlende Information“ (ask_user im Worker)
+            task_id = str(data.get("task_id") or "")[:40]
+            ok = bool(task_id) and self.task_manager.answer_task(task_id, str(data.get("text") or ""))
             await self._reply(ws, {"type": "task_control_result", "action": msg_type, "task_id": task_id, "ok": ok})
             self.broadcast(self._task_update_message())
         elif msg_type == "tasks_get":

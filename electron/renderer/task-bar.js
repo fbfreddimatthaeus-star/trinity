@@ -145,7 +145,8 @@
     return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
   }
 
-  // Details-Fenster: alle Meldungen, Fortschritt, Abbrechen/Pause/Weiter. handlers.onCancel/onPause/onResume/onClose
+  // Details-Fenster: alle Meldungen, Fortschritt, Abbrechen/Pause/Weiter/Wiederholen, Frage mit Antwortfeld.
+  // handlers.onCancel/onPause/onResume/onRetry/onAnswer/onClose
   function renderDetails(panel, task, handlers, nowMs) {
     if (!panel) return;
     const doc = panel.ownerDocument;
@@ -166,6 +167,8 @@
 
     const meta = [STATUS_TEXT[f.status] || f.status];
     if (f.progress !== null) meta.push(`${Math.round(f.progress * 100)} %`);
+    const attempts = Number(task.max_attempts) || 1; // Wiederholen nach Regel (27.4)
+    if (attempts > 1) meta.push(`Versuch ${Math.max(1, Number(task.attempt) || 1)} von ${attempts}`);
     const started = clockTime(task.started_at);
     if (started) meta.push(`seit ${started}`);
     if (f.active && f.time && !WAITING.includes(f.status)) meta.push(`noch ${f.time.replace("~", "etwa ")}`);
@@ -188,6 +191,32 @@
     const agents = Array.isArray(task.agents) ? task.agents.filter((a) => typeof a === "string" && a) : [];
     if (agents.length) panel.appendChild(el(doc, "div", "td-step td-agents", `Beteiligt: ${agents.join(", ")}`));
     if (typeof task.error === "string" && task.error) panel.appendChild(el(doc, "div", "td-error", task.error));
+    if (typeof task.next_step === "string" && task.next_step) panel.appendChild(el(doc, "div", "td-step td-next", task.next_step));
+    // Wartepunkt „fehlende Information“ (27.4): Frage mit Antwortfeld; der Entwurf überlebt das Neuzeichnen alle 2 s
+    const draft = panel.answerInput && panel.answerInput.dataset.taskId === f.id ? panel.answerInput.value || "" : "";
+    panel.answerInput = null;
+    if (f.status === "blocked" && typeof task.question === "string" && task.question) {
+      const box = el(doc, "div", "td-question");
+      box.appendChild(el(doc, "div", "td-step td-ask", task.question));
+      const input = el(doc, "input", "td-answer");
+      input.type = "text";
+      input.maxLength = 500;
+      input.value = draft;
+      input.dataset.taskId = f.id;
+      input.setAttribute("aria-label", "Antwort an Trinity");
+      const answer = el(doc, "button", "action-btn", "Antworten");
+      answer.type = "button";
+      const submit = () => {
+        const text = String(input.value || "").trim();
+        if (text && handlers && handlers.onAnswer) handlers.onAnswer(f.id, text);
+      };
+      answer.addEventListener("click", submit);
+      input.addEventListener("keydown", (event) => event && event.key === "Enter" && submit());
+      box.appendChild(input);
+      box.appendChild(answer);
+      panel.appendChild(box);
+      panel.answerInput = input;
+    }
 
     const updates = Array.isArray(task.updates) ? task.updates : [];
     const log = el(doc, "ol", "td-updates");
@@ -218,6 +247,12 @@
       cancel.type = "button";
       cancel.addEventListener("click", () => handlers && handlers.onCancel && handlers.onCancel(f.id));
       actions.appendChild(cancel);
+    }
+    if (!f.active && task.retryable) {
+      const retry = el(doc, "button", "action-btn", "Wiederholen");
+      retry.type = "button";
+      retry.addEventListener("click", () => handlers && handlers.onRetry && handlers.onRetry(f.id));
+      actions.appendChild(retry);
     }
     if (actions.childElementCount) panel.appendChild(actions);
     panel.hidden = false;

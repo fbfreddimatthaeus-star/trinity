@@ -4,6 +4,35 @@
 >
 > **Seit 2026-11-07 ist diese Datei ein Überblick über den aktuellen Stand** (Nutzer-Anweisung). Die ausführliche Historie vom 07.09. bis 07.11. (4.900 Zeilen, mit allen Messungen und Befunden) steht in Git: `git show 4a3882a:STATUS.md`. Neue Einträge kommen kurz unter „Verlauf“: Datum, Änderung, Tests, offen, nächster Schritt. Überholtes fliegt raus, statt sich zu stapeln.
 
+## Stand 2026-11-18, sechster Auftrag (die letzten offenen Punkte)
+
+- **Dein Auftrag:** „mach die letzten noch fertig“.
+- **Deine Freigaben (Fragen zu Beginn):**
+  - Sicherheitskern: Updater (PE-6), Routing nach Kontext (18.4) und Agenten über Vertrag.
+  - Vorversion: über die Update-Adresse. Das signierte Manifest nennt die Vorversion, sie wird bei Bedarf neu geladen. Lokal wird nichts zusätzlich gespeichert.
+  - Eigene Agenten: Start auf Knopfdruck und zeitgesteuert.
+  - Merge nach `main` am Ende.
+- **Nicht in diesem Auftrag:**
+  - PE-1 Lizenz bleibt deine Geschäftsentscheidung. Es gibt keinen Lizenz-Code.
+  - Enterprise und Government (26.1, 26.2) werden nicht gebaut.
+  - Linie S braucht zwei Wochen echte Nutzung.
+- **Plan:**
+  - Schritt 17: Wiederholen nach Regel und Wartepunkt „fehlende Information“ (27.4).
+  - Schritt 18: Modell- und Datenweg nach Kontext (18.4).
+  - Schritt 19: Eingebaute Agenten über ihren Vertrag.
+  - Schritt 20: Eigene Agenten auf Knopfdruck und zeitgesteuert.
+  - Schritt 21: Update-Kanäle, Vorversion, Sicherung vor dem Update (PE-6, 27.5, 27.6).
+- **Schritt 17, Wiederholen nach Regel und Wartepunkt „fehlende Information“ (27.4, 28.2), PROTOTYP:**
+  - Eine Recherche im Hintergrund und der Workflow-Pilot versuchen es nach einem Fehler einmal von selbst noch einmal (`tasks.auto_retries`, Standard 1). Die Wartezeit davor (`tasks.retry_delay_seconds`, Standard 5 s) steht im HUD als „blockiert: Neuer Versuch in 5 s“. Die Details zeigen „Versuch 2 von 2“.
+  - Kein neuer Versuch nach einer Sperre der Richtlinie oder Datenschleuse, nach einer Wallet-Sperre oder fehlender Berechtigung, nach einem Abbruch, im angehaltenen Zustand oder wenn derselbe Fehler wiederkommt (28.2). Was nichts bringt („Keine passende Quelle gefunden.“, Sperren), lässt sich auch von Hand nicht wiederholen.
+  - Ein Fehler ist nie ein Ergebnis: Eine gescheiterte Recherche endet als `failed`, nicht mehr als `completed`. Trinity sagt, was nicht geklappt hat, mit Grund und dem nächsten Schritt („Du kannst sie im Aufgabenfeld wiederholen.“). Die Stimme lässt den technischen Grund weg. Fehlertexte werden vor dem HUD geschwärzt (`redact_text`).
+  - Von Hand: Der Knopf „Wiederholen“ in den Details (WS `task_retry`) startet eine neue Aufgabe, höchstens dreimal hintereinander (`tasks.max_manual_retries`). Eine wiederholbare fehlgeschlagene Aufgabe bleibt dafür 5 Minuten in der Leiste. Beim Workflow-Pilot läuft der Neustart über `start_research`: Kill Switch, Schalter und Datenraum werden neu geprüft, der alte Workflow geht mit Grund auf `cancelled`.
+  - Wartepunkt: `TaskManager.ask_user(frage)` hält eine Aufgabe mit der Frage auf `blocked`. Die Details zeigen die Frage mit Antwortfeld (WS `task_answer`, höchstens 500 Zeichen). Ohne Antwort in `tasks.question_timeout_seconds` (Standard 600) rät der Worker nicht, sondern hört auf. Ins Protokoll kommt nur, dass geantwortet wurde, nie der Inhalt. Heute ruft noch kein Worker `ask_user`, die eigenen Agenten (Schritt 20) nutzen ihn.
+  - Tests: `test_task_retry.py` (neu, 13), `test_presence_service.py` (Fehlertext), `task-bar.test.js` (+2).
+  - Prüfung: Backend 3719 bestanden (1 übersprungen), Electron 669 von 669, Dateiscan 0 Funde, Hashes vorher und nachher gleich, `logs/audit.jsonl` nicht angelegt.
+- **Annahme (Schritt 17):** Die offene Frage lebt nur im Speicher. Startet Trinity neu, ist sie weg und die Aufgabe auch. Die neuen `tasks.*`-Schalter stehen nur in `settings.example.json`; ohne Eintrag gelten die Standardwerte.
+- **Nächster Schritt:** Schritt 18.
+
 ## Stand 2026-11-18, fünfter Auftrag (Policy Engine und Agentenverwaltung)
 
 - **Dein Auftrag:** „Agentenverwaltung und Policy Engine kannst du bauen; mach den rest möglichst fertig sonnst pushe, merge und committe alles und mach fertig zum runterahren“. Das ist die Freigabe PE-2 und die Anweisung zum Merge nach `main`.

@@ -356,6 +356,9 @@
     onCancel: (taskId) => send({ type: "task_cancel", task_id: taskId }),
     onPause: (taskId) => send({ type: "task_pause", task_id: taskId }),
     onResume: (taskId) => send({ type: "task_resume", task_id: taskId }),
+    // Zieldatei 27.4: fehlgeschlagene Aufgabe neu starten, Frage einer wartenden Aufgabe beantworten
+    onRetry: (taskId) => send({ type: "task_retry", task_id: taskId }),
+    onAnswer: (taskId, text) => send({ type: "task_answer", task_id: taskId, text }),
   };
 
   function renderTaskDetails() {

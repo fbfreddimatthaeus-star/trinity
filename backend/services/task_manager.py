@@ -58,7 +58,14 @@ MAX_MODELS = 6              # je Aufgabe angezeigte Modelle
 MAX_UPDATES = 40            # je Aufgabe — ältere Meldungen fallen raus
 MAX_FINISHED = 30           # erledigte Aufgaben, die für Rückfragen/Details im Speicher bleiben
 KEEP_FINISHED_SECONDS = 8.0  # so lange zeigt der task_update-Broadcast eine fertige Aufgabe noch an (HUD blendet aus)
+KEEP_RETRYABLE_SECONDS = 300.0  # eine wiederholbare fehlgeschlagene Aufgabe bleibt so lange in Leiste und Inbox
 PAUSE_POLL_SECONDS = 0.25
+# Wiederholen nach Regel (27.4, 28.2): nie nach einem Abbruch, nie während Trinity angehalten ist, nie bei einer
+# Ablehnung durch Datenschleuse/Policy Engine, Wallet oder Dateifreigabe — dort ändert ein zweiter Versuch nichts.
+NO_RETRY_ERRORS = frozenset({"GateBlocked", "WalletError", "PermissionError", "CodeAgentError"})
+RETRY_DELAY_SECONDS = 5.0       # tasks.retry_delay_seconds
+MAX_MANUAL_RETRIES = 3          # tasks.max_manual_retries: so oft lässt sich eine Aufgabe von Hand wiederholen
+QUESTION_TIMEOUT_SECONDS = 600.0  # tasks.question_timeout_seconds: so lange wartet ask_user() auf eine Antwort
 
 _current_task: contextvars.ContextVar[str | None] = contextvars.ContextVar("trinity_task_id", default=None)
 # Kosten je Aufgabe (Zieldatei 27.4): eigene Variable, damit `current_task_id()` in Executor-Threads unverändert
@@ -80,6 +87,31 @@ def type_label(task_type: str, english: bool = False) -> str:
 
 def type_icon(task_type: str) -> str:
     return TASK_TYPES.get(task_type, ("⚙️", "", ""))[0]
+
+
+def next_step(status: "TaskStatus", english: bool = False) -> str:
+    """27.4: der sichere nächste Schritt nach einem Fehler."""
+    if status.retryable:
+        return "You can retry it in the task panel." if english else "Du kannst sie im Aufgabenfeld wiederholen."
+    return "You can ask me again later." if english else "Du kannst mich später noch einmal fragen."
+
+
+def failure_text(status: "TaskStatus", english: bool = False, detail: bool = True) -> str:
+    """27.4: ein Fehler ist nie ein Ergebnis — was fehlgeschlagen ist, mit Grund (schon geschwärzt) und nächstem
+    Schritt. `detail=False` für die Stimme: ohne den technischen Grund."""
+    label = type_label(status.task_type, english)
+    reason = (status.error.strip().splitlines() or [""])[0][:120].rstrip(" .") if detail else ""
+    head = f"{label} didn't work out" if english else f"{label} hat leider nicht geklappt"
+    return f"{head}{': ' + reason if reason else ''}. {next_step(status, english)}"
+
+
+def _redact(text: str) -> str:
+    try:
+        from backend.services.diagnostics_service import redact_text
+
+        return redact_text(text)
+    except Exception:  # noqa: BLE001 — Regel 4: dann lieber gar kein Grund als ein ungeschwärzter
+        return "Fehler"
 
 
 def current_task_id() -> str | None:
@@ -169,6 +201,10 @@ class TaskStatus:
     tokens: int = 0            # Modell-Tokens dieser Aufgabe (Ein- und Ausgabe), über record_usage
     cost_usd: float = 0.0
     blocked_reason: str = ""
+    attempt: int = 1           # automatische Versuche (27.4): Versuch `attempt` von `max_attempts`
+    max_attempts: int = 1
+    retryable: bool = False    # lässt sich nach Fehler/Abbruch von Hand wiederholen (retry_task)
+    question: str = ""         # Wartepunkt „fehlende Information“ (ask_user)
     owner: Any = field(default=None, repr=False, compare=False)   # der TaskManager — für blocked() im Worker
 
     @property
@@ -202,6 +238,12 @@ class TaskStatus:
             "cost_usd": round(self.cost_usd, 6),
             "agents": ["Trinity", *([TASK_AGENTS[self.task_type]] if self.task_type in TASK_AGENTS else []),
                        *list(self.meta.get("models") or [])],
+            "attempt": self.attempt,
+            "max_attempts": self.max_attempts,
+            "retryable": self.retryable and self.status in (FAILED, CANCELLED)
+            and self.owner is not None and self.owner.can_retry(self.task_id),
+            "question": self.question if self.status == BLOCKED else "",
+            "next_step": next_step(self) if self.status == FAILED else "",
         }
         if self.meta.get("workflow_id"):  # Workflow-Pilot: die Inbox zeigt den Workflow, nicht die Aufgabe doppelt
             data["workflow"] = self.meta["workflow_id"]
@@ -222,6 +264,10 @@ class _Control:
     loop: asyncio.AbstractEventLoop | None = None
     paused_since: float | None = None
     paused_total: float = 0.0
+    wake: threading.Event = field(default_factory=threading.Event)   # Abbruch oder Antwort weckt Warte-Schleifen
+    answer: str | None = None
+    restart: Callable[[], str | None] | None = None
+    retried: bool = False
 
 
 class TaskManager:
@@ -235,6 +281,7 @@ class TaskManager:
         self._listeners: list[Callable[[str, TaskStatus], None]] = []
         self._loop: asyncio.AbstractEventLoop | None = None
         self._log_fn = log_fn
+        self.settings = settings if settings is not None else {}
         self.keep_finished_seconds = KEEP_FINISHED_SECONDS
         # Zieldatei 30.6 (globaler Kill Switch): gesetzt, solange Trinity angehalten ist. Die Eingänge (Turn, Panels,
         # Planer) prüfen das Flag; start_task selbst wirft nicht, weil Lernen und Fugu ihren Zustand vor dem Start setzen
@@ -368,27 +415,63 @@ class TaskManager:
                           cancellable: bool = True, pausable: bool = True,
                           on_cancel: Callable[[], Any] | None = None, on_pause: Callable[[bool], Any] | None = None,
                           language: str | None = None, origin_text: str = "", meta: dict | None = None,
-                          estimated_seconds: float | None = None) -> str:
+                          estimated_seconds: float | None = None, retries: int = 0, retryable: bool = False,
+                          restart: Callable[[], str | None] | None = None) -> str:
         """Startet eine blockierende Funktion `fn(task_id)` in einem eigenen Thread (Name `task-<id>`) und gibt
-        SOFORT die task_id zurück. Für Trinitys synchrone Worker (Recherche, Code, Selbstentwicklung …)."""
-        status, _control = self._register(task_type, description, announce=announce, cancellable=cancellable,
-                                          pausable=pausable, on_cancel=on_cancel, on_pause=on_pause,
-                                          language=language, origin_text=origin_text, meta=meta,
-                                          estimated_seconds=estimated_seconds)
+        SOFORT die task_id zurück. Für Trinitys synchrone Worker (Recherche, Code, Selbstentwicklung …).
+
+        Wiederholen nach Regel (27.4): `retries` weitere Versuche in derselben Aufgabe nach einem Fehler (Ausnahme
+        oder `{"task_status": "failed"}`), nie nach NO_RETRY_ERRORS, einem Abbruch, im angehaltenen Zustand oder
+        wenn derselbe Fehler wiederkommt (28.2). `retryable`: nach dem Ende von Hand wiederholbar (retry_task,
+        dieselbe Funktion als neue Aufgabe mit Ansage); `restart()` ersetzt dafür den Neustart und gibt die neue
+        task_id zurück (der Workflow-Pilot startet so über start_research neu, mit erneuter Prüfung)."""
+        if retryable and restart is None:
+            def restart() -> str:
+                return self.start_thread_task(
+                    task_type, fn, description, announce=True, cancellable=cancellable, pausable=pausable,
+                    on_cancel=on_cancel, on_pause=on_pause, language=language, origin_text=origin_text, meta=meta,
+                    estimated_seconds=estimated_seconds, retries=retries, retryable=True)
+        status, control = self._register(task_type, description, announce=announce, cancellable=cancellable,
+                                         pausable=pausable, on_cancel=on_cancel, on_pause=on_pause,
+                                         language=language, origin_text=origin_text, meta=meta,
+                                         estimated_seconds=estimated_seconds)
+        status.max_attempts = 1 + max(0, int(retries or 0))
+        status.retryable = restart is not None
+        control.restart = restart
         task_id = status.task_id
         context = contextvars.copy_context()
 
         def run() -> None:
             _current_task.set(task_id)
             _usage_target.set(status)
+            last_error = None
             try:
-                result = fn(task_id)
+                while True:
+                    try:
+                        result = fn(task_id)
+                    except TaskCancelled:
+                        raise
+                    except Exception as exc:  # noqa: BLE001 — Regel 4
+                        logger.error("Hintergrund-Aufgabe %s fehlgeschlagen: %s", task_id, exc)
+                        result, error = None, str(exc) or type(exc).__name__
+                        may_retry = type(exc).__name__ not in NO_RETRY_ERRORS
+                    else:
+                        failed = isinstance(result, dict) and result.get("task_status") == FAILED
+                        if not failed:
+                            break
+                        error = str(result.get("error") or "Fehler")
+                        may_retry = bool(result.get("retryable", True))
+                    if not (may_retry and error != last_error and self._retry_wait(task_id, error)):
+                        if not may_retry:            # Sperre, Budget, „nichts gefunden“: auch von Hand bringt es nichts
+                            status.retryable = False
+                        if result is None:
+                            self._finish(task_id, FAILED, error=error)
+                        else:
+                            self._finish_with_result(task_id, result)
+                        return
+                    last_error = error
             except TaskCancelled:
                 self._finish(task_id, CANCELLED)
-                return
-            except Exception as exc:  # noqa: BLE001 — Regel 4
-                logger.error("Hintergrund-Aufgabe %s fehlgeschlagen: %s", task_id, exc)
-                self._finish(task_id, FAILED, error=str(exc))
                 return
             self._finish_with_result(task_id, result)
 
@@ -509,6 +592,7 @@ class TaskManager:
                 return True
             control.cancel_requested = True
             control.resume.set()                 # eine pausierte Aufgabe wacht auf und sieht den Abbruch
+            control.wake.set()                   # ebenso eine, die auf einen neuen Versuch oder eine Antwort wartet
             hook, aio_task, loop = control.on_cancel, control.aio_task, control.loop
         self.add_update(task_id, "Abbruch angefordert.")
         self._log("cancel_requested", status)
@@ -557,6 +641,129 @@ class TaskManager:
         if control.cancel_requested:
             raise TaskCancelled(task_id)
         return waited
+
+    def _setting(self, key: str, default: float) -> float:
+        try:
+            return max(0.0, float((self.settings.get("tasks") or {}).get(key, default)))
+        except (TypeError, ValueError, AttributeError):
+            return default
+
+    def _wait_woken(self, control: _Control, seconds: float) -> None:
+        """Wartet höchstens `seconds`, wacht bei Abbruch oder Antwort sofort auf (kein time.sleep)."""
+        if control.wake.wait(min(max(0.0, seconds), PAUSE_POLL_SECONDS)):
+            control.wake.clear()
+
+    def _retry_wait(self, task_id: str, error: str) -> bool:
+        """Vor dem nächsten automatischen Versuch: True, wenn er laufen darf. Die Wartezeit steht als `blocked`
+        („Neuer Versuch in N s“) im HUD; ein Abbruch darin wirft TaskCancelled, ein Anhalten beendet die Versuche."""
+        status, control = self._tasks.get(task_id), self._controls.get(task_id)
+        if status is None or control is None or control.cancel_requested or self.halted \
+                or status.attempt >= status.max_attempts:
+            return False
+        self.checkpoint(task_id)                        # eine Pause kommt zuerst
+        delay = self._setting("retry_delay_seconds", RETRY_DELAY_SECONDS)
+        with self._lock:
+            status.attempt += 1
+        reason = _redact(error).strip().splitlines()[0][:120] if error.strip() else "Fehler"
+        self.add_update(task_id, f"Fehlgeschlagen: {reason}. Versuch {status.attempt} von {status.max_attempts}.")
+        self._log("retry", status, attempt=status.attempt, error=reason)
+        blocked_now = self.block_task(task_id, f"Neuer Versuch in {max(1, round(delay))} s")
+        try:
+            end = time.monotonic() + delay
+            while not control.cancel_requested and not self.halted and time.monotonic() < end:
+                self._wait_woken(control, end - time.monotonic())
+        finally:
+            if blocked_now:
+                self.unblock_task(task_id)
+        if control.cancel_requested:
+            raise TaskCancelled(task_id)
+        return not self.halted
+
+    def can_retry(self, task_id: str) -> bool:
+        """Lässt sich diese beendete Aufgabe jetzt von Hand wiederholen? (nicht angehalten, noch nicht wiederholt,
+        höchstens tasks.max_manual_retries Mal hintereinander)"""
+        with self._lock:
+            status, control = self._tasks.get(task_id), self._controls.get(task_id)
+            return (status is not None and control is not None and control.restart is not None
+                    and not control.retried and not self.halted and status.status in (FAILED, CANCELLED)
+                    and int(status.meta.get("manual_retry", 0)) < self._setting("max_manual_retries",
+                                                                                 MAX_MANUAL_RETRIES))
+
+    def retry_task(self, task_id: str) -> str | None:
+        """27.4: eine fehlgeschlagene oder abgebrochene Aufgabe neu starten. Gibt die neue task_id zurück, sonst
+        None (nicht wiederholbar, angehalten, schon wiederholt, Grenze erreicht, Neustart abgelehnt)."""
+        with self._lock:
+            if not self.can_retry(task_id):
+                return None
+            status, control = self._tasks[task_id], self._controls[task_id]
+            control.retried = True
+            count = int(status.meta.get("manual_retry", 0)) + 1
+            restart = control.restart
+        try:
+            new_id = restart()
+        except Exception as exc:  # noqa: BLE001 — Regel 4; ValueError trägt einen Satz für den Nutzer
+            logger.info("Aufgabe %s ließ sich nicht wiederholen: %s", task_id, exc)
+            new_id = None
+            self.add_update(task_id, f"Wiederholen ging nicht: {_redact(str(exc))[:160]}")
+        if not new_id:
+            with self._lock:
+                control.retried = False
+            return None
+        self.set_meta(new_id, retry_of=task_id, manual_retry=count)
+        self.add_update(task_id, "Neu gestartet.")
+        self._log("retried", status, new_task_id=new_id, manual_retry=count)
+        self._emit("update", status)
+        return new_id
+
+    def ask_user(self, question: str, task_id: str | None = None, timeout: float | None = None) -> str | None:
+        """Wartepunkt „fehlende Information“ (27.4) im Worker-THREAD: die Aufgabe steht auf `blocked` mit der Frage,
+        bis answer_task() antwortet. Gibt die Antwort zurück (höchstens 500 Zeichen), None ohne Antwort in `timeout`
+        Sekunden (tasks.question_timeout_seconds) — dann rät der Worker nicht, sondern hört auf und sagt warum.
+        Ein Abbruch wirft TaskCancelled. Die Frage lebt nur im Speicher: nach einem Neustart von Trinity ist sie weg."""
+        task_id = task_id or current_task_id()
+        text = " ".join(str(question or "").split())[:300]
+        status, control = self._tasks.get(task_id or ""), self._controls.get(task_id or "")
+        if status is None or control is None or not text:
+            return None
+        self.checkpoint(task_id)
+        with self._lock:
+            status.question, control.answer = text, None
+        if not self.block_task(task_id, f"Frage: {text}"):
+            with self._lock:
+                status.question = ""
+            return None
+        limit = self._setting("question_timeout_seconds", QUESTION_TIMEOUT_SECONDS) if timeout is None else timeout
+        end = time.monotonic() + max(0.0, float(limit))
+        try:
+            while True:
+                with self._lock:
+                    answer = control.answer
+                if answer is not None:
+                    return answer
+                if control.cancel_requested:
+                    raise TaskCancelled(task_id)
+                if self.halted or time.monotonic() >= end:
+                    self.add_update(task_id, "Keine Antwort bekommen.")
+                    return None
+                self._wait_woken(control, end - time.monotonic())
+        finally:
+            with self._lock:
+                status.question = ""
+            self.unblock_task(task_id)
+
+    def answer_task(self, task_id: str, text: str) -> bool:
+        """Antwort des Nutzers auf eine offene Frage (WS `task_answer`). Ins Protokoll kommt nur, DASS geantwortet
+        wurde, nie der Inhalt."""
+        answer = " ".join(str(text or "").split())[:500]
+        with self._lock:
+            status, control = self._tasks.get(task_id), self._controls.get(task_id)
+            if status is None or control is None or status.status != BLOCKED or not status.question or not answer:
+                return False
+            control.answer = answer
+            control.wake.set()
+        self.add_update(task_id, "Antwort erhalten.")
+        self._log("answered", status)
+        return True
 
     async def acheckpoint(self, task_id: str | None = None) -> float:
         """Wie checkpoint(), für Coroutinen — blockiert den Event-Loop nie."""
@@ -636,7 +843,7 @@ class TaskManager:
                 return
             status.status = state
             status.result = result
-            status.error = str(error or "")[:500]
+            status.error = _redact(str(error))[:500] if error else ""   # HUD, Log und Satz nie mit Schlüssel/Pfad
             status.finished_at = datetime.now()
             if state == COMPLETED:
                 status.progress = 1.0
@@ -703,10 +910,14 @@ class TaskManager:
     def snapshot(self) -> list[dict]:
         """Für den WS-Typ `task_update`: laufende/pausierte Aufgaben plus gerade fertig gewordene (das HUD zeigt
         „fertig“ und blendet sie aus), neueste oben."""
-        cutoff = datetime.now() - timedelta(seconds=self.keep_finished_seconds)
+        now = datetime.now()
+        cutoff = now - timedelta(seconds=self.keep_finished_seconds)
+        retry_cutoff = now - timedelta(seconds=KEEP_RETRYABLE_SECONDS)   # 27.4: Zeit für „Wiederholen“
         with self._lock:
             tasks = [t for t in self._tasks.values()
-                     if t.active or (t.finished_at is not None and t.finished_at >= cutoff)]
+                     if t.active or (t.finished_at is not None and t.finished_at >= cutoff)
+                     or (t.status == FAILED and t.finished_at is not None and t.finished_at >= retry_cutoff
+                         and self.can_retry(t.task_id))]
             tasks.sort(key=lambda t: t.started_at, reverse=True)
             return [t.to_public() for t in tasks]
 

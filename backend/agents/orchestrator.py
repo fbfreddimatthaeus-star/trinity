@@ -87,6 +87,7 @@ from backend.services.payments import parse_budget
 from backend.services.decisions import IntentDecision, StageCommand, WindowsCommand, parse_decision
 from backend.services.memory_service import clean_fact
 from backend.services.sketch_service import chart_spec, extract_series
+from backend.services.task_manager import NO_RETRY_ERRORS
 from backend.services.windows_agent import app_aliases as known_app_aliases
 
 logger = logging.getLogger("trinity.orchestrator")
@@ -1349,7 +1350,10 @@ class Orchestrator:
                 result = self.web_research_agent.research(topic, mode=mode)
         except Exception as exc:  # noqa: BLE001 — Regel 4: eine Recherche darf Trinity nie zum Absturz bringen
             logger.error("Web-Recherche fehlgeschlagen: %s", exc)
-            return {"chat": "Dabei ist etwas schiefgegangen.", "speech": "Dabei ist etwas schiefgegangen."}
+            # 27.4: der Hintergrund-Worker macht daraus `failed` (nie ein Ergebnis) und wiederholt nach Regel
+            return {"chat": "Dabei ist etwas schiefgegangen.", "speech": "Dabei ist etwas schiefgegangen.",
+                    "failed": True, "error": str(exc) or type(exc).__name__,
+                    "retryable": type(exc).__name__ not in NO_RETRY_ERRORS}
         return {"chat": result, "speech": "Ich hab dazu recherchiert — schau in den Vault."}
 
     # ------------------------------------------------------------------

@@ -186,6 +186,47 @@ describe("Aufgaben-Leiste — Zeilen und Details", () => {
     assert.equal(agents({ ...LEARN, agents: [42, ""] }), null);
     assert.equal(agents(LEARN), null);
   });
+
+  it("fehlgeschlagen (27.4): Versuch N von M, nächster Schritt, Wiederholen nur wenn erlaubt", () => {
+    const failed = { ...LEARN, status: "failed", error: "Netz weg", attempt: 2, max_attempts: 2,
+      next_step: "Du kannst sie im Aufgabenfeld wiederholen.", retryable: true };
+    const doc = fakeDocument();
+    const panel = doc.createElement("section");
+    let retried = null;
+    TaskBar.renderDetails(panel, failed, { onRetry: (id) => { retried = id; } }, NOW);
+    assert.match(panel.children.find((c) => c.className === "td-meta").textContent, /Versuch 2 von 2/);
+    assert.equal(panel.children.find((c) => c.className === "td-step td-next").textContent, failed.next_step);
+    const actions = panel.children.find((c) => c.className === "td-actions");
+    assert.deepEqual(actions.children.map((b) => b.textContent), ["Wiederholen"]);
+    actions.children[0].click();
+    assert.equal(retried, "abc123");
+    const plain = doc.createElement("section");
+    TaskBar.renderDetails(plain, { ...failed, retryable: false, max_attempts: 1 }, {}, NOW);
+    assert.equal(plain.children.find((c) => c.className === "td-actions"), undefined);
+    assert.doesNotMatch(plain.children.find((c) => c.className === "td-meta").textContent, /Versuch/);
+  });
+
+  it("Frage einer wartenden Aufgabe (27.4): Antwortfeld, Antworten schickt den Text, Entwurf bleibt beim Neuzeichnen", () => {
+    const asking = { ...LEARN, status: "blocked", blocked_reason: "Frage: Welche Stadt?", question: "Welche Stadt?" };
+    const doc = fakeDocument();
+    const panel = doc.createElement("section");
+    const sent = [];
+    const handlers = { onAnswer: (id, text) => sent.push([id, text]) };
+    TaskBar.renderDetails(panel, asking, handlers, NOW);
+    const box = panel.children.find((c) => c.className === "td-question");
+    assert.equal(box.children[0].textContent, "Welche Stadt?");
+    const input = box.children[1];
+    box.children[2].click();
+    assert.deepEqual(sent, []);                       // leer: nichts senden
+    input.value = "  Berlin ";
+    TaskBar.renderDetails(panel, asking, handlers, NOW);   // Neuzeichnen alle 2 s
+    const again = panel.children.find((c) => c.className === "td-question");
+    assert.equal(again.children[1].value, "  Berlin ");
+    again.children[2].click();
+    assert.deepEqual(sent, [["abc123", "Berlin"]]);
+    TaskBar.renderDetails(panel, { ...asking, question: "" }, handlers, NOW);
+    assert.equal(panel.children.find((c) => c.className === "td-question"), undefined);
+  });
 });
 
 describe("Aufgaben-Leiste — Verdrahtung und Sicherheit", () => {
@@ -199,7 +240,7 @@ describe("Aufgaben-Leiste — Verdrahtung und Sicherheit", () => {
     assert.ok(htmlSrc.indexOf('src="task-bar.js"') < htmlSrc.indexOf('src="app.js"'));
     assert.match(htmlSrc, /<section id="task-details" role="dialog"/);
     assert.match(appSrc, /data\.type === "task_update"/);
-    for (const type of ["task_cancel", "task_pause", "task_resume"]) {
+    for (const type of ["task_cancel", "task_pause", "task_resume", "task_retry", "task_answer"]) {
       assert.match(appSrc, new RegExp(`type: "${type}"`));
     }
   });

@@ -115,7 +115,8 @@ class WorkflowService:
         try:
             task_id = self.tasks.start_thread_task(
                 "research", lambda tid: self._work(wid, topic, started, tid), f"Recherche-Bericht: {topic}",
-                announce=False, pausable=True, meta={"workflow_id": wid, "context": context})
+                announce=False, pausable=True, meta={"workflow_id": wid, "context": context},
+                retries=int(cfg_get(self.settings, "tasks.auto_retries", 1) or 0), restart=lambda: self._restart(wid))
         except Exception as exc:  # noqa: BLE001 — Regel 4: dann blockiert mit Grund statt Absturz
             logger.warning("Workflow %s ließ sich nicht starten: %s", wid, exc)
             with self._lock:
@@ -133,12 +134,26 @@ class WorkflowService:
             self.tasks.checkpoint(task_id)
 
         found = self.research_fn(topic, progress)
-        if not found or not str(found.get("summary") or "").strip():
-            return {"task_status": "failed", "error": "Keine passende Quelle gefunden."}
+        if not found or not str(found.get("summary") or "").strip():   # kein Netzfehler: Wiederholen bringt nichts
+            return {"task_status": "failed", "error": "Keine passende Quelle gefunden.", "retryable": False}
         self.tasks.checkpoint(task_id)
         item = self._item(wid)
         path = self._write_report(item, found, time.monotonic() - started)
         return {"report": str(path)}
+
+    def _restart(self, wid: str) -> str | None:
+        """27.4: von Hand wiederholen (TaskManager.retry_task) = ein neuer Auftrag über start_research, das Kill
+        Switch, Schalter und Datenraum erneut prüft (ValueError mit Satz). Der alte geht mit Grund auf cancelled."""
+        item = self._item(wid)
+        if not item:
+            raise ValueError("Diesen Workflow gibt es nicht mehr.")
+        new = self.start_research(item["title"], item["context"])
+        task_id = self._item(new["id"]).get("task_id") or None
+        if task_id:
+            with self._lock:
+                if item["status"] not in FINAL:
+                    self._transition(item, "cancelled", "nutzer", f"erneut gestartet ({new['id']})")
+        return task_id
 
     def _write_report(self, item: dict, found: dict, seconds: float) -> Path:
         """Abschlussbericht nach 17.6 in den Datenraum des Kontexts. OSError geht nach oben (-> blocked mit Grund)."""
@@ -183,6 +198,10 @@ class WorkflowService:
                 self._transition(item, "blocked", "nutzer", "pausiert")
             elif event == "resumed":
                 self._transition(item, "in_progress", "nutzer", "fortgesetzt")
+            elif event == "blocked":      # Wartepunkt im Worker: neuer Versuch, Frage an dich (27.4)
+                self._transition(item, "blocked", "trinity", (status.blocked_reason or "wartet")[:200])
+            elif event == "unblocked":
+                self._transition(item, "in_progress", "trinity", "geht weiter")
             elif event == "finished":
                 result = status.result if isinstance(status.result, dict) else {}
                 if status.status == "completed" and result.get("report"):

@@ -421,7 +421,10 @@ def test_a_cancel_by_the_user_is_not_reported_twice_but_a_failure_is():
     gate2.set()
     assert wait_for(lambda: speak.called)
     status = deliver.call_args.args[0]
-    assert status.task_id == failed_id and status.result["chat"] == "Recherche hat leider nicht geklappt."
+    assert status.task_id == failed_id
+    assert status.result["chat"] == ("Recherche hat leider nicht geklappt: Netz weg. "
+                                     "Du kannst mich später noch einmal fragen.")
+    assert "Netz weg" not in status.result["speech"] and "Netz weg" not in speak.call_args.args[0]
 
 
 def test_long_tasks_also_go_to_telegram():

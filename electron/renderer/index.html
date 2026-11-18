@@ -514,6 +514,9 @@
   .td-update.empty{color:var(--text-muted);}
   .td-when{font-family:var(--font-mono);color:var(--text-meta);flex-shrink:0;}
   .td-actions{display:flex;gap:8px;justify-content:flex-end;}
+  .td-question{display:flex;flex-wrap:wrap;gap:8px;align-items:center;}
+  .td-question .td-ask{flex-basis:100%;font:400 13px/18px var(--font-sans);color:var(--text);}
+  .td-answer{flex:1;min-width:0;padding:6px 10px;border-radius:var(--r-chip);border:1px solid var(--line-card);background:var(--surface-2);color:var(--text);font:400 13px/18px var(--font-sans);}
   @media (prefers-reduced-motion: reduce){ .task-fill.indeterminate{animation:none;} #task-bar{transition:none;} }
 
   /* Knöpfe: Akzent gefüllt genau einmal je Fläche (Primäraktion), sonst „Vorschlag“ mit Akzentrand */
