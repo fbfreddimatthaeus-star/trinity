@@ -30,7 +30,7 @@ def audit_lines():
 @pytest.mark.parametrize("level", pe.LEVELS)
 @pytest.mark.parametrize("actor", ["user", "trinity"])
 def test_rule_table_per_level_and_context(context, level, actor):
-    decision = pe.decide(req(context_id=context, level=level, actor=actor), audit=False)
+    decision = pe.decide(req(context_id=context, level=level, actor=actor, action="probe"), audit=False)
     user_only = level in ("approve", "admin") and actor != "user"
     work_external = context == "work" and level == "external"
     assert decision.action == (pe.DENY if user_only or work_external else pe.ALLOW)
@@ -82,16 +82,31 @@ def test_an_agent_without_contract_or_inactive_may_do_nothing():
 def test_an_agent_may_only_what_its_contract_names():
     a = "agent:rechercheur"
     assert pe.decide(req(actor=a), agent=AGENT, audit=False).allowed
-    assert pe.decide(req(actor=a, level="data_change"), agent=AGENT, audit=False).rule_id == "agent.level"
+    assert pe.decide(req(actor=a, level="data_change", action="probe"), agent=AGENT,
+                     audit=False).rule_id == "agent.level"
     call = dict(actor=a, level="external", action="model.call")
     assert pe.decide(req(**call, resource="groq/openai/gpt-oss-120b"), agent=AGENT, audit=False).allowed
     assert pe.decide(req(**call, resource="openrouter/x"), agent=AGENT, audit=False).rule_id == "agent.model"
-    assert not pe.decide(req(actor=a, action="tool.run", resource="shell"), agent=AGENT, audit=False).allowed
-    assert pe.decide(req(actor=a, action="memory.write", resource="research"), agent=AGENT, audit=False).allowed
+    assert not pe.decide(req(actor=a, level="tool_run", action="tool.run", resource="shell"), agent=AGENT,
+                         audit=False).allowed
+    writer = {**AGENT, "levels": [*AGENT["levels"], "data_change"]}
+    write = dict(actor=a, level="data_change", action="memory.write")
+    assert pe.decide(req(**write, resource="research"), agent=writer, audit=False).allowed
+    assert pe.decide(req(**write, resource="research"), agent=AGENT, audit=False).rule_id == "agent.level"
     assert pe.decide(req(actor=a, action="memory.read", resource="Fakten"), agent=AGENT, audit=False).allowed
-    assert not pe.decide(req(actor=a, action="memory.write", resource="Fakten"), agent=AGENT, audit=False).allowed
+    assert not pe.decide(req(**write, resource="Fakten"), agent=writer, audit=False).allowed
     assert not pe.decide(req(actor=a, action="memory.read", resource="Kontakte"), agent=AGENT, audit=False).allowed
     assert pe.decide(req(actor=a, context_id="work"), agent=AGENT, audit=False).rule_id == "agent.context"
+
+
+@pytest.mark.parametrize("actor", ["user", "trinity", "agent:rechercheur"])
+def test_a_known_action_is_denied_with_a_weaker_level_than_it_needs(actor):
+    for action, level in pe.ACTION_LEVELS.items():
+        for other in pe.LEVELS:
+            if other == level:
+                continue
+            decision = pe.decide(req(actor=actor, level=other, action=action), agent=AGENT, audit=False)
+            assert decision.rule_id == "engine.level_mismatch", (action, other)
 
 
 def test_an_agent_can_never_administer_even_if_its_contract_says_so():
@@ -186,7 +201,7 @@ def test_audit_is_only_appended(tmp_path):
     for _ in range(3):
         pe.decide(req())
     first = pe.AUDIT_PATH.read_text(encoding="utf-8")
-    pe.decide(req(level="admin"))
+    pe.decide(req(level="admin", action="agent.save"))
     assert pe.AUDIT_PATH.read_text(encoding="utf-8").startswith(first)
     assert len(audit_lines()) == 4 and pe.read_audit(1)[0]["rule_id"] == "actor.user_only"
 

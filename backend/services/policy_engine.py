@@ -44,6 +44,11 @@ CONTEXT_RULES = {
 }
 # Freigeben und Verwalten darf nur der Nutzer selbst — nie Trinity, nie ein Agent (28.1: keine Selbst-Erweiterung)
 USER_ONLY_LEVELS = ("approve", "admin")
+# Bekannte Aktionen haben genau eine Stufe: der Aufrufer kann eine Aktion nie mit einer schwächeren Stufe anmelden
+ACTION_LEVELS = {
+    "file.open": "read", "file.write": "data_change", "model.call": "external", "tool.run": "tool_run",
+    "memory.read": "read", "memory.write": "data_change", "payment.request": "external",
+}
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 AUDIT_PATH = PROJECT_ROOT / "logs" / "audit.jsonl"
@@ -108,6 +113,9 @@ def _decide(request, checks: tuple, agent: dict | None) -> PolicyDecision:
         return PolicyDecision(DENY, "Unbekannter Akteur.", "engine.unknown_actor")
     if not isinstance(request.action, str) or not request.action.strip():
         return PolicyDecision(DENY, "Keine Aktion angegeben.", "engine.no_action")
+    if ACTION_LEVELS.get(request.action, request.level) != request.level:
+        return PolicyDecision(DENY, f"Aktion {request.action} braucht die Stufe "
+                              f"'{LEVEL_LABELS[ACTION_LEVELS[request.action]]}'.", "engine.level_mismatch")
     if request.level in USER_ONLY_LEVELS and request.actor != "user":
         return PolicyDecision(DENY, f"{LEVEL_LABELS[request.level]} darf nur der Nutzer selbst.", "actor.user_only")
     if CONTEXT_RULES[request.context_id][request.level] == DENY:

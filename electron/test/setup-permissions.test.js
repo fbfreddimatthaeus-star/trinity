@@ -47,7 +47,7 @@ describe("Setup-Schritt Berechtigungen (27.1 Punkt 9)", () => {
     assert.match(section, /Freigeben \(nur lesen\)/);
   });
 
-  const js = read("renderer", "setup.js");
+  const js = read("renderer", "setup.js").replace(/\r\n/g, "\n");   // Checkout mit core.autocrlf: CRLF
   it("gibt Ordner nur lesend und ohne Cloud frei, Anzeige nur über textContent", () => {
     const adds = js.match(/type: "file_access_add"[^}]*/g) || [];
     assert.equal(adds.length, 1);

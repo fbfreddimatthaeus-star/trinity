@@ -44,6 +44,10 @@
   - Tests: `test_task_usage.py` (+1, Namen gleich wie in `agent_registry`, dazu zwei Prüfungen in bestehenden Tests), `task-bar.test.js` (+1).
   - Prüfung: siehe Schritt 15.
 - **Annahme (Schritt 16):** Aufgabenarten ohne eigenen Agenten (Datei-Analyse, Bild, Bildschirm, Projektion, Einlesen, gründlich nachdenken) führt Trinity selbst aus.
+- **Sicherheitsprüfung nach dem Push (automatisch, 2 Hinweise):**
+  - Policy Engine, behoben: Die Engine hat die Stufe geglaubt, die der Aufrufer mitschickt. So hätte ein Aufrufer `memory.write` als „Lesen“ anmelden können. Neu: `policy_engine.ACTION_LEVELS` legt für bekannte Aktionen genau eine Stufe fest, sonst `deny` mit `engine.level_mismatch`. Alle heutigen Aufrufer schicken schon die passende Stufe, darum ändert sich im Betrieb nichts. Test: `test_policy_engine.py` (+3, alle Aktionen × alle falschen Stufen × drei Akteure).
+  - Backup, nicht geändert: Eine Wiederherstellung kann den Vault samt `identity.md` überschreiben. Sie läuft aber nur, wenn du sie im Panel bestätigst (`confirm: true`), und nur aus `outputs/backups/` mit geprüften sha256-Werten. Wer dort ein Zip ablegen kann, kann `identity.md` auch direkt ändern. Den Vault wiederherzustellen ist der Zweck dieser Funktion. Wenn du willst, kann `identity.md` künftig eine eigene Bestätigung bekommen.
+- **Gefundener Fehler:** Nach dem Wechsel auf `main` und zurück lagen 101 Dateien mit CRLF im Arbeitsverzeichnis (`core.autocrlf=true`). Daran ist `setup-permissions.test.js` gescheitert, weil sein Muster nur LF kennt. Ein frischer Klon hätte denselben Fehler. Der Test gleicht die Zeilenenden jetzt vorher an.
 - **Merge:** Auf deine Anweisung nach `main` gemerged (18.11., Fast-Forward, `main` = `feature/hud-nocturne-v6`).
 - **Bleibt offen (nicht in diesem Auftrag):**
   - PE-1 Lizenz, PE-6 Update-Kanäle mit Rückkehr zur Vorversion (braucht die Wahl des Hostings).
