@@ -8,8 +8,8 @@ darf, entscheidet die Policy Engine (`policy_engine.decide` mit dem Vertrag) —
 - Eingebaute Agenten werden aus Code und Einstellungen abgeleitet und sind nur lesbar.
 - Ändern, Duplizieren, Importieren und Wiederherstellen darf nur der Nutzer (Stufe Verwalten): ein Agent kann
   seine eigenen Berechtigungen nie erweitern (28.1).
-- PROTOTYP: eigene Agenten laufen noch nicht selbstständig — ihr Vertrag wird gespeichert, geprüft ("Testen")
-  und gilt für jede Anfrage, die als dieser Agent an die Policy Engine geht.
+- Eigene Agenten laufen auf Knopfdruck oder nach ihrem Zeitplan (`agent_runner`, Schritt 20). Ihr Vertrag gilt
+  für jede Anfrage, die als dieser Agent an die Policy Engine geht; "Testen" zeigt, was sie erlaubt.
 """
 from __future__ import annotations
 
@@ -34,6 +34,8 @@ LOCAL_MODELS = ("ollama/qwen2.5:7b", "ollama/llama3.1:8b")
 MEMORY_MODES = ("read", "write")
 MAX_HISTORY = 10
 _MODEL = re.compile(r"^[a-z0-9_-]{2,30}/[A-Za-z0-9_.:/-]{1,80}$")
+DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+_TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 _TEXT_LIMIT = 300
 
 # Eingebaute Agenten — Beschreibung des Ist-Stands, nur lesbar. Status aus dem Feature-Schalter (Regel 9).
@@ -206,7 +208,8 @@ def validate(data) -> tuple[dict | None, str]:
     contract = {
         "name": name, "role": _text(data.get("role"), 80), "goal": _text(data.get("goal")),
         "capabilities": [_text(c, 80) for c in (data.get("capabilities") or []) if _text(c, 80)][:12],
-        "models": [m for m in dict.fromkeys(str(m).strip() for m in (data.get("models") or [])) if _MODEL.match(m)][:10],
+        "models": [m for m in dict.fromkeys(str(m).strip() for m in (data.get("models") or []))
+                   if _MODEL.match(m) and (not m.startswith("ollama/") or m in LOCAL_MODELS)][:10],
         "tools": [t for t in TOOLS if t in (data.get("tools") or [])],
         "memory_areas": memory, "levels": levels,
         "contexts": [c for c in pe.CONTEXTS if c in (data.get("contexts") or ["personal"])] or ["personal"],
@@ -216,10 +219,19 @@ def validate(data) -> tuple[dict | None, str]:
         "retries": int(number(data.get("retries"), 0, 5, 1)),
         "input_format": _text(data.get("input_format")), "output_format": _text(data.get("output_format")),
         "acceptance": _text(data.get("acceptance")),
+        "schedule": _schedule(data.get("schedule")),
     }
     if "file_write" in contract["tools"] and "data_change" not in levels:
         return None, "Dateien ändern braucht die Stufe „Daten ändern“."
     return contract, ""
+
+
+def _schedule(value) -> dict | None:
+    """Zeitplan (Schritt 20): {"time": "HH:MM", "days": [...]}, sonst None. Kein Tag gewählt heißt jeden Tag."""
+    if not isinstance(value, dict) or not _TIME.match(str(value.get("time") or "").strip()):
+        return None
+    days = value.get("days") if isinstance(value.get("days"), list) else []
+    return {"time": str(value["time"]).strip(), "days": [d for d in DAYS if d in days] or list(DAYS)}
 
 
 def _admin(actor: str, action: str, agent_id: str):
@@ -322,14 +334,16 @@ def restore(settings: dict | None, agent_id: str, version, actor: str = "user") 
 
 
 def test(settings: dict | None, agent_id: str) -> list[dict]:
-    """PROTOTYP-Probe: was die Policy Engine diesem Agenten tatsächlich erlaubt (ohne Audit, ohne Ausführung)."""
+    """Probe: was die Policy Engine diesem Agenten tatsächlich erlaubt (ohne Audit, ohne Ausführung). Ein eigener
+    Agent wird mit demselben bereinigten Vertrag geprüft, mit dem er läuft (`agent_runner`)."""
     agent = find(settings, agent_id)
     if agent is None:
         return []
+    if not agent.get("builtin"):
+        agent = {**agent, **(validate(agent)[0] or {})}
     actor = f"agent:{agent_id}"
     probes = [("Stufe " + pe.LEVEL_LABELS[lv], dict(level=lv, action="probe")) for lv in pe.LEVELS]
-    probes += [(f"Modell {m}", dict(level="external", action="model.call", resource=m))
-               for m in agent.get("models") or []]
+    probes += [(f"Modell {m}", model_probe(m)) for m in agent.get("models") or []]
     probes += [(f"Werkzeug {TOOLS.get(t, t)}", dict(level="tool_run", action="tool.run", resource=t))
                for t in agent.get("tools") or []]
     for area in memory_area_names():
@@ -342,6 +356,13 @@ def test(settings: dict | None, agent_id: str) -> list[dict]:
         decision = pe.decide(pe.PolicyRequest("personal", actor, **fields), agent=agent, audit=False)
         rows.append({"what": label, "decision": decision.action, "reason": decision.reason})
     return rows
+
+
+def model_probe(model: str) -> dict:
+    """Lokal (Ollama) ist Stufe Lesen: nichts verlässt das Gerät. Alles andere ist ein Modellaufruf nach außen."""
+    if model.startswith("ollama/"):
+        return {"level": "read", "action": "model.local", "resource": model}
+    return {"level": "external", "action": "model.call", "resource": model, "provider": model.split("/", 1)[0]}
 
 
 def public(settings: dict | None) -> dict:

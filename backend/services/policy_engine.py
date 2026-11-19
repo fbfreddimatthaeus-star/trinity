@@ -27,7 +27,7 @@ from pathlib import Path
 
 log = logging.getLogger("trinity.policy")
 
-POLICY_VERSION = "2026-11-18.3"
+POLICY_VERSION = "2026-11-18.4"
 
 LEVELS = ("read", "task_write", "delegate", "tool_run", "data_change", "external", "approve", "admin")
 LEVEL_LABELS = {
@@ -49,6 +49,7 @@ USER_ONLY_LEVELS = ("approve", "admin")
 # Bekannte Aktionen haben genau eine Stufe: der Aufrufer kann eine Aktion nie mit einer schwächeren Stufe anmelden
 ACTION_LEVELS = {
     "file.open": "read", "file.write": "data_change", "model.call": "external", "tool.run": "tool_run",
+    "model.local": "read",      # lokales Modell (Ollama): nichts verlässt das Gerät (Schritt 20)
     "memory.read": "read", "memory.write": "data_change", "payment.request": "external",
 }
 # Nur ein Modellaufruf darf im Arbeitskontext an einen freigegebenen Anbieter (18.4), Zahlungen nie
@@ -61,6 +62,10 @@ _SCOPE: contextvars.ContextVar[tuple[str, tuple[str, ...]] | None] = contextvars
 # Agent des laufenden Aufrufs (28.1): die Aufrufstelle setzt ihn, die Datenschleuse fragt dann als dieser Agent
 # mit seinem Vertrag statt als "trinity".
 _AGENT: contextvars.ContextVar[str | None] = contextvars.ContextVar("trinity_policy_agent", default=None)
+# Freigabe des Nutzers für einen laufenden Agenten (Schritt 20): (Akteur, Stufen). Setzt nur der Lauf eines eigenen
+# Agenten, nachdem der Nutzer „ja“ gesagt hat — gilt nur für die Vertrags-Freigaben, nie für Prüfschritte (Wallet).
+_GRANTS: contextvars.ContextVar[tuple[str, frozenset[str]] | None] = contextvars.ContextVar(
+    "trinity_policy_grants", default=None)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 AUDIT_PATH = PROJECT_ROOT / "logs" / "audit.jsonl"
@@ -139,6 +144,23 @@ def current_agent() -> str | None:
     return _AGENT.get()
 
 
+@contextlib.contextmanager
+def grant_scope(agent_id: str, levels: Iterable[str]):
+    """Der Nutzer hat diesem Lauf die Vertrags-Freigabe für `levels` gegeben (Antwort „ja“ auf die Frage der
+    Aufgabe). Endet mit dem Block — die Freigabe überdauert den Lauf nie."""
+    agent_id = str(agent_id or "").strip()
+    token = _GRANTS.set((f"agent:{agent_id}", frozenset(str(lv) for lv in levels)) if agent_id else None)
+    try:
+        yield
+    finally:
+        _GRANTS.reset(token)
+
+
+def _granted(request) -> bool:
+    grant = _GRANTS.get()
+    return grant is not None and grant[0] == request.actor and request.level in grant[1]
+
+
 def decide(request: PolicyRequest, *, checks: Iterable[Check] = (), agent: dict | None = None,
            audit: bool = True, allowed_providers: Iterable[str] = ()) -> PolicyDecision:
     """`allowed_providers`: im Arbeitskontext die freigegebenen Anbieter, nur für Modellaufrufe (18.4)."""
@@ -185,7 +207,8 @@ def _decide(request, checks: tuple, agent: dict | None, allowed_providers: tuple
             return refusal
 
     asked: PolicyDecision | None = None
-    if request.actor.startswith("agent:") and request.level in ((agent or {}).get("approvals") or ()):
+    if request.actor.startswith("agent:") and request.level in ((agent or {}).get("approvals") or ()) \
+            and not _granted(request):
         asked = PolicyDecision(ASK, f"Stufe '{LEVEL_LABELS[request.level]}' braucht deine Freigabe (Vertrag).",
                                "agent.approval")
     allowed: PolicyDecision | None = None
@@ -215,7 +238,7 @@ def _agent_refusal(request: PolicyRequest, agent: dict | None) -> PolicyDecision
         return PolicyDecision(DENY, "Der Agent ist pausiert oder abgeschaltet.", "agent.inactive")
     if request.level not in (agent.get("levels") or ()):
         return PolicyDecision(DENY, f"Stufe '{LEVEL_LABELS[request.level]}' steht nicht im Vertrag.", "agent.level")
-    if request.action == "model.call" and not _model_listed(request.resource, agent.get("models")):
+    if request.action in ("model.call", "model.local") and not _model_listed(request.resource, agent.get("models")):
         return PolicyDecision(DENY, f"Modell {request.resource} steht nicht im Vertrag.", "agent.model")
     if request.action == "tool.run" and request.resource not in (agent.get("tools") or ()):
         return PolicyDecision(DENY, f"Werkzeug {request.resource} steht nicht im Vertrag.", "agent.tool")
@@ -304,7 +327,7 @@ def record(request: PolicyRequest, decision: PolicyDecision, payload_sha256: str
             "level": _clean(request.level, 40), "resource": _clean(request.resource),
             "purpose": _clean(request.purpose, 120), "data_class": _clean(request.data_class, 40),
             "decision": decision.action, "rule_id": decision.rule_id, "policy_version": decision.policy_version,
-            "approval": "nötig" if decision.action == ASK else "-",
+            "approval": "nötig" if decision.action == ASK else ("erteilt" if _granted(request) else "-"),
             "model_or_tool": _clean(request.resource if is_model_or_tool else request.provider, 120),
             "result": _RESULT.get(decision.action, "abgelehnt"),
         }

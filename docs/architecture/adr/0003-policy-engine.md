@@ -104,3 +104,11 @@ Es fehlen: Rechteebenen, Organisations-Policy, ein gemeinsames Entscheidungsform
 - Der Vertrag folgt den Schaltern ohne Neustart: `set_settings_source(load_settings)` in `main.py`. Ist die Datei unlesbar, gilt die Momentaufnahme beim Start.
 - Vergleichstest: jeder eingebaute Agent × drei Schleusen-Einstellungen × alle Anbieter × fünf Aufgaben entscheidet wie vorher `trinity`. Ein ausgeschalteter Agent bekommt `agent.inactive`, ein unbekannter `agent.no_contract`.
 - Im Arbeitskontext darf nur research hinaus (Work-Workflows recherchieren). Die übrigen eingebauten Verträge nennen nur `personal`.
+
+## Umsetzung Schritt 20 (27.3, 28.1, 2026-11-19)
+
+- `backend/services/agent_runner.py`: Ein Lauf ist eine Aufgabe im TaskManager (Typ `agent`). Je Modell aus dem Vertrag fragt er dieselbe Entscheidung wie „Testen“ (`agent_registry.model_probe`): lokal `model.local` (neu, Stufe Lesen), sonst `model.call` durch die Datenschleuse in `agent_scope`.
+- `grant_scope(agent_id, levels)` ist eine ContextVar. Sie überspringt die Freigabe-Frage (`agent.approval`) für genau diesen Agenten und diese Stufen. Gesetzt wird sie nur nach einem klaren „ja“ auf `TaskManager.ask_user`, und nur für den einen Aufruf. Alle anderen Prüfungen (Wallet, Datenschleuse, Kontext) bleiben. Das Audit vermerkt `approval: erteilt`.
+- Eigene Verträge erlauben lokal nur die eingestellten Modelle (`LOCAL_MODELS`). So lädt kein Lauf ein größeres Modell (16 GB RAM).
+- Der Zeitplan steht im Vertrag (`schedule: {time, days}`) und wird in `validate()` geprüft. Ein Minuten-Takt in `main.py` (`_start_agent_scheduler`) ruft `tick()`. Ein Takt statt einem Job je Agent: Ein geänderter Zeitplan gilt sofort.
+- Policy-Version `2026-11-18.4`.

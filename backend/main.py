@@ -57,6 +57,7 @@ from backend.services import attachments as file_attachments
 from backend.services import audio_mute, card_pay, crypto_pay, day_cycle, provider_tests, sleep_review, wallet_panel
 from backend.services import notice_store
 from backend.services import workflows
+from backend.services import agent_runner
 from backend.services import backup as backup_service
 from backend.services import memory_explorer
 from backend.services import contacts_service
@@ -892,6 +893,10 @@ class TrinityCore:
         # Vorschlag c (2026-11-16): Kontext Personal/Work (ADR 0001) und Workflow-Pilot (ADR 0004). Der Kontext gilt
         # nur für Workflows (Gespräch und Stimme bleiben Personal), wird nicht gespeichert und startet als Personal.
         self.context = "personal"
+        # Schritt 20 (27.3, 28.1): eigene Agenten auf Knopfdruck und nach Zeitplan, als Aufgabe im TaskManager.
+        self.agent_runner = agent_runner.AgentRunner(
+            lambda: self.settings, self.task_manager, self.local, self.cloud, log_fn=self_optimize.log_event,
+            on_change=lambda: self.broadcast({"type": "agent_runs", "runs": self.agent_runner.runs()}))
         self.workflows = workflows.WorkflowService(
             settings, self.task_manager,
             research_fn=lambda topic, progress: self.web_research_agent.find_and_summarize(
@@ -5600,7 +5605,8 @@ class TrinityCore:
         from backend.services import agent_registry
 
         info = await self._in_executor(agent_registry.public, self.settings)
-        await self._reply(ws, {"type": "agents_info", **info, "ok": ok, "message": message})
+        await self._reply(ws, {"type": "agents_info", **info, "runs": self.agent_runner.runs(), "ok": ok,
+                               "message": message})
 
     async def _save_agents(self, ws, patch: dict | None, message: str) -> None:
         ok = patch is not None and await self._in_executor(update_settings, patch)
@@ -5630,6 +5636,12 @@ class TrinityCore:
         if op == "test":
             rows = await self._in_executor(ar.test, self.settings, agent_id)
             await self._reply(ws, {"type": "agent_test", "id": agent_id, "rows": rows})
+            return
+        if op == "run":
+            _task_id, message = await self._in_executor(self.agent_runner.start, agent_id,
+                                                        str(data.get("input") or ""))
+            await self._reply(ws, {"type": "agent_run", "id": agent_id, "ok": bool(_task_id), "message": message,
+                                   "runs": self.agent_runner.runs()})
             return
         if op == "export":
             await self._reply(ws, {"type": "agent_export", "id": agent_id,
@@ -6267,6 +6279,19 @@ def _start_presence_scheduler(core: TrinityCore):
     return scheduler
 
 
+def _start_agent_scheduler(core: TrinityCore):
+    """Schritt 20: jede Minute prüft der AgentRunner die Zeitpläne der eigenen Agenten (agent_runner.tick). Ein
+    Takt statt einem Job je Agent: ein geänderter Zeitplan gilt sofort, ohne Neuplanung."""
+    from apscheduler.schedulers.asyncio import AsyncIOScheduler
+    from apscheduler.triggers.interval import IntervalTrigger
+
+    scheduler = AsyncIOScheduler()
+    scheduler.add_job(core.agent_runner.tick, IntervalTrigger(minutes=1), id="agent_schedule", max_instances=1,
+                      coalesce=True)
+    scheduler.start()
+    return scheduler
+
+
 def _start_log_retention_scheduler(core: TrinityCore):
     """2026-11-17 (1.0, Schritt 5): `logs.retention_days` > 0 kürzt logs/interactions.json beim Start und danach
     täglich um 03:00 auf diese Frist (self_optimize.prune_interactions). Standard 0 = unbegrenzt. Unter 14 Tagen
@@ -6695,6 +6720,7 @@ async def main_async() -> None:
     _start_cost_report_scheduler(core)
     _start_presence_scheduler(core)
     _start_log_retention_scheduler(core)
+    _start_agent_scheduler(core)
 
     dashboard_zeroconf = await _start_dashboard_server(core, settings)
     await _start_trinity_connect(core)

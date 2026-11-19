@@ -428,7 +428,7 @@ describe("Agentenverwaltung (27.3, 28.1, 2026-11-18)", () => {
 
   it("holt Agenten und Audit beim Öffnen und hört nur auf seine Antworten", () => {
     assert.match(src, /register\("agents"/);
-    assert.match(src, /messages: \["agents_info", "agent_test", "agent_export", "audit_info"\]/);
+    assert.match(src, /messages: \["agents_info", "agent_test", "agent_export", "audit_info", "agent_run", "agent_runs"\]/);
     assert.match(src, /ctx\.send\(\{ type: "agents_get" \}\);/);
     assert.match(src, /ctx\.send\(\{ type: "audit_get" \}\);/);
   });
@@ -439,7 +439,16 @@ describe("Agentenverwaltung (27.3, 28.1, 2026-11-18)", () => {
 
   it("schreibt nur über agent_save/agent_op, nie direkt settings_update", () => {
     assert.match(src, /type: "agent_save", agent: \{/);
-    for (const op of ["test", "duplicate", "export", "status", "restore", "import"]) assert.match(src, new RegExp(`op: "${op}"`), op);
+    for (const op of ["test", "duplicate", "export", "status", "restore", "import", "run"]) assert.match(src, new RegExp(`op: "${op}"`), op);
     assert.doesNotMatch(src, /settings_update/);
+  });
+
+  it("Schritt 20: Starten nur für eigene, aktive Agenten; Zeitplan im Formular; letzter Lauf auf der Karte", () => {
+    assert.match(src, /if \(agent\.builtin \|\| agent\.status !== "active"\) return null;/);
+    assert.match(src, /op: "run", id: agent\.id, input: input\.value/);
+    assert.match(src, /schedule: f\.time\.value \? \{ time: f\.time\.value, days: picked\(f\.days\) \} : null/);
+    assert.match(src, /type: "time"/);
+    assert.match(src, /data-run-for/);
+    assert.doesNotMatch(src, /Prototyp: eigene Agenten laufen noch nicht/);
   });
 });

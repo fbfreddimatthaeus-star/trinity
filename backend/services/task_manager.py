@@ -50,6 +50,7 @@ TASK_TYPES: dict[str, tuple[str, str, str]] = {
     "file_analysis": ("📄", "Datei-Analyse", "File analysis"),
     "projection": ("🖥️", "Projektion", "Projection"),
     "indexing": ("🗂️", "Eigenen Aufbau einlesen", "Reading my own code"),
+    "agent": ("🤖", "Eigener Agent", "Custom agent"),
 }
 # Beteiligte Agenten (27.4): Trinity gibt jede Aufgabe weiter, dazu der Agent der Aufgabenart (Namen wie agent_registry)
 TASK_AGENTS: dict[str, str] = {"learn": "Lernen", "research": "Recherche", "codegen": "Selbstentwicklung",

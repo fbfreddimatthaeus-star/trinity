@@ -60,7 +60,24 @@
   - Platzhalter wie `groq/*` gibt es nur in eingebauten Verträgen. Eigene Agenten (Schritt 20) nennen ihre Modelle einzeln.
   - research darf auch im Arbeitskontext arbeiten, weil die Work-Workflows darüber recherchieren.
   - Bei learn läuft die ganze Teilthemen-Recherche als learn, auch die Websuche darin.
-- **Nächster Schritt:** Schritt 20.
+- **Schritt 20, Eigene Agenten auf Knopfdruck und zeitgesteuert (27.3, 28.1), PROTOTYP:**
+  - Eigene, aktive Agenten haben auf ihrer Karte ein Auftragsfeld und „Starten“ (WS `agent_op` mit `op: "run"`). Ein leeres Feld heißt: sein Ziel ist der Auftrag. Ein Lauf ist eine Aufgabe in der Aufgabenleiste (Typ „Eigener Agent“), höchstens einer je Agent.
+  - Zeitplan im Formular: Uhrzeit und Wochentage (`schedule: {time, days}`). Kein Tag gewählt heißt jeden Tag. Ein Minuten-Takt (`agent_runner.tick`, APScheduler) startet den Lauf bis 5 Minuten nach dem Termin. Ein verpasster Termin wird nicht nachgeholt.
+  - Der Agent ruft der Reihe nach die Modelle aus seinem Vertrag, bis eines antwortet. Lokal fragt er die Policy Engine als `model.local` (Stufe Lesen), in die Cloud durch die Datenschleuse als `agent:<id>`. Lokal sind nur qwen2.5:7b und llama3.1:8b erlaubt.
+  - Steht die Stufe unter „Freigaben“, fragt die Aufgabe vorher (Wartepunkt aus Schritt 17). Nur ein klares „ja“ gibt frei, und nur für diesen Aufruf (`policy_engine.grant_scope`). Das Audit-Protokoll vermerkt „erteilt“. Andere Prüfungen wie die Wallet bleiben.
+  - Grenzen aus dem Vertrag: Laufzeit, Wiederholungen, Kosten je Tag. „Testen“ und der Lauf fragen dieselbe Entscheidung (`agent_registry.model_probe`).
+  - Das letzte Ergebnis steht auf der Karte (WS `agent_run`, `agent_runs`). Schalter: `agents.runs_enabled` (Standard an).
+  - Sicherheitskern geändert mit deiner Freigabe „Agenten über Vertrag“: `policy_engine.py` (Version 2026-11-18.4, `model.local`, `grant_scope`).
+  - Tests: `test_agent_runner.py` (neu, 23), `test_main_panels.py` (+1), `panels.test.js` (+1).
+  - Prüfung: Backend 3760 bestanden (1 übersprungen), Electron 671 von 671, Dateiscan 0 Funde, Hashes vorher und nachher gleich, logs/audit.jsonl nicht angelegt.
+- **Annahmen (Schritt 20):**
+  - Ein Lauf nutzt noch keine Werkzeuge und kein Gedächtnis. Der Agent bekommt nur seinen Auftrag, keinen Vault-Inhalt.
+  - Eigene Agenten laufen nur im persönlichen Kontext.
+  - Fragt ein Lauf nach Zeitplan nach einer Freigabe und niemand antwortet, hört er nach 600 s auf (`tasks.question_timeout_seconds`). „nein“ oder eine unklare Antwort überspringt dieses Modell.
+  - Die Tageskosten je Agent leben nur im Speicher (nach einem Neustart wieder 0). Sie werden vor dem Start geprüft, nicht mitten im Lauf.
+  - Ein Lauf meldet sich nicht per Stimme. Das Ergebnis steht auf der Karte und unter Aufgaben.
+  - Cloud-Läufe gelten an der Datenschleuse als Gespräch: Außer Groq braucht ein Anbieter `data_gate.allow_conversation`.
+- **Nächster Schritt:** Schritt 21.
 
 ## Stand 2026-11-18, fünfter Auftrag (Policy Engine und Agentenverwaltung)
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -424,3 +425,23 @@ def test_agents_panel_saves_tests_and_audits_through_the_policy_engine():
     assert [e["action"] for e in audit["entries"]][:2] == ["agent.status", "agent.save"]
     off = make_core(agents={"enabled": False})
     assert ask(off, {"type": "agent_save", "agent": {"name": "X"}})[0]["ok"] is False
+
+
+def test_agents_panel_runs_a_custom_agent_on_button_press():
+    """Schritt 20 (27.3, 28.1): „Starten“ läuft als Aufgabe, das Ergebnis kommt als agent_runs und in agents_info."""
+    core = make_core()
+    core.local.ask = MagicMock(return_value="Drei Punkte.")
+    ask(core, {"type": "agent_save", "agent": {"name": "Leser", "levels": ["read"], "models": ["ollama/qwen2.5:7b"],
+                                               "goal": "Fasse zusammen."}})
+    ask(core, {"type": "agent_op", "op": "status", "id": "leser", "status": "active"})
+    reply = ask(core, {"type": "agent_op", "op": "run", "id": "leser", "input": "Was steht an?"})[0]
+    assert reply["type"] == "agent_run" and reply["ok"] is True and "läuft" in reply["message"]
+    for _ in range(100):
+        if "leser" in core.agent_runner.runs():
+            break
+        time.sleep(0.05)
+    run = core.agent_runner.runs()["leser"]
+    assert run["status"] == "completed" and run["text"] == "Drei Punkte." and run["origin"] == "Knopfdruck"
+    assert core.local.ask.call_args.args[0] == "qwen2.5:7b"
+    assert ask(core, {"type": "agents_get"})[0]["runs"]["leser"]["model"] == "ollama/qwen2.5:7b"
+    assert ask(core, {"type": "agent_op", "op": "run", "id": "code"})[0]["ok"] is False
