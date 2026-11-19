@@ -2601,3 +2601,83 @@ def test_a_switched_off_self_dev_reports_that_instead_of_staying_silent(monkeypa
     core.trigger_self_dev_cycle()
     core._report_to_user.assert_called_once_with(um.SELF_DEV_DISABLED)
     core.self_dev.advance_to_proof.assert_not_called()
+
+
+# ---- Schritt 21 (27.5, 27.6): Backup vor dem Update, Vorversion, Ergebnis des letzten Updates ----
+UPDATE_INFO = {"type": "update_info", "available": True, "error": None,
+               "latest": {"build": "2026-11-12T09:00:00Z", "version": "Neu"},
+               "previous": {"build": "2026-11-10T08:00:00Z", "version": "Alt"}}
+
+
+def run_update_install(monkeypatch, tmp_path, payload, info=UPDATE_INFO, backup=None, enabled=True, before=True):
+    """_ws_update_install ohne Download, ohne Setup-Start, ohne echtes Backup (alles ersetzt)."""
+    from backend.services import updater
+
+    core = make_spy_core()
+    core.settings = {**core.settings, "update": {"url": "https://u.example.org/latest.json", "backup_before": before}}
+    setup = tmp_path / "Trinity-Setup.exe"
+    setup.write_bytes(b"MZ")
+    log = {"sent": [], "downloaded": [], "pending": [], "launched": []}
+    monkeypatch.setattr(updater, "check", lambda settings: info)
+    monkeypatch.setattr(updater, "download", lambda settings, target, progress=None: (
+        log["downloaded"].append(target["build"]), setup)[1])
+    monkeypatch.setattr(updater, "mark_pending", lambda target, backup="": log["pending"].append((target["build"], backup)))
+    monkeypatch.setattr(updater, "launch", lambda path: log["launched"].append(path))
+    core._code_send = lambda ws, message: log["sent"].append(message)
+    core.backup = MagicMock(enabled=enabled)
+    core.backup.create.return_value = backup or {"ok": True, "name": "trinity-backup-20261119-100000-vor-update"}
+    ws_message(core, {"type": "update_install", **payload})
+    for thread in threading.enumerate():
+        if thread.name == "update":
+            thread.join(5)
+    return core, log, setup
+
+
+def test_an_update_makes_a_checked_backup_and_marks_itself_before_the_setup_starts(monkeypatch, tmp_path):
+    core, log, setup = run_update_install(monkeypatch, tmp_path, {})
+    core.backup.create.assert_called_once_with(label="vor-update")
+    assert log["downloaded"] == ["2026-11-12T09:00:00Z"] and log["launched"] == [setup]
+    assert log["pending"] == [("2026-11-12T09:00:00Z", "trinity-backup-20261119-100000-vor-update")]
+    assert any(m.get("text") == "Lege ein Backup an …" for m in log["sent"])
+    assert log["sent"][-1]["ok"] is True and "trinity-backup-20261119-100000-vor-update" in log["sent"][-1]["message"]
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_without_a_working_backup_nothing_is_installed(monkeypatch, tmp_path, enabled):
+    core, log, setup = run_update_install(monkeypatch, tmp_path, {}, enabled=enabled,
+                                          backup={"ok": False, "error": "Kein Platz."})
+    assert log["launched"] == [] and log["pending"] == [] and not setup.exists()
+    assert log["sent"][-1]["ok"] is False and "Backup vor dem Update fehlgeschlagen" in log["sent"][-1]["message"]
+    assert core.backup.create.called is enabled
+
+
+def test_the_backup_before_an_update_can_be_switched_off(monkeypatch, tmp_path):
+    core, log, setup = run_update_install(monkeypatch, tmp_path, {}, before=False)
+    core.backup.create.assert_not_called()
+    assert log["pending"] == [("2026-11-12T09:00:00Z", "")] and log["launched"] == [setup]
+
+
+def test_going_back_installs_the_previous_signed_build_and_only_when_one_exists(monkeypatch, tmp_path):
+    _core, log, _setup = run_update_install(monkeypatch, tmp_path, {"target": "previous"})
+    assert log["downloaded"] == ["2026-11-10T08:00:00Z"] and log["pending"][0][0] == "2026-11-10T08:00:00Z"
+    _core, log, _setup = run_update_install(monkeypatch, tmp_path, {"target": "previous"},
+                                            info={**UPDATE_INFO, "previous": None})
+    assert log["downloaded"] == [] and log["launched"] == []
+    assert log["sent"][-1]["ok"] is False and "keine ältere Version" in log["sent"][-1]["message"]
+
+
+def test_a_failed_update_is_reported_at_startup_and_then_shown_in_the_panel(monkeypatch):
+    from backend.services import updater
+
+    core = make_spy_core()
+    monkeypatch.setattr(main_module, "settings_file_is_invalid", lambda: False)
+    monkeypatch.setattr(updater, "settle_pending", lambda: {"ok": False, "message": "Das letzte Update wurde nicht abgeschlossen.",
+                                                          "backup": "", "build": "b", "version": "v"})
+    core.announce_startup_problems()
+    [notice] = [m for m in sent(core) if m.get("code") == "update_failed"]
+    assert notice["level"] == "warning" and notice["error_code"] == "T-601" and "update_failed" in core._active_notices
+    monkeypatch.setattr(updater, "check", lambda settings: {"type": "update_info", "available": False})
+    ws = ws_message(core, {"type": "update_check"})
+    [info] = [m for m in sent_json(ws) if m.get("type") == "update_info"]
+    assert info["last_update"] == {"ok": False, "message": "Das letzte Update wurde nicht abgeschlossen."}
+    assert "update_failed" not in core._active_notices

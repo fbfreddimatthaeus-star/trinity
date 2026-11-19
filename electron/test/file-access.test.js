@@ -42,4 +42,14 @@ describe("Settings: Updates (Setup-Installation)", () => {
     assert.match(panels, /ctx\.send\(\{ type: "update_install" \}\);/);
     assert.match(panels, /"update\.url": \["Update-Adresse"/);
   });
+
+  // Schritt 21 (27.5, 27.6): Kanal, Backup vor dem Update, Vorversion, Lizenz und Ergebnis des letzten Updates
+  it("geht nur nach Bestätigung zur Vorversion zurück und zeigt Lizenz, Kanal und das letzte Ergebnis", () => {
+    assert.match(panels, /if \(current && info\.previous\)[\s\S]{0,400}if \(!window\.confirm\(`\$\{warn\}Zur Vorversion[^`]*`\)\) return;[\s\S]{0,120}ctx\.send\(\{ type: "update_install", target: "previous" \}\);/);
+    assert.match(panels, /"update\.channel": \["Update-Kanal"/);
+    assert.match(panels, /"update\.backup_before": \["Backup vor dem Update"/);
+    assert.match(panels, /`Lizenz: \$\{info\.license\}`/);
+    assert.match(panels, /info\.last_update\.message/);
+    assert.match(panels, /data\.text \|\| `Lade Update … \$\{data\.percent\} %`/);
+  });
 });

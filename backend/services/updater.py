@@ -14,6 +14,14 @@ settings.json bzw. Settings → Updates — eine HTTPS-Adresse (eigener Server, 
   Schlüssel, Erweiterungen und Gedächtnis stehen (tools/setup/trinity.iss).
 Geladen und gestartet wird nur nach Bestätigung (HUD oder update.bat), nie von selbst.
 
+Schritt 21 (27.5, 27.6, PE-6, Nutzer-Freigabe „Updater“ 2026-11-18):
+- Kanäle: `update.channel` stable (Standard) liest `update.url` selbst, beta die `latest-beta.json` daneben.
+- Vorversion: neben der latest.json liegt die signierte latest.json des Builds davor als `previous.json`
+  (`previous-beta.json`), tools/make_setup.py legt sie an. Angeboten wird sie nur, wenn sie älter ist als die
+  Installation, und installiert nur nach Bestätigung. Die alte Setup-Datei muss dafür an der Update-Adresse bleiben.
+- Vor dem Start des Setups schreibt `mark_pending()` auf, was installiert werden soll. Beim nächsten Start
+  vergleicht `settle_pending()` das mit der VERSION-Datei: so fällt ein abgebrochenes Update auf.
+
 Aufruf (update.bat in der Setup-Installation): python -m backend.services.updater [--check]
 """
 from __future__ import annotations
@@ -41,6 +49,9 @@ MAX_MANIFEST = 64 * 1024
 MAX_SETUP = 6 * 1024 ** 3
 _FILE_RE = re.compile(r"[A-Za-z0-9._-]{1,120}\.exe")
 _SHA_RE = re.compile(r"[0-9a-f]{64}")
+CHANNELS = ("stable", "beta")
+LICENSE = "Apache 2.0, keine Lizenzprüfung"     # 27.6: kein Lizenzserver, keine Freischaltung (PE-1 offen)
+PENDING = Path("memory") / "update_pending.json"
 
 
 class UpdateError(Exception):
@@ -64,6 +75,20 @@ def _allowed_url(url: str) -> bool:
 
 def update_url(settings: dict) -> str:
     return str(cfg_get(settings, "update.url", "") or "").strip()
+
+
+def channel(settings: dict) -> str:
+    value = str(cfg_get(settings, "update.channel", "stable") or "stable")
+    return value if value in CHANNELS else "stable"
+
+
+def manifest_url(settings: dict, previous: bool = False) -> str:
+    """stable: `update.url` selbst (wie vor Schritt 21). Sonst eine Datei daneben: latest-beta.json, previous.json oder
+    previous-beta.json. Die Setup-Dateien liegen alle im selben Ordner (download)."""
+    beta = channel(settings) == "beta"
+    if not previous and not beta:
+        return update_url(settings)
+    return urljoin(update_url(settings), ("previous" if previous else "latest") + ("-beta" if beta else "") + ".json")
 
 
 def canonical(manifest: dict) -> bytes:
@@ -117,7 +142,8 @@ def fetch_manifest(url: str, get=requests.get, public_key: Path = PUBLIC_KEY) ->
 def check(settings: dict, root: Path = PROJECT_ROOT, get=requests.get, public_key: Path = PUBLIC_KEY) -> dict:
     current = installed(root)
     info = {"type": "update_info", "configured": bool(update_url(settings)), "setup_install": bool(current),
-            "installed": current, "available": False, "latest": None, "error": None}
+            "installed": current, "available": False, "latest": None, "previous": None, "error": None,
+            "channel": channel(settings), "license": LICENSE}
     if not current:
         info["error"] = "Entwickler-Ordner: Updates kommen hier über update.bat und Git."
         return info
@@ -125,13 +151,19 @@ def check(settings: dict, root: Path = PROJECT_ROOT, get=requests.get, public_ke
         info["error"] = "Keine Update-Adresse eingestellt — neue Setup-Datei einfach über die Installation installieren."
         return info
     try:
-        latest = fetch_manifest(update_url(settings), get=get, public_key=public_key)
+        latest = fetch_manifest(manifest_url(settings), get=get, public_key=public_key)
     except (UpdateError, requests.RequestException) as exc:
         info["error"] = str(exc) if isinstance(exc, UpdateError) else f"Update-Adresse nicht erreichbar ({type(exc).__name__})."
         return info
     info["latest"] = latest
-    info["available"] = latest["build"] > str(current.get("build") or "")
-    if info["available"]:
+    build = str(current.get("build") or "")
+    info["available"] = latest["build"] > build
+    try:
+        previous = fetch_manifest(manifest_url(settings, previous=True), get=get, public_key=public_key)
+        info["previous"] = previous if previous["build"] < build else None
+    except (UpdateError, requests.RequestException):
+        pass                                 # keine (gültige) Vorversion veröffentlicht: nur kein Knopf
+    if info["available"] or info["previous"]:
         from backend.services import git_tools
 
         # 2026-11-12: eigene Kern-Änderungen aus dem Entwicklermodus überschreibt das Update — vorher sagen
@@ -179,6 +211,49 @@ def launch(path: Path) -> None:
     os.startfile(str(path))  # noqa: S606 — nur nach geprüfter SHA-256; das Setup hat seine eigene Oberfläche
 
 
+def mark_pending(target: dict, backup: str = "", root: Path = PROJECT_ROOT) -> None:
+    """Direkt vor launch(): was das Setup installieren soll. memory/ bleibt beim Update stehen (trinity.iss).
+    Erst nach dem Backup schreiben, sonst landet die Marke im Backup und käme mit einer Wiederherstellung zurück."""
+    from datetime import datetime, timezone
+
+    current = installed(root)
+    path = root / PENDING
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"build": target["build"], "version": target["version"],
+                                "from_build": current.get("build"), "from_version": current.get("version"),
+                                "backup": backup, "started": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")},
+                               ensure_ascii=False), encoding="utf-8")
+
+
+def settle_pending(root: Path = PROJECT_ROOT) -> dict | None:
+    """Beim Start (main.announce_startup_problems): lief das letzte Update durch? None, wenn keins anstand.
+    Die Marke wird danach gelöscht, die Meldung kommt einmal."""
+    path = root / PENDING
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    data = data if isinstance(data, dict) else {}
+    try:
+        path.unlink()
+    except OSError as exc:
+        logger.warning("Update-Marke nicht gelöscht: %s", exc)
+    now = installed(root)
+    ok = bool(data.get("build")) and str(now.get("build") or "") == str(data.get("build"))
+    if ok:
+        message = f"Update installiert: Trinity {data.get('version') or now.get('version') or ''}."
+    else:
+        backup = str(data.get("backup") or "")
+        message = (f"Das letzte Update auf Trinity {data.get('version') or '?'} wurde nicht abgeschlossen. "
+                   f"Installiert ist weiter Trinity {now.get('version') or '?'}."
+                   + (f" Backup von davor: {backup}." if backup else "")
+                   + " Unter Settings → Updates kannst du es noch einmal versuchen oder zur Vorversion zurück.")
+    return {"ok": ok, "message": message, "backup": str(data.get("backup") or ""),
+            "build": data.get("build"), "version": data.get("version")}
+
+
 def main(argv: list[str]) -> int:
     """update.bat in der Setup-Installation."""
     for stream in (sys.stdout, sys.stderr):
@@ -208,6 +283,8 @@ def main(argv: list[str]) -> int:
         print(f"\n  {exc}")
         return 1
     print("\n  Prüfsumme stimmt. Das Setup startet und beendet Trinity für das Update.")
+    print("  Ohne Backup: das legt Trinity nur beim Update über Settings → Updates vorher an.")
+    mark_pending(latest)
     launch(path)
     return 0
 

@@ -247,3 +247,19 @@ def test_two_answers_never_speak_at_the_same_time():
     for thread in threads:
         thread.join(5)
     assert most and max(most) == 1 and core.stt.monitor_for_interrupt.call_count == 4
+
+
+# ---- Schritt 21 (27.6): die alte latest.json wird zur previous.json ----
+def test_a_new_build_keeps_the_old_manifest_as_previous_json(tmp_path):
+    import json
+
+    latest = tmp_path / "latest.json"
+    assert make_setup.keep_previous(latest, "Trinity-Setup-2026-11-12.exe") is None       # erster Bau
+    latest.write_text(json.dumps({"file": "Trinity-Setup-2026-11-11.exe", "build": "b1"}), encoding="utf-8")
+    assert make_setup.keep_previous(latest, "Trinity-Setup-2026-11-11.exe") is None       # gleicher Tag: Datei weg
+    assert not (tmp_path / "previous.json").exists()
+    assert make_setup.keep_previous(latest, "Trinity-Setup-2026-11-12.exe") == tmp_path / "previous.json"
+    assert json.loads((tmp_path / "previous.json").read_text(encoding="utf-8"))["build"] == "b1"
+    beta = tmp_path / "latest-beta.json"
+    beta.write_text(json.dumps({"file": "Trinity-Setup-2026-11-11-beta.exe"}), encoding="utf-8")
+    assert make_setup.keep_previous(beta, "Trinity-Setup-2026-11-12-beta.exe") == tmp_path / "previous-beta.json"

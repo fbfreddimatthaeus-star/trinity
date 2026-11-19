@@ -1,6 +1,6 @@
 # Fehlercodes
 
-Stand 2026-11-18 (Zieldatei 27.7, Produktreife Schritt 7).
+Stand 2026-11-19 (Zieldatei 27.7, Produktreife Schritt 7, T-601 seit Schritt 21).
 
 Meldet Trinity eine Störung, steht im Chat unter der Meldung ein Code (T-…) und was du tun kannst. Der Code bleibt gleich, auch wenn sich der Text der Meldung ändert. Er steht auch im Diagnose-Paket (`fehlercodes.json`, nur Code, Stufe und Zeitpunkt, kein Meldungstext). Nenne ihn bei einer Support-Anfrage.
 
@@ -48,3 +48,9 @@ Quelle der Tabelle ist `backend/services/error_codes.py`. Ein Test prüft, dass 
 | Code | Meldung | Was tun |
 |---|---|---|
 | T-501 | Das Tageslimit für Cloud-Kosten ist erreicht, Trinity arbeitet nur lokal | Morgen geht es von selbst weiter; das Limit steht in `config/settings.json` unter `budget.daily_limit_usd` |
+
+## T-6xx Installation und Updates
+
+| Code | Meldung | Was tun |
+|---|---|---|
+| T-601 | Das letzte Update wurde nicht abgeschlossen, die alte Version läuft weiter | Unter Settings → Updates noch einmal versuchen oder zur Vorversion zurück; das Backup von vor dem Update unter Settings → Backup und Wiederherstellung zurückholen |

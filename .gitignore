@@ -47,6 +47,7 @@ memory/code_sessions/
 memory/audio_mute.json
 memory/provider_tests.json
 memory/notices.json
+memory/update_pending.json
 memory/*.tmp
 memory/versions/*
 !memory/versions/.gitkeep

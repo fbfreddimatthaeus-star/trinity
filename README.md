@@ -21,6 +21,9 @@ Der einfachste Weg, so wie Kunden Trinity bekommen:
   - Mit Update-Adresse: Unter **Settings → Update-Adresse** trägst du die HTTPS-Adresse einer `latest.json` ein (die legt `tools\make_setup.py` neben jede Setup-Datei; hochladen musst du beide selbst, zum Beispiel auf einen eigenen Server).
   - Dann zeigt **Settings → Updates** neue Versionen an; nach deiner Bestätigung lädt Trinity das Setup, prüft die SHA-256 und startet es. `update.bat` macht dasselbe im Terminal.
   - Die `latest.json` ist signiert. Trinity nimmt nur an, was mit dem Schlüssel des Bauenden unterschrieben ist (`tools\make_setup.py` braucht dafür `trinity-build\update-signing-key.pem`, der nie ins Repo gehört).
+  - Vor jedem Update legt Trinity ein geprüftes Backup an. Klappt das nicht, wird nichts installiert (abschaltbar: **Settings → Backup vor dem Update**). Lief ein Update nicht durch, sagt Trinity es beim nächsten Start.
+  - **Settings → Update-Kanal:** Stabil oder Beta. Beta liest die `latest-beta.json` neben der `latest.json` (`tools\make_setup.py --channel beta`).
+  - **Zur Vorversion zurück:** `tools\make_setup.py` macht aus der alten `latest.json` eine `previous.json`. Lädst du sie mit hoch und lässt die alte Setup-Datei liegen, bietet Settings → Updates den Weg zurück an.
 - **Deinstallieren:** Windows-Einstellungen → Apps → Trinity. Die Deinstallation fragt, ob Einstellungen, Schlüssel, Erweiterungen und Logs mit gelöscht werden sollen (Standard: nein). Den Gedächtnis-Ordner löscht sie nie.
 - **Selbstentwicklung:** Sie braucht Git. Unter **Settings → Selbstentwicklung** lädt „Git laden“ es nach deiner Bestätigung von Git for Windows (ca. 40 MB, Prüfsumme und Signatur werden geprüft). Danach wird der Programmordner ein lokales Git-Repo, und Selbstentwicklung und Rückroll laufen wie im Entwickler-Ordner.
 - **Dashboard:** Die erste Anmeldung (PIN oder Passkey) richtest du am PC mit Trinity unter http://localhost:8090 ein, nicht vom Handy.

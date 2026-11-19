@@ -6,7 +6,7 @@ Diagnose-Paket und in docs/product/fehlercodes.md, so finden Meldung, Doku und S
 Bestätigungen und Hinweise ohne Störung (Ollama wieder da, Mikrofon kalibriert, Zahlungs-Rückfragen) haben keinen Code.
 
 Bereiche: T-1xx Einstellungen und Schlüssel, T-2xx lokale Modelle, T-3xx Arbeitsspeicher und Leistung,
-T-4xx Mikrofon und Stimme, T-5xx Kosten. Ein Code wird nie neu vergeben.
+T-4xx Mikrofon und Stimme, T-5xx Kosten, T-6xx Installation und Updates. Ein Code wird nie neu vergeben.
 """
 from __future__ import annotations
 
@@ -39,6 +39,8 @@ CODES: dict[str, tuple[str, str]] = {
     "voice_missing": ("T-403", "Lade die Stimme im Panel Sprachen und Stimmen herunter."),
     "budget_exhausted": ("T-501", "Morgen geht es von selbst weiter. Das Tageslimit steht in config/settings.json unter "
                                   "budget.daily_limit_usd."),
+    "update_failed": ("T-601", "Öffne Settings → Updates und versuche das Update noch einmal oder geh zur Vorversion "
+                               "zurück. Das Backup von vor dem Update stellst du unter Settings → Backup und Wiederherstellung wieder her."),
 }
 
 

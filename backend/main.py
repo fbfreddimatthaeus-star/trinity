@@ -335,6 +335,8 @@ PANEL_SETTINGS: dict[str, tuple] = {
     "appearance.accent": (re.compile(r"(?:#[0-9a-fA-F]{6})?"), True, ""),
     # 2026-11-11 (Setup-Installation): wo die latest.json liegt — nur https://, leer = Updates von Hand (updater.py)
     "update.url": (re.compile(r'(?:https://[^\s\x00-\x1f<>"]{4,300})?'), True, ""),
+    "update.channel": (("stable", "beta"), True, "stable"),     # Schritt 21 (27.6): beta = latest-beta.json
+    "update.backup_before": (bool, True, True),                 # Schritt 21 (27.5): geprüftes Backup vor dem Setup
     "appearance.font_scale": (("normal", "large"), True, "normal"),
     "appearance.contrast": (("normal", "high"), True, "normal"),
     "appearance.core_style": (("particles", "lines", "off"), True, "particles"),   # Anhang E.1: Core-Darstellung
@@ -360,7 +362,7 @@ RESTORE_ON_ALLOWED = ("layout.", "ui.", "appearance.", "response.two_stage_enabl
 def panel_settings_patch(settings: dict) -> tuple[dict, list[str]]:
     """Security-Review 2026-11-17 (Backup 27.5): aus fremden Settings nur die Panel-Schalter mit gültigem Wert, als
     Patch für update_settings. Zurück: (Patch, nicht übernommene Panel-Schlüssel: ungültiger Wert, ein Ein-Schalter
-    außerhalb von RESTORE_ON_ALLOWED oder `update.url`). Alles andere bleibt, wie es ist."""
+    außerhalb von RESTORE_ON_ALLOWED oder `update.*`). Alles andere bleibt, wie es ist."""
     patch: dict = {}
     rejected: list[str] = []
     for key in PANEL_SETTINGS:
@@ -371,7 +373,7 @@ def panel_settings_patch(settings: dict) -> tuple[dict, list[str]]:
         if not isinstance(node, dict) or last not in node:
             continue
         valid, value = panel_setting_value(key, node[last])
-        if not valid or key == "update.url" or (value is True and not key.startswith(RESTORE_ON_ALLOWED)):
+        if not valid or key.startswith("update.") or (value is True and not key.startswith(RESTORE_ON_ALLOWED)):
             rejected.append(key)
             continue
         target = patch
@@ -1352,6 +1354,18 @@ class TrinityCore:
         Klebend, damit auch ein später verbundenes Fenster die Meldung bekommt."""
         if settings_file_is_invalid():
             self.notice("settings_invalid", user_messages.SETTINGS_INVALID, level="error", sticky=True, min_interval=0)
+        # Schritt 21 (27.6): lief das letzte Update durch? Klebend, weil beim Start noch kein Fenster verbunden ist
+        from backend.services import updater
+
+        try:
+            self._update_outcome = updater.settle_pending()
+        except Exception as exc:  # noqa: BLE001 — Regel 4: der Start hängt nie an der Update-Marke
+            logger.warning("Update-Marke unlesbar: %s", exc)
+            self._update_outcome = None
+        if self._update_outcome and self._update_outcome["ok"]:
+            self.notice("update_installed", self._update_outcome["message"], sticky=True, min_interval=0)
+        elif self._update_outcome:
+            self.notice("update_failed", self._update_outcome["message"], level="warning", sticky=True, min_interval=0)
 
     def has_claude(self) -> bool:
         """True nur wenn Claude WIRKLICH nutzbar ist (echter Key, SDK da).
@@ -5200,26 +5214,49 @@ class TrinityCore:
     async def _ws_update_check(self, ws, data) -> None:  # noqa: ARG002
         from backend.services import updater
 
-        await self._reply(ws, await self._in_executor(updater.check, self.settings))
+        info = await self._in_executor(updater.check, self.settings)
+        outcome = getattr(self, "_update_outcome", None)
+        if outcome:                 # Schritt 21: das Ergebnis des letzten Updates steht jetzt im Panel
+            info["last_update"] = {"ok": outcome["ok"], "message": outcome["message"]}
+            self.clear_notice("update_installed")
+            self.clear_notice("update_failed")
+        await self._reply(ws, info)
 
-    async def _ws_update_install(self, ws, data) -> None:  # noqa: ARG002
+    async def _ws_update_install(self, ws, data) -> None:
         from backend.services import updater
 
         if getattr(self, "_update_running", False):
             return
         self._update_running = True
+        previous = data.get("target") == "previous"     # Schritt 21: Rückkehr zur Vorversion (previous.json)
 
         def work() -> None:
             try:
                 info = updater.check(self.settings)
-                if not info["available"]:
-                    self._code_send(ws, {"type": "update_result", "ok": False,
-                                         "message": info["error"] or "Es gibt kein neueres Update."})
+                target = info["previous"] if previous else (info["latest"] if info["available"] else None)
+                if not target:
+                    self._code_send(ws, {"type": "update_result", "ok": False, "message": info["error"] or (
+                        "Es gibt keine ältere Version an der Update-Adresse." if previous else "Es gibt kein neueres Update.")})
                     return
-                path = updater.download(self.settings, info["latest"], progress=lambda pct: self._code_send(
+                path = updater.download(self.settings, target, progress=lambda pct: self._code_send(
                     ws, {"type": "update_progress", "percent": pct}))
-                self._code_send(ws, {"type": "update_result", "ok": True,
-                                     "message": "Prüfsumme stimmt — das Setup startet und beendet Trinity für das Update."})
+                backup = ""
+                if cfg_get(self.settings, "update.backup_before", True):
+                    # 27.5: geprüftes Backup vor jedem Versionswechsel (create() stellt es zur Probe wieder her)
+                    self._code_send(ws, {"type": "update_progress", "percent": 100, "text": "Lege ein Backup an …"})
+                    result = self.backup.create(label="vor-update") if self.backup.enabled else {
+                        "ok": False, "error": "Backup ist ausgeschaltet (backup.enabled)"}
+                    if not result.get("ok"):
+                        path.unlink(missing_ok=True)
+                        self._code_send(ws, {"type": "update_result", "ok": False, "message": (
+                            f"Backup vor dem Update fehlgeschlagen ({str(result.get('error') or '?').rstrip('.')}) — "
+                            "nichts installiert. Ohne Backup: „Backup vor dem Update“ ausschalten.")})
+                        return
+                    backup = str(result.get("name") or "")
+                updater.mark_pending(target, backup)       # nach dem Backup, sonst steckt die Marke darin
+                saved = f"Backup {backup} angelegt. " if backup else ""
+                self._code_send(ws, {"type": "update_result", "ok": True, "message": (
+                    f"Prüfsumme stimmt. {saved}Das Setup startet und beendet Trinity für das Update.")})
                 updater.launch(path)
             except Exception as exc:  # noqa: BLE001 — Regel 4: ehrlich melden, nichts installieren
                 logger.warning("Update fehlgeschlagen: %s", exc)

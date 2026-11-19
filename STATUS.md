@@ -77,7 +77,24 @@
   - Die Tageskosten je Agent leben nur im Speicher (nach einem Neustart wieder 0). Sie werden vor dem Start geprüft, nicht mitten im Lauf.
   - Ein Lauf meldet sich nicht per Stimme. Das Ergebnis steht auf der Karte und unter Aufgaben.
   - Cloud-Läufe gelten an der Datenschleuse als Gespräch: Außer Groq braucht ein Anbieter `data_gate.allow_conversation`.
-- **Nächster Schritt:** Schritt 21.
+- **Schritt 21, Update-Kanäle, Vorversion und Backup vor dem Update (PE-6, 27.5, 27.6), PROTOTYP:**
+  - Kanal unter Settings: `update.channel` stable (Standard) oder beta. Stabil liest wie bisher die Update-Adresse selbst, Beta die `latest-beta.json` im selben Ordner. `tools/make_setup.py --channel beta` baut `Trinity-Setup-<Datum>-beta.exe` und `latest-beta.json`.
+  - Vorversion: Beim Bau wird die bisherige `latest.json` zur `previous.json` (`previous-beta.json`), nur wenn sie auf eine andere Setup-Datei zeigt. Settings → Updates zeigt „Zur Vorversion zurück“, wenn dort ein signierter, älterer Build liegt. Installiert wird nur nach Bestätigung (WS `update_install` mit `target: "previous"`). Fehlt die Datei oder ist sie nicht gültig signiert, gibt es keinen Knopf und keinen Fehler.
+  - Backup vor dem Update: Vor jedem Setup-Start legt Trinity ein Backup an (`backup.create`, Kennung `vor-update`). Das stellt es zur Probe wieder her. Schlägt es fehl oder ist Backup aus, wird die geladene Datei gelöscht und nichts installiert. Schalter: `update.backup_before` (Standard an).
+  - Fehlgeschlagene Updates: Vor dem Setup-Start schreibt Trinity `memory/update_pending.json`. Beim nächsten Start vergleicht `updater.settle_pending()` das mit der VERSION-Datei. Trinity meldet dann einmal „Update installiert“ oder „nicht abgeschlossen“, mit Backup-Name und dem Weg zurück. Danach steht das Ergebnis unter Settings → Updates.
+  - Fehlercode T-601 (neuer Bereich T-6xx Installation und Updates, `docs/product/fehlercodes.md`) für ein nicht abgeschlossenes Update (`update_failed`). Die Erfolgsmeldung `update_installed` ist eine Bestätigung ohne Code.
+  - Lizenzstatus unter Settings → Updates: „Apache 2.0, keine Lizenzprüfung“ (PE-1 bleibt offen, kein Lizenz-Code).
+  - Sicherheitskern geändert mit deiner Freigabe „Updater“: `updater.py`. Ein Backup-Archiv stellt `update.*` nie wieder her.
+  - Tests: `test_updater.py` (+6), `test_main.py` (+6), `test_setup_build.py` (+1), `test_error_codes.py` (T-6xx zugelassen), `file-access.test.js` (+1).
+  - Prüfung: Backend 3773 bestanden (1 übersprungen), Electron 672 von 672, Dateiscan 0 Funde, Hashes vorher und nachher gleich, logs/audit.jsonl nicht angelegt.
+- **Annahmen (Schritt 21):**
+  - Die Vorversion steht in einer eigenen signierten `previous.json` neben der `latest.json`, nicht als Feld darin. So bleibt das Manifest-Format, und ältere Installationen lesen es weiter. Die alte Setup-Datei muss dafür an der Update-Adresse liegen bleiben. Hochladen bleibt deine Aufgabe.
+  - Der Kanal ist nicht Teil der Signatur. Auch ein Beta-Manifest muss mit dem Schlüssel des Bauenden signiert sein.
+  - Zurück zur Vorversion lässt Dateien stehen, die nur die neuere Version hatte. Das Setup löscht beim Überinstallieren nichts. Einstellungen, Gedächtnis und Backups bleiben.
+  - `update.bat` legt kein Backup an. Das macht nur das Update über Settings → Updates. Die Update-Marke schreibt auch `update.bat`.
+  - Nicht gebaut: Kompatibilitätsprüfung für Erweiterungen, Änderungsnotizen, automatische Updates.
+- **Bleibt offen:** PE-1 Lizenz (deine Geschäftsentscheidung), Enterprise und Government (26.1, 26.2), Linie S (zwei Wochen echte Nutzung), Update-Hosting (wo `latest.json` und die Setup-Dateien liegen).
+- **Nächster Schritt:** Auftrag erledigt. Wiederholungstest im echten Setup: zwei Builds an eine Update-Adresse legen, aktualisieren und zurückgehen.
 
 ## Stand 2026-11-18, fünfter Auftrag (Policy Engine und Agentenverwaltung)
 

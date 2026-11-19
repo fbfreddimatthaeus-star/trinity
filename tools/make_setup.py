@@ -155,8 +155,23 @@ def _version() -> tuple[str, str, str, str]:
     return f"Beta {today:%d.%m.%Y} ({commit})", f"0.9.{today:%y%m}.{today.day}", built, commit
 
 
-def write_manifest(setup: Path, version: str, built: str, commit: str) -> Path:
-    """latest.json neben die Setup-Datei (backend/services/updater.py liest sie von der Update-Adresse)."""
+def keep_previous(manifest: Path, new_file: str) -> Path | None:
+    """Schritt 21 (27.6): die bisherige latest.json wird zur previous.json (Rückkehr zur Vorversion, updater.check).
+    Nur wenn sie auf eine andere Setup-Datei zeigt: ein zweiter Bau am selben Tag überschreibt die alte Datei."""
+    try:
+        old = json.loads(manifest.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(old, dict) or not old.get("file") or old.get("file") == new_file:
+        return None
+    target = manifest.with_name(manifest.name.replace("latest", "previous", 1))
+    shutil.copyfile(manifest, target)
+    return target
+
+
+def write_manifest(setup: Path, version: str, built: str, commit: str, channel: str = "stable") -> Path:
+    """latest.json (Kanal beta: latest-beta.json) neben die Setup-Datei (backend/services/updater.py liest sie von der
+    Update-Adresse). Die alte wird vorher zur previous.json."""
     import hashlib
 
     digest = hashlib.sha256()
@@ -174,7 +189,8 @@ def write_manifest(setup: Path, version: str, built: str, commit: str) -> Path:
     key = load_pem_private_key(SIGNING_KEY.read_bytes(), password=None)
     data["signature"] = base64.b64encode(key.sign(updater.canonical(data))).decode("ascii")
     updater.verify_signature(data)           # passt der private Schlüssel zum öffentlichen im Programm?
-    manifest = setup.with_name("latest.json")
+    manifest = setup.with_name("latest.json" if channel == "stable" else "latest-beta.json")
+    keep_previous(manifest, setup.name)
     manifest.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     return manifest
 
@@ -186,7 +202,7 @@ def find_iscc(explicit: Path | None) -> Path:
     raise SystemExit("Inno Setup 6 (ISCC.exe) nicht gefunden — https://jrsoftware.org/isdl.php oder --iscc angeben.")
 
 
-def build(stage: Path, out: Path, iscc: Path, log=print, github: bool = False) -> Path:
+def build(stage: Path, out: Path, iscc: Path, log=print, github: bool = False, channel: str = "stable") -> Path:
     if not SIGNING_KEY.exists():
         raise SystemExit(f"Signaturschlüssel fehlt ({SIGNING_KEY}) — ohne ihn prüfen Installationen keine Updates.")
     for need in (ROOT / "venv" / "Lib" / "site-packages", ROOT / "electron" / "node_modules" / "electron" / "dist"):
@@ -216,13 +232,14 @@ def build(stage: Path, out: Path, iscc: Path, log=print, github: bool = False) -
     log(f"   Programmordner: {_size(app) / 1e9:.2f} GB")
     log("8/8 Setup-Datei (Inno Setup) ...")
     out.mkdir(parents=True, exist_ok=True)
-    name = f"Trinity-Setup-{date.today():%Y-%m-%d}"
+    name = f"Trinity-Setup-{date.today():%Y-%m-%d}" + ("-beta" if channel == "beta" else "")
     iscc_args = [str(iscc), "/Qp", f"/DStageDir={app}", f"/DOutputName={name}", f"/DAppVersion={version}",
                  f"/DVersionInfo={numeric}"]
     subprocess.run([*iscc_args, f"/DOutputDir={out}", str(ISS)], check=True)
     result = out / f"{name}.exe"
-    write_manifest(result, version, built, commit)
+    write_manifest(result, version, built, commit, channel)
     log(f"Fertig: {result} ({result.stat().st_size / 1e9:.2f} GB)")
+    log("   Hochladen: Setup-Datei, latest*.json und previous*.json. Die alte Setup-Datei bleibt für die Vorversion liegen.")
     if github:   # GitHub nimmt je Release-Datei höchstens 2 GiB: dasselbe Setup in Teilen, ohne latest.json (Updater lädt eine Datei)
         log("   Teile für GitHub ...")
         subprocess.run([*iscc_args, f"/DOutputDir={out / 'github'}", "/DSpan=1", str(ISS)], check=True)
@@ -238,8 +255,10 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--iscc", type=Path)
     parser.add_argument("--keep-stage", action="store_true", help="Bauordner nach dem Bau behalten")
     parser.add_argument("--github", action="store_true", help="zusätzlich in Teilen unter 2 GiB nach out/github")
+    parser.add_argument("--channel", choices=("stable", "beta"), default="stable",
+                        help="Update-Kanal: beta schreibt latest-beta.json statt latest.json")
     args = parser.parse_args(argv)
-    build(args.stage, args.out, find_iscc(args.iscc), github=args.github)
+    build(args.stage, args.out, find_iscc(args.iscc), github=args.github, channel=args.channel)
     if not args.keep_stage:
         shutil.rmtree(_long(args.stage.resolve()), ignore_errors=True)
     return 0

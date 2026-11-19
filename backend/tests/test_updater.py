@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 
 import pytest
+import requests
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
@@ -40,7 +41,8 @@ class FakeResponse:
         return False
 
     def raise_for_status(self):
-        pass
+        if self.status_code >= 400:
+            raise requests.HTTPError(f"{self.status_code} für {self.url}")
 
     def iter_content(self, chunk_size):
         for i in range(0, len(self.data), chunk_size):
@@ -52,6 +54,8 @@ def server(files: dict[str, bytes]):
 
     def get(url, **kw):
         calls.append((url, kw))
+        if url not in files:                         # Schritt 21: z. B. keine previous.json veröffentlicht
+            return FakeResponse(b"", url, status_code=404)
         return FakeResponse(files[url], url)
     return get, calls
 
@@ -177,3 +181,79 @@ def test_update_info_names_own_core_changes_the_update_would_overwrite(tmp_path,
     monkeypatch.setattr(git_tools, "own_changes", lambda root: ["self-dev: Antwort gekürzt"])
     info = updater.check({"update": {"url": BASE}}, root=install(tmp_path), get=get, public_key=pub)
     assert info["available"] and info["own_changes"] == ["self-dev: Antwort gekürzt"]
+
+
+# ---- Schritt 21 (27.6, PE-6): Kanäle, Vorversion, Lizenz, Update-Marke ----
+BETA = "https://updates.example.org/trinity/latest-beta.json"
+PREVIOUS = "https://updates.example.org/trinity/previous.json"
+OLD = {"version": "Beta 10.11.2026 (zzz)", "build": "2026-11-10T08:00:00Z", "file": "Trinity-Setup-2026-11-10.exe"}
+
+
+def test_the_beta_channel_reads_latest_beta_json_and_unknown_channels_stay_stable(tmp_path, pub):
+    get, calls = server({BETA: manifest(b"MZ beta", file="Trinity-Setup-2026-11-12-beta.exe")})
+    info = updater.check({"update": {"url": BASE, "channel": "beta"}}, root=install(tmp_path), get=get, public_key=pub)
+    assert info["available"] and info["channel"] == "beta" and calls[0][0] == BETA
+    assert updater.channel({"update": {"channel": "nightly"}}) == "stable"
+    assert updater.manifest_url({"update": {"url": BASE}}) == BASE
+    assert updater.manifest_url({"update": {"url": BASE, "channel": "beta"}}, previous=True).endswith("/previous-beta.json")
+
+
+def test_the_previous_version_is_offered_only_when_it_is_older_and_signed(tmp_path, pub):
+    current = "2026-11-12T09:00:00Z"
+    get, _ = server({BASE: manifest(b"MZ", build=current), PREVIOUS: manifest(b"MZ alt", **OLD)})
+    info = updater.check({"update": {"url": BASE}}, root=install(tmp_path, current), get=get, public_key=pub)
+    assert not info["available"] and info["previous"]["version"] == OLD["version"] and info["error"] is None
+    # nicht älter als die Installation, unsigniert oder gar nicht veröffentlicht: kein Knopf, kein Fehler
+    for previous in (manifest(b"MZ", build=current), manifest(b"MZ alt", sign=False, **OLD), None):
+        files = {BASE: manifest(b"MZ", build=current)} | ({PREVIOUS: previous} if previous else {})
+        get, _ = server(files)
+        info = updater.check({"update": {"url": BASE}}, root=install(tmp_path, current), get=get, public_key=pub)
+        assert info["previous"] is None and info["error"] is None
+
+
+def test_the_license_is_named_even_without_a_setup_install(tmp_path):
+    info = updater.check({}, root=tmp_path / "leer")
+    assert info["license"] == "Apache 2.0, keine Lizenzprüfung" and info["previous"] is None
+
+
+def test_the_pending_marker_tells_a_finished_from_an_aborted_update(tmp_path):
+    root = install(tmp_path, "2026-11-11T10:00:00Z")
+    target = {"build": "2026-11-12T09:00:00Z", "version": "Beta 12.11.2026 (bbb)"}
+    assert updater.settle_pending(root) is None                                  # nichts stand an
+    updater.mark_pending(target, "trinity-backup-20261112-090000-vor-update", root=root)
+    marker = json.loads((root / "memory" / "update_pending.json").read_text(encoding="utf-8"))
+    assert marker["from_build"] == "2026-11-11T10:00:00Z" and marker["build"] == target["build"]
+    failed = updater.settle_pending(root)                                        # Setup abgebrochen
+    assert not failed["ok"] and "nicht abgeschlossen" in failed["message"]
+    assert "trinity-backup-20261112-090000-vor-update" in failed["message"] and "Vorversion" in failed["message"]
+    assert not (root / "memory" / "update_pending.json").exists() and updater.settle_pending(root) is None
+    updater.mark_pending(target, root=root)
+    install(tmp_path, target["build"])                                           # das Setup lief durch
+    done = updater.settle_pending(root)
+    assert done["ok"] and "Beta 12.11.2026 (bbb)" in done["message"]
+    (root / "memory" / "update_pending.json").write_text("kaputt", encoding="utf-8")
+    assert updater.settle_pending(root)["ok"] is False                          # unlesbar: melden, nie abstürzen
+
+
+def test_update_bat_marks_the_update_before_the_setup_starts(tmp_path, monkeypatch, capsys):
+    from backend.services import config
+
+    latest = {"build": "2026-11-12T09:00:00Z", "version": "Neu", "size": 10}
+    order = []
+    monkeypatch.setattr(config, "load_settings", lambda: {})                     # nie die echte settings.json
+    monkeypatch.setattr(updater, "check", lambda settings: {"installed": {"version": "Alt"}, "error": None,
+                                                           "latest": latest, "available": True})
+    monkeypatch.setattr(updater, "download", lambda settings, target, progress=None: tmp_path / "Trinity-Setup.exe")
+    monkeypatch.setattr(updater, "mark_pending", lambda target, backup="": order.append(("mark", target["build"])))
+    monkeypatch.setattr(updater, "launch", lambda path: order.append(("launch", path.name)))
+    monkeypatch.setattr("builtins.input", lambda prompt="": "j")
+    assert updater.main([]) == 0
+    assert order == [("mark", "2026-11-12T09:00:00Z"), ("launch", "Trinity-Setup.exe")]
+
+
+def test_channel_and_backup_switch_are_panel_settings_but_never_restored_from_a_backup():
+    from backend.main import PANEL_SETTINGS, panel_settings_patch
+
+    assert PANEL_SETTINGS["update.channel"][0] == ("stable", "beta") and PANEL_SETTINGS["update.backup_before"][0] is bool
+    patch, rejected = panel_settings_patch({"update": {"channel": "beta", "backup_before": False}})
+    assert patch == {} and sorted(rejected) == ["update.backup_before", "update.channel"]

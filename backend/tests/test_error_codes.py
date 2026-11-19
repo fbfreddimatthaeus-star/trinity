@@ -13,7 +13,7 @@ from backend.services import error_codes
 ROOT = Path(__file__).resolve().parents[2]
 NOTICE_CALL = re.compile(r'\bnotice\(\s*f?"([a-z_{}]+)"')
 # Bestätigungen und Hinweise ohne Störung bekommen bewusst keinen Code
-NO_CODE = {"ollama_back", "microphone_back", "calibrated", "calibrating", "wake_hint"}
+NO_CODE = {"ollama_back", "microphone_back", "calibrated", "calibrating", "wake_hint", "update_installed"}
 
 
 def _notice_codes() -> set[str]:
@@ -38,7 +38,7 @@ def test_codes_are_unique_well_formed_and_have_a_hint():
     numbers = [number for number, _ in error_codes.CODES.values()]
     assert len(numbers) == len(set(numbers))
     for number, fix in error_codes.CODES.values():
-        assert re.fullmatch(r"T-[1-5]\d\d", number) and len(fix) > 20
+        assert re.fullmatch(r"T-[1-6]\d\d", number) and len(fix) > 20
 
 
 def test_the_docs_list_exactly_the_codes_from_the_table():

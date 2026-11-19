@@ -345,9 +345,12 @@
       particles: "Partikel (Standard)", lines: "Linien", off: "Aus",
       langsam: "Langsam", schnell: "Schnell", tief: "Tief", hoch: "Hoch",
       schmal: "Schmal", breit: "Breit", kompakt: "Kompakt", geist: "Design-Schrift (Inter, Standard)", system: "Windows-Schrift",
+      stable: "Stabil (Standard)", beta: "Beta (Vorabversionen)",
     };
     const SETTING_LABELS = {
       "update.url": ["Update-Adresse", "HTTPS-Adresse der latest.json für Updates der Setup-Installation (leer: Updates von Hand)."],
+      "update.channel": ["Update-Kanal", "Stabil oder Beta. Beta liest die latest-beta.json neben der latest.json."],
+      "update.backup_before": ["Backup vor dem Update", "Legt vor jedem Update ein geprüftes Backup an. Schlägt es fehl, wird nichts installiert."],
       "voice_loop.enabled": ["Dauer-Gesprächsmodus", "Trinity hört dauerhaft zu (Voice Loop)."],
       "wake_word.enabled": ["Wake-Word „Hey Jarvis“", "Gesprochener Einstieg zusätzlich zu Win+J."],
       "proactive.enabled": ["Proaktive Meldungen", "Trinity meldet sich von selbst (Budget, Vorschläge, …)."],
@@ -464,20 +467,32 @@
       clear(box);
       const current = (info.installed && info.installed.version) || "";
       box.append(h("div", { class: "sp-muted", text: current ? `Installiert: Trinity ${current}` : (info.error || "") }));
+      // Schritt 21 (27.6): Lizenz, Kanal und das Ergebnis des letzten Updates
+      if (info.license) box.append(h("div", { class: "sp-muted sp-small", text: `Lizenz: ${info.license}` }));
+      if (current && info.channel) box.append(h("div", { class: "sp-muted sp-small", text: `Kanal: ${OPTION_LABELS[info.channel] || info.channel}` }));
+      if (info.last_update) box.append(h("div", { class: info.last_update.ok ? "sp-small" : "sp-status err", text: info.last_update.message }));
       if (current && info.error) box.append(h("div", { class: "sp-muted sp-small", text: info.error }));
+      const own = Array.isArray(info.own_changes) ? info.own_changes : [];
+      // 2026-11-12: eigene Kern-Änderungen aus dem Entwicklermodus überschreibt das Update — vorher warnen
+      const warn = own.length ? `Achtung: Das Update überschreibt ${own.length} eigene Änderung(en) aus dem Entwicklermodus:\n- ${own.slice(0, 5).join("\n- ")}\nSie bleiben im lokalen Git-Verlauf.\n\n` : "";
       if (info.available && info.latest) {
         box.append(h("div", { text: `Neu: Trinity ${info.latest.version} (${(info.latest.size / 1e9).toFixed(2)} GB)` }));
         box.append(h("div", { class: "sp-row" }, [h("button", { class: "sp-btn", type: "button", text: "Update laden und installieren",
           on: { click: () => {
-            const own = Array.isArray(info.own_changes) ? info.own_changes : [];
-            // 2026-11-12: eigene Kern-Änderungen aus dem Entwicklermodus überschreibt das Update — vorher warnen
-            const warn = own.length ? `Achtung: Das Update überschreibt ${own.length} eigene Änderung(en) aus dem Entwicklermodus:\n- ${own.slice(0, 5).join("\n- ")}\nSie bleiben im lokalen Git-Verlauf.\n\n` : "";
             if (!window.confirm(`${warn}Update jetzt laden? Danach startet das Setup und beendet Trinity kurz.`)) return;
             status(settingsRefs.updateStatus, "Lade Update …");
             ctx.send({ type: "update_install" });
           } } })]));
       } else if (current && !info.error) {
         box.append(h("div", { class: "sp-muted sp-small", text: "Trinity ist aktuell." }));
+      }
+      if (current && info.previous) {
+        box.append(h("div", { class: "sp-row" }, [h("button", { class: "sp-btn", type: "button", text: `Zur Vorversion zurück (${info.previous.version})`,
+          on: { click: () => {
+            if (!window.confirm(`${warn}Zur Vorversion Trinity ${info.previous.version} zurück? Vorher wird ein Backup angelegt, danach startet ihr Setup und beendet Trinity kurz.`)) return;
+            status(settingsRefs.updateStatus, "Lade Vorversion …");
+            ctx.send({ type: "update_install", target: "previous" });
+          } } })]));
       }
       if (current) {
         box.append(h("div", { class: "sp-row" }, [h("button", { class: "sp-btn", type: "button", text: "Nach Updates suchen",
@@ -577,7 +592,7 @@
           return;
         }
         if (data.type === "update_progress") {
-          status(settingsRefs.updateStatus, `Lade Update … ${data.percent} %`);
+          status(settingsRefs.updateStatus, data.text || `Lade Update … ${data.percent} %`);
           return;
         }
         if (data.type === "update_result") {
