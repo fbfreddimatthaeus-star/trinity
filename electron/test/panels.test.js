@@ -353,6 +353,26 @@ describe("Meldungen (Anhang E.7, 2026-11-14)", () => {
   it("leise Meldungen landen in der Activity, Rückfragen nie", () => {
     assert.match(app, /if \(data\.quiet && !Array\.isArray\(data\.choices\)\) \{ hud\?\.onActivity\(data\); return; \}/);
   });
+
+  it("38 (2026-11-21): Hinweise zeigen Grund, Ablauf und Bündel, Rückmeldung nur für Hinweise", () => {
+    assert.match(src, /`Ausgelöst: \$\{n\.reason\}`/);
+    assert.match(src, /`Grundlage: \$\{n\.basis\}`/);
+    assert.match(src, /if \(n\.expired\) badges\.push\(badge\("abgelaufen"/);
+    assert.match(src, /if \(n\.count > 1\) badges\.push\(badge\(`×\$\{n\.count\}`/);
+    assert.match(src, /const rate = n\.id && n\.category === "hinweis"/);
+    assert.match(src, /ctx\.send\(\{ type: "notice_feedback", id: n\.id, value: v \}\)/);
+  });
+
+  it("38.5: zentrale Pause, Aus, Stimme, Ruhezeiten, Höchstzahl und Themen über proactive_set", () => {
+    assert.match(src, /\{ type: "proactive_set", enabled: false \}/);
+    assert.match(src, /\{ type: "proactive_set", enabled: true, pause_hours: Number\(mode\.value\) \}/);
+    assert.match(src, /ctx\.send\(\{ type: "proactive_set", quiet_hours: quiet\.value \}\)/);
+    assert.match(src, /ctx\.send\(\{ type: "proactive_set", max_per_day: Number\(maxDay\.value\) \}\)/);
+    assert.match(src, /ctx\.send\(\{ type: "proactive_set", speak: on \}\)/);
+    assert.match(src, /r\.ctx\.send\(\{ type: "proactive_set", muted: \[\.\.\.muted\] \}\)/);
+    assert.match(src, /setProactivePrefs\(data\.proactive\);\s*return;/);  // auch nach dem Speichern aktuell
+    assert.match(src, /attrs: \{ disabled: "" \}/);                           // "pausiert" nur Anzeige
+  });
 });
 
 describe("Kontakte in Connections (Anhang E.2, 2026-11-14)", () => {

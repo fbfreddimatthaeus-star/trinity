@@ -199,7 +199,12 @@
     "contact": ""
   },
   "proactive": {
-    "enabled": true
+    "enabled": true,
+    "speak": true,
+    "quiet_hours": "22:00-07:00",
+    "max_per_day": 8,
+    "muted": [],
+    "paused_until": ""
   },
   "presence": {
     "enabled": true,

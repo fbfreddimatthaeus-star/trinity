@@ -24,6 +24,11 @@ dann Idle-Hinweis — pro Aufruf wird bewusst nur EIN Satz zurückgegeben
 (Regel: max 1 Satz). `proactive.enabled` in settings.json schaltet alles ab
 außer der wöchentlichen Frage zur Selbstentwicklung — die hat ihren eigenen
 Schalter `self_dev.weekly_question` (Regel 9, Nutzer-Entscheidung 2026-10-25).
+
+Zieldatei 38.3/38.5 (Trinity Personal, Schritt 4, 2026-11-21) — PROTOTYP: zu jedem Satz steht danach in `last_reason`,
+welcher Auslöser (`kind`) ihn ausgelöst hat, warum, auf welchen Daten und wie lange er gilt. `proactive.muted` (Liste von
+Arten aus KINDS) schaltet einzelne Themen ab — ein stummer Auslöser wird übersprungen, nicht verbraucht. Ruhezeiten,
+Tageszyklus, Pause und Höchstzahl prüft der Aufrufer (TrinityCore._proactive_gate), bevor er hier fragt.
 """
 from __future__ import annotations
 
@@ -48,6 +53,25 @@ WEEKLY_QUESTION = ("Soll ich mir einen Verbesserungsvorschlag für mich selbst �
                    "Sag „starte Selbstentwicklung“, wenn ja.")
 _BUSY_STATUSES = ("proposed", "codegen_running", "testing", "awaiting_approval", "deploying")
 
+# 38.3: Art -> (Bezeichnung, Auslöser, Datengrundlage, Gültigkeit in Stunden). Nur feste Systemtexte, nie Inhalte.
+KINDS = {
+    "budget": ("Budget", "Tagesbudget hat die Warnschwelle überschritten", "Kosten-Protokoll (Budget-Guard)", 12),
+    "fakt": ("Neue Fakten", "Aus dem Gespräch wurde ein Fakt gemerkt", "Gespräch dieser Sitzung", 24),
+    "ziel": ("Ziele", "Die Goal Engine hat einen nächsten Schritt vorgeschlagen", "Ziele im Vault", 72),
+    "vorschlag": ("Verbesserungsvorschläge", "Ein Verbesserungsvorschlag wartet", "Selbstoptimierungs-Warteschlange", 72),
+    "beobachtung": ("Beobachtungszeit", "48 Stunden Beobachtungszeit sind um", "Zustand der Selbstentwicklung", 72),
+    "wochenfrage": ("Wöchentliche Frage", "Die wöchentliche Frage zur Selbstentwicklung ist fällig",
+                    "Rhythmus-Zustand (self_dev.weekly_question)", 72),
+    "idle": ("Nachfrage nach Pause", "Seit über 4 Stunden keine Interaktion", "Zeitpunkt der letzten Interaktion", 1),
+}
+# Arten, deren Satz Inhalte trägt (Fakt, Ziel, Vorschlag): im Meldungen-Verlauf steht nur dieser Text — ein gelöschter
+# Fakt bleibt so nicht in notices.json liegen.
+HISTORY = {
+    "fakt": "Ein neuer Fakt wurde gemerkt (Inhalt nur im Gedächtnis).",
+    "ziel": "Zu einem Ziel gibt es einen nächsten Schritt (Inhalt im Ziele-Panel).",
+    "vorschlag": "Ein Verbesserungsvorschlag wartet (Inhalt in der Selbstentwicklung).",
+}
+
 
 class ProactiveAgent:
     def __init__(self, settings: dict, budget_guard, memory_service=None, goal_agent=None):
@@ -57,6 +81,9 @@ class ProactiveAgent:
         # 2026-09-25 — Goal Engine: ein offener Ziel-Vorschlag wird einmal erwähnt.
         self.goal_agent = goal_agent
         self._idle_notice_sent_for: str | None = None
+        muted = cfg_get(settings, "proactive.muted", []) or []
+        self.muted = {str(k) for k in muted if str(k) in KINDS} if isinstance(muted, list) else set()
+        self.last_reason: dict | None = None
         self.weekly_question = bool(cfg_get(settings, "self_dev.enabled", False)) and \
             bool(cfg_get(settings, "self_dev.weekly_question", True))
         try:
@@ -64,52 +91,64 @@ class ProactiveAgent:
         except (TypeError, ValueError):
             self.weekly_question_days = 7.0
 
+    def _hit(self, kind: str, text: str) -> str:
+        label, reason, basis, hours = KINDS[kind]
+        self.last_reason = {"kind": kind, "label": label, "reason": reason, "basis": basis, "hours": hours}
+        if kind in HISTORY:              # Regel 8: der Verlauf (JSON) bekommt nie den Inhalt, nur einen festen Satz
+            self.last_reason["history"] = HISTORY[kind]
+        return text
+
+    def _open(self, kind: str) -> bool:
+        return kind not in self.muted
+
     def maybe_get_message(self) -> str | None:
+        self.last_reason = None
         if not self.enabled:
             # 2026-10-25 (Nutzer-Entscheidung): die wöchentliche Frage hat ihren eigenen Schalter
             # (self_dev.weekly_question) — proactive.enabled schaltet nur die übrigen Meldungen ab. Vorher kam sie
             # bei abgeschaltetem Proaktiv-Modus nie, und das Linie-S-Kriterium „zwei Wochen Rhythmus“ stand still.
-            return self._maybe_weekly_question()
+            weekly = self._maybe_weekly_question() if self._open("wochenfrage") else None
+            return self._hit("wochenfrage", weekly) if weekly else None
 
-        if self.budget_guard is not None and self.budget_guard.pending_voice_notice:
+        if self._open("budget") and self.budget_guard is not None and self.budget_guard.pending_voice_notice:
             self.budget_guard.pending_voice_notice = False
             pct = self.budget_guard.spent_pct()
-            return f"Kurzer Hinweis: {pct:.0f} Prozent des Tagesbudgets sind heute schon weg."
+            return self._hit("budget", f"Kurzer Hinweis: {pct:.0f} Prozent des Tagesbudgets sind heute schon weg.")
 
-        if self.memory_service is not None and self.memory_service.pending_fact_notice:
+        if self._open("fakt") and self.memory_service is not None and self.memory_service.pending_fact_notice:
             fact = self.memory_service.pending_fact_notice
             self.memory_service.pending_fact_notice = None
-            return f"Kurz notiert: {fact}"
+            return self._hit("fakt", f"Kurz notiert: {fact}")
 
-        if self.goal_agent is not None:
+        if self._open("ziel") and self.goal_agent is not None:
             try:
                 goal_notice = self.goal_agent.pending_notice()
             except Exception as exc:  # noqa: BLE001 — Regel 4
                 logger.debug("Ziel-Hinweis nicht verfügbar: %s", exc)
                 goal_notice = None
             if goal_notice:
-                return goal_notice
+                return self._hit("ziel", goal_notice)
 
-        suggestion = self_optimize.get_pending_suggestion()
+        suggestion = self_optimize.get_pending_suggestion() if self._open("vorschlag") else None
         if suggestion is not None:
             self_optimize.mark_suggestion_mentioned(suggestion)
-            return f"Ich habe einen Verbesserungsvorschlag, wenn du magst: {suggestion['suggestion']}"
+            return self._hit("vorschlag", f"Ich habe einen Verbesserungsvorschlag, wenn du magst: {suggestion['suggestion']}")
 
-        observation_message = self._maybe_observation_question()
+        observation_message = self._maybe_observation_question() if self._open("beobachtung") else None
         if observation_message is not None:
-            return observation_message
+            return self._hit("beobachtung", observation_message)
 
-        weekly = self._maybe_weekly_question()
+        weekly = self._maybe_weekly_question() if self._open("wochenfrage") else None
         if weekly is not None:
-            return weekly
+            return self._hit("wochenfrage", weekly)
 
-        last = self_optimize.get_last_interaction_time()
+        last = self_optimize.get_last_interaction_time() if self._open("idle") else None
         if last is not None:
             now = datetime.now(timezone.utc)
             last_key = last.isoformat()
             if now - last > IDLE_THRESHOLD and self._idle_notice_sent_for != last_key:
                 self._idle_notice_sent_for = last_key
-                return "Ich bin noch da. Brauchst du was?"
+                return self._hit("idle", "Ich bin noch da. Brauchst du was?")
 
         return None
 

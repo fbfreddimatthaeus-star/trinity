@@ -22,7 +22,7 @@ import time
 import urllib.parse
 import uuid
 from collections import deque
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from backend.agents.fugu_coordinator import FuguCoordinator, parse_deep_result_query
@@ -396,6 +396,8 @@ PANEL_WS_HANDLERS = {
     "open_vault_folder": "_ws_open_vault_folder",
     "notices_get": "_ws_notices_get",
     "notices_prefs_set": "_ws_notices_prefs_set",
+    "notice_feedback": "_ws_notice_feedback",     # 2026-11-21 (Zieldatei 38.3): hilfreich/unnötig/falsch — PROTOTYP
+    "proactive_set": "_ws_proactive_set",         # 38.5: Pause, Aus, Ruhezeiten, Höchstzahl, Themen — PROTOTYP
     "privacy_get": "_ws_privacy_get",     # 2026-11-13 (Anhang E.1): Privacy-Panel, nur lesen
     "privacy_open_doc": "_ws_privacy_open_doc",
     # 2026-11-17 (Zieldatei 27.5): Backup, Export und Wiederherstellung im Privacy-Panel — PROTOTYP
@@ -968,6 +970,7 @@ class TrinityCore:
         self.cycle = day_cycle.DayCycle(self, settings,
                                         sleeper=lambda abort: sleep_review.run(self, self.settings, abort))
         self.orchestrator.cycle = self.cycle
+        self._hint_tally: tuple = (None, 0)       # 38.3: (Datum, proaktive Hinweise an diesem Tag)
         self.orchestrator.settings = settings
         self.wake_word = WakeWordService(settings, on_wake=self._on_manual_wake)
 
@@ -1385,10 +1388,10 @@ class TrinityCore:
     def _forward_notice(self, entry: dict) -> None:
         """Leitet eine Meldung als reinen Text an Telegram weiter, wenn der Nutzer das ab dieser Priorität will.
         Freigaben und Ziel-Vorschläge nie: Zahlungen und Ziele schicken selbst mit Knöpfen (Ziele mit Ruhezeiten) —
-        eine Kopie ohne Knopf hilft nicht."""
+        eine Kopie ohne Knopf hilft nicht. Proaktive Hinweise (38) nie: sie bleiben in Chat, HUD und Stimme."""
         threshold = self._notice_prefs()["telegram_priority"]
         if threshold == "aus" or notice_store.rank(entry["priority"]) < notice_store.rank(threshold) \
-                or entry["category"] in ("freigabe", "ziel") or not getattr(self.telegram, "configured", False):
+                or entry["category"] in ("freigabe", "ziel", "hinweis") or not getattr(self.telegram, "configured", False):
             return
         text = f"Trinity · {notice_store.CATEGORY_LABELS[entry['category']]}: {entry['text']}"
 
@@ -1399,10 +1402,10 @@ class TrinityCore:
                 logger.debug("Meldung nicht an Telegram weitergeleitet: %s", exc)
         threading.Thread(target=send, name="notice-telegram", daemon=True).start()
 
-    def log_event(self, code: str, text: str, level: str = "info", priority: str | None = None) -> dict:
+    def log_event(self, code: str, text: str, level: str = "info", priority: str | None = None, **extra) -> dict:
         """E.7: Ereignis ohne eigene Chat-Meldung (Aufgabe fertig, Ziel-Vorschlag) — landet im Verlauf, in der
-        Activity-Liste und im Meldungen-Panel."""
-        entry = notice_store.add(text, level=level, code=code, priority=priority)
+        Activity-Liste und im Meldungen-Panel. `extra`: category/reason/basis/expires/bundle (notice_store.add, 38.3)."""
+        entry = notice_store.add(text, level=level, code=code, priority=priority, **extra)
         self.broadcast({"type": "notice_logged", "entry": entry})
         self._forward_notice(entry)
         return entry
@@ -3311,6 +3314,55 @@ class TrinityCore:
             "interrupted": result["interrupted"],
         }
 
+    def _proactive_prefs(self) -> dict:
+        """38.5: was der Nutzer für proaktive Hinweise eingestellt hat (für das Meldungen-Panel)."""
+        from backend.services.proactive_agent import KINDS
+
+        cfg = self.settings.get("proactive") or {}
+        paused_until = str(cfg.get("paused_until") or "")
+        try:
+            paused = bool(paused_until) and datetime.fromisoformat(paused_until) > datetime.now(timezone.utc)
+        except (TypeError, ValueError):
+            paused = False
+        day, count = self._hint_tally
+        return {"enabled": bool(self.proactive_agent.enabled), "speak": cfg.get("speak", True) is not False,
+                "quiet_hours": str(cfg.get("quiet_hours") or ""), "max_per_day": self._hint_limit(),
+                "muted": sorted(self.proactive_agent.muted), "paused_until": paused_until if paused else "",
+                "today": count if day == datetime.now().date() else 0,
+                "kinds": {kind: spec[0] for kind, spec in KINDS.items()}}
+
+    def _hint_limit(self) -> int:
+        try:
+            return max(0, int((self.settings.get("proactive") or {}).get("max_per_day", 8)))
+        except (TypeError, ValueError):
+            return 8
+
+    def _proactive_gate(self, now: datetime | None = None) -> str:
+        """38.3/38.5 und Tageszyklus 11.6: "wait" (jetzt nichts abholen — nichts wird verbraucht, der Hinweis kommt
+        später), "text" (nur Chat und HUD, keine Stimme) oder "speak". Schlaf, Pause, Ruhezeiten und die Höchstzahl pro
+        Tag warten; Standby und `proactive.speak: false` zeigen nur Text — Trinity weckt sich dafür nie selbst auf."""
+        now = now or datetime.now().astimezone()
+        cfg = self.settings.get("proactive") or {}
+        state = getattr(self.cycle, "state", day_cycle.WORK)
+        if state == day_cycle.SLEEP:
+            return "wait"
+        try:
+            if datetime.fromisoformat(str(cfg.get("paused_until") or "")) > now:
+                return "wait"
+        except (TypeError, ValueError):
+            pass
+        quiet = str(cfg.get("quiet_hours") or "")
+        if quiet and day_cycle.in_window(now, quiet):
+            return "wait"
+        day, count = self._hint_tally
+        limit = self._hint_limit()
+        budget_waiting = getattr(self.proactive_agent.budget_guard, "pending_voice_notice", False) is True
+        if limit and day == now.date() and count >= limit and not budget_waiting:   # Budget ist nie gedeckelt
+            return "wait"
+        if state == day_cycle.STANDBY or cfg.get("speak", True) is False:
+            return "text"
+        return "speak"
+
     def _maybe_speak_proactive_message(self) -> None:
         """Wird NUR zwischen zwei Voice-Loop-Zyklen aufgerufen (nie während
         ein Turn läuft, siehe ProactiveAgent-Docstring).
@@ -3322,16 +3374,39 @@ class TrinityCore:
         ohne dass je ein sichtbarer Text im Chat-Transkript auftauchte. Fix:
         zusätzlicher `message`-Broadcast (gleiches Muster wie
         self_dev_orchestrator._request_approval()), damit die Nachricht auch
-        dort erscheint, wo `app.js` tatsächlich hinschaut."""
+        dort erscheint, wo `app.js` tatsächlich hinschaut.
+
+        Zieldatei 38 (2026-11-21, PROTOTYP): vorher entscheidet _proactive_gate, ob jetzt überhaupt, und ob mit Stimme.
+        Jeder Hinweis landet mit Grund, Datengrundlage und Ablauf im Meldungen-Verlauf (Kategorie `hinweis`). 38.4: ein
+        Hinweis ist nie eine Handlung — hier wird nur gezeigt, gesprochen und protokolliert."""
         if _halted(self):
             return                       # 30.6 Kill Switch: angehalten heißt auch still
+        now = datetime.now().astimezone()
+        gate = self._proactive_gate(now)
+        if gate == "wait":
+            return
         message = self.proactive_agent.maybe_get_message()
         if message:
             logger.info("Proaktive Nachricht: %s", message)
             level = "warning" if "Budget" in message or "budget" in message else "info"
+            info = getattr(self.proactive_agent, "last_reason", None)
+            info = info if isinstance(info, dict) else {}
+            kind = str(info.get("kind") or "sonstig")
+            expires = datetime.now(timezone.utc) + timedelta(hours=float(info.get("hours") or 24))
+            try:
+                # Verlauf nur mit festem Systemtext, wo der Satz Inhalte trägt (Fakt, Ziel) — nie Gedächtnis in JSON
+                self.log_event(f"hint-{kind}", info.get("history") or message, level=level,
+                               priority="normal" if kind == "budget" else "niedrig", category="hinweis",
+                               reason=info.get("reason", ""), basis=info.get("basis", ""),
+                               expires=expires.isoformat(timespec="seconds"), bundle=True)
+            except Exception as exc:  # noqa: BLE001 — Regel 4: der Hinweis selbst geht trotzdem raus
+                logger.debug("Hinweis nicht im Verlauf: %s", exc)
+            day, count = self._hint_tally
+            self._hint_tally = (now.date(), count + 1 if day == now.date() else 1)
             self.broadcast({"type": "message", "role": "trinity", "text": message})
             self.notify(message, level=level)
-            self._speak_with_interrupt(message)
+            if gate == "speak":
+                self._speak_with_interrupt(message)
             self._set_state("idle")
 
     # ------------------------------------------------------------------
@@ -4147,7 +4222,8 @@ class TrinityCore:
             active = list(self._active_notices.values())
         recent = await self._in_executor(notice_store.recent)
         await self._reply(ws, {"type": "notices_list", "active": active, "recent": recent, "prefs": self._notice_prefs(),
-                               "priorities": list(notice_store.PRIORITIES), "categories": notice_store.CATEGORY_LABELS})
+                               "priorities": list(notice_store.PRIORITIES), "categories": notice_store.CATEGORY_LABELS,
+                               "proactive": self._proactive_prefs(), "feedback": list(notice_store.FEEDBACK)})
 
     async def _ws_notices_prefs_set(self, ws, data) -> None:
         """E.7: Mindeststufe für den Chat und Telegram-Weiterleitung je Priorität. Gilt sofort, Freigaben bleiben sichtbar."""
@@ -4161,6 +4237,47 @@ class TrinityCore:
             self.notices_cfg.update(patch)
         self_optimize.log_event("notices_prefs", **patch, ok=bool(ok))
         await self._reply(ws, {"type": "notices_prefs_result", "ok": bool(ok), "prefs": self._notice_prefs(),
+                               "message": "Gespeichert." if ok else "Ungültige Auswahl oder Speichern fehlgeschlagen."})
+
+    async def _ws_notice_feedback(self, ws, data) -> None:
+        """38.3: Rückmeldung zu einem Hinweis. Nur ein Präferenzsignal am Eintrag — keine Einstellung ändert sich."""
+        value = data.get("value") if data.get("value") in notice_store.FEEDBACK else ""
+        entry = await self._in_executor(notice_store.set_feedback, self._str_field(data, "id", 40), value)
+        self_optimize.log_event("notice_feedback", code=(entry or {}).get("code", ""), value=value, ok=entry is not None)
+        await self._ws_notices_get(ws, data)
+
+    async def _ws_proactive_set(self, ws, data) -> None:
+        """38.5: zentrale Pause (Stunden, 0 = weiter), ganz an/aus, Stimme, Ruhezeiten, Höchstzahl pro Tag, Themen.
+        Antwort als notices_prefs_result mit `proactive`."""
+        from backend.services.proactive_agent import KINDS
+
+        patch: dict = {}
+        hours = data.get("pause_hours")
+        if isinstance(hours, (int, float)) and not isinstance(hours, bool) and 0 <= hours <= 24 * 30:
+            until = datetime.now(timezone.utc) + timedelta(hours=float(hours))
+            patch["paused_until"] = until.isoformat(timespec="seconds") if hours else ""
+        for key in ("enabled", "speak"):
+            if isinstance(data.get(key), bool):
+                patch[key] = data[key]
+        quiet = data.get("quiet_hours")
+        if isinstance(quiet, str) and (quiet == "" or day_cycle._window(quiet) is not None):
+            patch["quiet_hours"] = quiet
+        limit = data.get("max_per_day")
+        if isinstance(limit, int) and not isinstance(limit, bool) and 0 <= limit <= 50:
+            patch["max_per_day"] = limit
+        muted = data.get("muted")
+        if isinstance(muted, list) and all(isinstance(k, str) and k in KINDS for k in muted):
+            patch["muted"] = sorted(set(muted))
+        ok = bool(patch) and await self._in_executor(update_settings, {"proactive": patch})
+        if ok:
+            self.settings.setdefault("proactive", {}).update(patch)
+            if "enabled" in patch:
+                self.proactive_agent.enabled = patch["enabled"]
+            if "muted" in patch:
+                self.proactive_agent.muted = set(patch["muted"])
+        self_optimize.log_event("proactive_prefs", keys=sorted(patch), ok=bool(ok))
+        await self._reply(ws, {"type": "notices_prefs_result", "ok": bool(ok), "prefs": self._notice_prefs(),
+                               "proactive": self._proactive_prefs(),
                                "message": "Gespeichert." if ok else "Ungültige Auswahl oder Speichern fehlgeschlagen."})
 
     # --- Privacy (Zieldatei Anhang E.1, 2026-11-13) -------------------------

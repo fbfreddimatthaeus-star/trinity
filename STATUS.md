@@ -82,7 +82,28 @@
   - Für Tester: Eine zweite Installation in einen anderen Ordner übernimmt den Uninstall-Eintrag (gleiche AppId). Vorher sichern, wie hier geschehen.
   - Aufgeräumt: Probe-Programm, Probe-Vault, heruntergeladene Setups und Server-Ordner sind gelöscht, auch das Setup 21.11 der Probe. Protokolle und Probe-Skripte liegen noch in `C:\tmp\trinity-update-probe` und können gelöscht werden.
   - Tests: kein Code geändert. Dateiscan 0 Funde. Hashes von `settings.json`, `interactions.json` und der Fakten-Datei unverändert. Schlüsselspeicher nicht angefasst.
-- **Nächster Schritt:** Schritt 4, Hinweis-Steuerung (38).
+- **Schritt 4, Hinweis-Steuerung (38), PROTOTYP:**
+  - Jeder proaktive Hinweis landet jetzt in den Meldungen (Kategorie „Proaktive Hinweise“, Code `hint-<art>`). Dort stehen Auslöser, Grundlage und Ablaufzeit. Abgelaufene Hinweise sind markiert. Die Markierung wird beim Lesen berechnet und nicht gespeichert.
+  - Bündelung: Gleicher Code und gleicher Text innerhalb von 24 Stunden ergeben einen Eintrag mit Zähler (×N). Rückmeldung und Erstzeitpunkt bleiben dabei erhalten.
+  - Rückmeldung je Hinweis: „hilfreich“, „unnötig“ oder „falsch“ (WS `notice_feedback`). Sie ist nur ein Signal. Im Protokoll stehen Code und Wert, nie Text. Das Verhalten ändert sich dadurch nicht automatisch.
+  - Steuerung im Meldungen-Panel (WS `proactive_set`, geprüft und sofort wirksam): Hinweise an/aus, Pause 1/8/24 Stunden, sprechen oder nur anzeigen, Ruhezeit, Höchstzahl pro Tag, Themen stummschalten (`proactive.muted`).
+  - Torprüfung vor `maybe_get_message`: Schlafzustand, Pause, Ruhezeit und Tageslimit schieben auf. Der Auslöser wird dabei nicht verbraucht, der Hinweis kommt später. Standby und `speak: false` zeigen nur Text an. Die Budget-Warnung zählt nicht zum Tageslimit. Ein stummgeschaltetes Thema wird übersprungen, nicht verbraucht.
+  - Hinweise gehen nie an Telegram (`_forward_notice` schließt „hinweis“ aus).
+  - Regel 8: In `notices.json` stehen für Fakt, Ziel und Vorschlag nur feste Sätze. Ein gelöschter Fakt bleibt dort nicht liegen.
+  - Annahmen:
+    - Standard der Ruhezeit im Code ist leer. Bestehende Installationen bleiben unverändert, und die Tests sind deterministisch.
+    - `settings.example.json` schlägt `22:00-07:00` und höchstens 8 pro Tag vor.
+    - Der Tageszähler liegt im Speicher und beginnt nach einem Neustart bei 0 (shortcut).
+  - Nicht gebaut:
+    - Steuerung je Datenquelle.
+    - Neue Auslöser: Frist (kommt in Schritt 8), Stillstand und neue Quelle.
+    - Automatische Wirkung der Rückmeldung.
+  - Tests:
+    - `backend/tests/test_hints_38.py` (18 Tests) und die betroffenen Suiten (286) sind grün.
+    - Electron 677/677, die Panel-Prüfung ist nur ein Quelltext-Test. Kein CDP-Lauf (RAM).
+    - Volle Backend-Suite 3852 bestanden, 1 übersprungen.
+    - Dateiscan 0 Funde. Hashes von `settings.json`, `interactions.json` und der Fakten-Datei unverändert.
+- **Nächster Schritt:** Schritt 5, Datenübersicht (44).
 
 ## Stand 2026-11-21, siebter Auftrag (Rest der Zieldatei)
 

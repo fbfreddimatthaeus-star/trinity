@@ -891,6 +891,11 @@
     const NOTICE_TELEGRAM = [["aus", "aus"], ["niedrig", "alles"], ["normal", "ab normal"], ["hoch", "nur hoch"]];
     const PRIORITY_KIND = { hoch: "err", normal: "warn", niedrig: "" };
     const MAX_NOTICE_CARDS = 50;
+    // Zieldatei 38.5 (2026-11-21, PROTOTYP): zentrale Steuerung proaktiver Hinweise — Pause, aus, Stimme, Ruhezeiten,
+    // Höchstzahl pro Tag, Themen. "p" ist nur Anzeige (pausiert), nicht wählbar.
+    const HINT_MODE = [["0", "an"], ["1", "1 Std. Pause"], ["8", "8 Std. Pause"], ["24", "24 Std. Pause"], ["aus", "aus"]];
+    const HINT_QUIET = [["", "keine"], ["22:00-07:00", "22–7 Uhr"], ["23:00-07:00", "23–7 Uhr"], ["21:00-08:00", "21–8 Uhr"]];
+    const HINT_MAX = [["0", "unbegrenzt"], ["3", "3"], ["5", "5"], ["8", "8"], ["12", "12"], ["20", "20"]];
     register("notices", {
       title: "Meldungen",
       subtitle: "Hardware und Anbieter, Aufgaben, Ziel-Erinnerungen, Freigaben, Sicherheit",
@@ -907,9 +912,32 @@
         const filter = h("select", { class: "sp-select", attrs: { "aria-label": "Kategorie" } }, [h("option", { value: "", text: "Alle Kategorien" })]);
         const active = h("ul", { class: "sp-list" });
         const recent = h("ul", { class: "sp-list" });
-        noticesRefs = { active, recent, show, telegram, status: statusEl, filter, data: null };
+        const choose = (label, options) => h("select", { class: "sp-select", attrs: { "aria-label": label } }, options.map(([v, l]) => h("option", { value: v, text: l })));
+        const mode = choose("Proaktive Hinweise", HINT_MODE);
+        mode.prepend(h("option", { value: "p", text: "pausiert", attrs: { disabled: "" } }));
+        mode.addEventListener("change", () => ctx.send(mode.value === "aus"
+          ? { type: "proactive_set", enabled: false }
+          : { type: "proactive_set", enabled: true, pause_hours: Number(mode.value) }));
+        const quiet = choose("Ruhezeiten", HINT_QUIET);
+        quiet.addEventListener("change", () => ctx.send({ type: "proactive_set", quiet_hours: quiet.value }));
+        const maxDay = choose("Höchstens pro Tag", HINT_MAX);
+        maxDay.addEventListener("change", () => ctx.send({ type: "proactive_set", max_per_day: Number(maxDay.value) }));
+        const speak = switchInput(true, (on) => ctx.send({ type: "proactive_set", speak: on }), "Hinweise sprechen");
+        const hintState = h("div", { class: "sp-muted sp-small" });
+        const kinds = h("div", { class: "sp-list" });
+        noticesRefs = { active, recent, show, telegram, status: statusEl, filter, data: null, mode, quiet, maxDay, speak, hintState, kinds, ctx };
         filter.addEventListener("change", () => noticesRefs.data && renderNotices(noticesRefs.data));
         ctx.body.append(
+          section("Proaktive Hinweise", [
+            h("div", { class: "sp-row between" }, [h("span", { text: "Hinweise" }), mode]),
+            h("div", { class: "sp-row between" }, [h("span", { text: "Sprechen (sonst nur Text)" }), speak.el]),
+            h("div", { class: "sp-row between" }, [h("span", { text: "Ruhezeiten" }), quiet]),
+            h("div", { class: "sp-row between" }, [h("span", { text: "Höchstens pro Tag" }), maxDay]),
+            hintState,
+            h("div", { class: "sp-muted sp-small", text: "Themen — ausgeschaltete warten nicht, sie entfallen:" }),
+            kinds,
+            h("div", { class: "sp-muted sp-small", text: "Ein Hinweis handelt nie selbst. Im Schlafmodus, in Pausen und Ruhezeiten wartet er; im Standby kommt er nur als Text. Budget-Warnungen zählen nicht zur Höchstzahl." }),
+          ]),
           section("Einstellungen", [
             h("div", { class: "sp-row between" }, [h("span", { text: "Im Chat zeigen" }), show]),
             h("div", { class: "sp-row between" }, [h("span", { text: "An Telegram weiterleiten" }), telegram]),
@@ -926,6 +954,7 @@
         if (data.type === "notices_prefs_result") {
           status(noticesRefs.status, data.message || "", data.ok ? "ok" : "err");
           setNoticePrefs(data.prefs);
+          setProactivePrefs(data.proactive);
           return;
         }
         if (data.type !== "notices_list") {
@@ -934,6 +963,7 @@
         }
         noticesRefs.data = data;
         setNoticePrefs(data.prefs);
+        setProactivePrefs(data.proactive);
         const filter = noticesRefs.filter;
         if (filter.children.length <= 1) {
           for (const [key, label] of Object.entries(data.categories || {})) filter.appendChild(h("option", { value: key, text: label }));
@@ -946,6 +976,27 @@
       noticesRefs.show.value = prefs.min_priority || "niedrig";
       noticesRefs.telegram.value = prefs.telegram_priority || "aus";
     }
+    function setProactivePrefs(p) {
+      if (!p || !noticesRefs) return;
+      const r = noticesRefs;
+      r.mode.value = !p.enabled ? "aus" : p.paused_until ? "p" : "0";
+      if (![...r.quiet.options].some((o) => o.value === (p.quiet_hours || ""))) r.quiet.appendChild(h("option", { value: p.quiet_hours, text: p.quiet_hours }));
+      r.quiet.value = p.quiet_hours || "";
+      if (![...r.maxDay.options].some((o) => o.value === String(p.max_per_day))) r.maxDay.appendChild(h("option", { value: String(p.max_per_day), text: String(p.max_per_day) }));
+      r.maxDay.value = String(p.max_per_day);
+      r.speak.input.checked = p.speak !== false;
+      const state = !p.enabled ? "Aus" : p.paused_until ? `Pausiert bis ${formatDate(p.paused_until)}` : "An";
+      r.hintState.textContent = `${state} · heute ${p.today || 0} von ${p.max_per_day ? p.max_per_day : "unbegrenzt"}`;
+      const muted = new Set(p.muted || []);
+      clear(r.kinds);
+      for (const [kind, label] of Object.entries(p.kinds || {})) {
+        const sw = switchInput(!muted.has(kind), (on) => {
+          if (on) muted.delete(kind); else muted.add(kind);
+          r.ctx.send({ type: "proactive_set", muted: [...muted] });
+        }, label);
+        r.kinds.appendChild(h("div", { class: "sp-row between" }, [h("span", { text: label }), sw.el]));
+      }
+    }
     function renderNotices(data) {
       const levelKind = { warning: "warn", error: "err", ok: "on", info: "cyan" };
       const categories = data.categories || {};
@@ -956,9 +1007,21 @@
           const badges = [badge(n.level || "info", levelKind[n.level] || "")];
           if (n.priority) badges.push(badge(n.priority, PRIORITY_KIND[n.priority] || ""));
           if (categories[n.category]) badges.push(badge(categories[n.category], ""));
+          if (n.count > 1) badges.push(badge(`×${n.count}`, ""));
+          if (n.expired) badges.push(badge("abgelaufen", ""));
+          // 38.3: warum der Hinweis kam, worauf er beruht, und eine Rückmeldung (nur Signal, ändert keine Einstellung)
+          const why = [n.reason && `Ausgelöst: ${n.reason}`, n.basis && `Grundlage: ${n.basis}`].filter(Boolean).join(" · ");
+          const rate = n.id && n.category === "hinweis"
+            ? h("div", { class: "sp-row" }, (data.feedback || ["hilfreich", "unnötig", "falsch"]).map((v) => h("button", {
+              class: "sp-btn", type: "button", text: v, attrs: { "aria-pressed": n.feedback === v ? "true" : "false" },
+              on: { click: () => noticesRefs.ctx.send({ type: "notice_feedback", id: n.id, value: v }) },
+            })).concat(n.feedback ? [h("span", { class: "sp-muted sp-small", text: `Rückmeldung: ${n.feedback}` })] : []))
+            : null;
           list.appendChild(h("li", { class: "sp-card" }, [
             h("div", { class: "sp-row between" }, [h("div", { class: "sp-row" }, badges), h("span", { class: "sp-muted sp-small", text: formatDate(n.timestamp) })]),
             h("div", { text: n.text || "" }),
+            why ? h("div", { class: "sp-muted sp-small", text: why }) : null,
+            rate,
           ]));
         }
       };
