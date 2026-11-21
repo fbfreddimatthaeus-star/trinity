@@ -4,6 +4,35 @@
 >
 > **Seit 2026-11-07 ist diese Datei ein Überblick über den aktuellen Stand** (Nutzer-Anweisung). Die ausführliche Historie vom 07.09. bis 07.11. (4.900 Zeilen, mit allen Messungen und Befunden) steht in Git: `git show 4a3882a:STATUS.md`. Neue Einträge kommen kurz unter „Verlauf“: Datum, Änderung, Tests, offen, nächster Schritt. Überholtes fliegt raus, statt sich zu stapeln.
 
+## Stand 2026-11-21, achter Auftrag (Trinity Personal, Zieldatei 35–45)
+
+- **Dein Auftrag:** „lies die zieldatei, STATUS.md und plane wie du die restlichen punkte umsetzt, stelle bei unklarheiten fragen“, danach „weiter“.
+- **Deine Freigaben (Fragen zu Beginn):**
+  - Umfang: alle Abschnitte 35–45. Den Kopf der Zieldatei darf ich auf „freigegeben“ ändern.
+  - Ich committe deine Zieldatei-Ergänzung (Schritt 0).
+  - `policy_engine.py` darf für persönliche Lebensbereiche (37) geändert werden. `data_gate.py`, Freigabe-Ablauf, Updater und `identity.md` bleiben gesperrt.
+  - Die echten Fakten bekommen Metadaten, vorher wird gesichert.
+  - Kein Merge nach `main`.
+- **Abgleich:** `docs/architecture/personal-ki-abgleich.md` (Stand je Abschnitt, Lücken, Annahmen). Alles Neue ist PROTOTYP, bis 33.5 und die Prüfungen aus 45 erfüllt sind (45.7).
+- **Plan:**
+  - Schritt 0: Zieldatei 35–45 committet (fb7a325).
+  - Schritt 1: Abgleich-Dokument und dieser Abschnitt.
+  - Schritt 2: echter Lauf von Update und Rückkehr mit Test-Setup (nicht `C:\Trinity`).
+  - Schritt 3: Memory-Metadaten, Löschen bis in den Vektor-Index, Abruf nach Kontext und Datenklasse, Migration der echten Fakten (36).
+  - Schritt 4: Hinweis-Steuerung mit Grund, Ablauf, Rückmeldung, Ruhezeiten, Tagesgrenze, Bündelung (38).
+  - Schritt 5: Datenübersicht mit abgeleiteten Indizes, Übertragungen und Freigaben (44).
+  - Schritt 6: persönliche Lebensbereiche und Transfer mit Freigabe (37).
+  - Schritt 7: Entscheidungs-Akte (42).
+  - Schritt 8: Ziele mit Projekt/Routine, Annahmen, Risiken, Blockern, Archiv (39).
+  - Schritt 9: Wissenszentrale mit Import und Dokument-Index (40).
+  - Schritt 10: Lernen für dich (41).
+  - Schritt 11: Zeitleiste und Szenarien (43).
+  - Schritt 12: Wissensgraph aus Quellen (36.3).
+- **Schritt 1, Abgleich (35–45), Dokumentation:**
+  - Neu: `docs/architecture/personal-ki-abgleich.md`. Kein Code.
+  - Befund: 36, 38, 39, 44 als PROTOTYP mit Lücken, 37 nur privat/beruflich, 40–43 und der Wissensgraph fehlen.
+- **Nächster Schritt:** Schritt 2, Update und Rückkehr mit einem Test-Setup in einem Testordner.
+
 ## Stand 2026-11-21, siebter Auftrag (Rest der Zieldatei)
 
 - **Dein Auftrag:** „mach die restlichen aufgaben fertig und arbeite die zieldatei ab“.
