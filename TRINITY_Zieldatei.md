@@ -2850,3 +2850,893 @@ Bei konkurrierenden Entwicklungszielen gilt folgende Priorität:
 7. Funktionsumfang und zusätzliche Komfortfunktionen
 
 Eine neue Funktion gilt nicht allein deshalb als Verbesserung, weil sie den Funktionsumfang erweitert. Sie muss einen tatsächlichen Mehrwert schaffen und darf die übergeordneten Qualitätsziele nicht gefährden.
+
+
+------------------------------------------------------------------------
+
+# Ergänzung: Trinity Personal – persönliche KI als zusammenhängendes System
+
+> Die folgenden Abschnitte konkretisieren ausschließlich die langfristige
+> Zielarchitektur von **Trinity Personal**. Sie ergänzen die Abschnitte 1–34,
+> ersetzen aber keine bestehenden Sicherheits-, Datenschutz-, Autonomie- oder
+> Architekturregeln. Bei Konflikten gelten insbesondere die verbindlichen
+> Vorgaben aus den Abschnitten 2–8 sowie die bestehenden Datenraumregeln aus
+> den Abschnitten 15–20.
+>
+> **Status:** Zielkonzept. Die beschriebenen Funktionen sind GEPLANT oder
+> VISION, sofern sie nicht unabhängig davon in `STATUS.md` als IMPLEMENTIERT
+> belegt sind. Diese Ergänzung erweitert nicht automatisch den Lieferumfang
+> von Trinity 1.0, ist aber zur Umsetzung freigegeben (Nutzer-Entscheidung
+> 2026-11-21).
+>
+> **Geltungsbereich:** Im Mittelpunkt steht die private persönliche Instanz.
+> Unternehmensfunktionen, Work Context und Enterprise werden nicht erweitert.
+> Die geräteübergreifende Integration bleibt in Abschnitt 11.5 verankert und
+> wird hier nur dort referenziert, wo sie für die persönliche Nutzererfahrung
+> erforderlich ist.
+
+## 35. Trinity Personal – Zielbild der persönlichen KI
+
+### 35.1 Grundverständnis
+
+Trinity Personal soll sich langfristig von einem KI-Chat mit Zusatzfunktionen
+zu einer zusammenhängenden persönlichen KI-Umgebung entwickeln. Der Nutzer
+soll eine dauerhafte, nutzerkontrollierte Instanz besitzen, die persönliche
+Informationen, Projekte, Ziele, Aufgaben, bevorzugte Arbeitsweisen und
+freigegebene digitale Werkzeuge in einem konsistenten System verbindet.
+
+Trinity soll nicht nur einzelne Fragen beantworten. Es soll den Nutzer dabei
+unterstützen, Informationen wiederzufinden, Vorhaben zu strukturieren,
+Entscheidungen vorzubereiten, Aufgaben auszuführen und Wissen über längere
+Zeiträume nutzbar zu halten.
+
+Die persönliche Instanz bleibt dabei ein Werkzeug und eine Assistenzumgebung
+unter Kontrolle des Nutzers. Sie ist weder eine zweite Person noch ein
+Ersatz für dessen eigene Entscheidungen.
+
+### 35.2 Eine persönliche Instanz, eine erkennbare Schnittstelle
+
+- Pro Nutzer bleibt ein persönlicher Hauptagent die zentrale Gesprächs- und
+  Koordinationsschnittstelle. Dies konkretisiert das Leitprinzip aus
+  Abschnitt 15.1.
+- Spezialagenten, Modelle, Tools und interne Dienste arbeiten hinter dieser
+  Schnittstelle. Der Nutzer muss nicht für jede Aufgabe selbst den passenden
+  Agenten oder das passende Modell auswählen.
+- Der Hauptagent entscheidet innerhalb der freigegebenen Routing-, Daten- und
+  Berechtigungsregeln, wann ein Spezialagent sinnvoll ist.
+- Ergebnisse verschiedener Agenten werden zusammengeführt, auf Widersprüche
+  geprüft und als ein nachvollziehbares Ergebnis präsentiert.
+- Bei wichtigen externen Aktionen, unklaren Zuständigkeiten oder
+  widersprüchlichen Ergebnissen muss Trinity den Nutzer einbeziehen.
+- Interne Modularität darf nicht zu mehreren voneinander isolierten
+  Assistenten mit widersprüchlichen Erinnerungen oder konkurrierenden
+  Identitäten führen.
+
+### 35.3 Langfristige Kontinuität
+
+Trinity soll den Nutzer über längere Zeiträume begleiten können. Relevanter
+Kontext soll nicht bei jedem neuen Chat oder Gerätewechsel verloren gehen.
+Dazu gehören insbesondere:
+
+- längerfristige persönliche Ziele und Vorhaben;
+- laufende und abgeschlossene Projekte;
+- relevante Entscheidungen und deren Begründungen;
+- ausdrücklich gespeicherte Präferenzen und Arbeitsweisen;
+- wichtige Ereignisse und Meilensteine;
+- vereinbarte nächste Schritte und offene Fragen;
+- Lernfortschritte und vom Nutzer bestätigte Erkenntnisse.
+
+Diese Kontinuität entsteht aus kontrolliertem Memory, Kontextverwaltung und
+Projektdaten. Sie bedeutet ausdrücklich nicht, dass Trinity permanent alle
+Aktivitäten des Nutzers erfassen muss.
+
+### 35.4 Abgrenzung
+
+Trinity Personal soll:
+
+- digitale Aufgaben vereinfachen und innerhalb freigegebener Grenzen
+  ausführen;
+- Zusammenhänge zwischen freigegebenen Informationen herstellen;
+- den Nutzer an relevante offene Punkte erinnern;
+- Wissen und Entscheidungen nachvollziehbar verfügbar machen;
+- die eigene Arbeitsweise des Nutzers berücksichtigen;
+- auf Wunsch verschiedene Geräte und vorhandene Programme verbinden.
+
+Trinity Personal soll nicht:
+
+- ungefragt sämtliche Lebensbereiche überwachen;
+- persönliche Prioritäten oder Lebensziele selbst festlegen;
+- den Nutzer durch künstliche Abhängigkeiten an einen Anbieter binden;
+- aus bloßen Verhaltensmustern sichere Aussagen über Persönlichkeit,
+  Gesundheit oder Absichten ableiten;
+- eigenständig verbindliche Entscheidungen für den Nutzer treffen;
+- private und berufliche Datenräume vermischen.
+
+### 35.5 Verhältnis zu Trinity 1.0
+
+Die hier beschriebene persönliche KI-Umgebung ist ein langfristiges Zielbild.
+Für Trinity 1.0 gelten ausschließlich die festgelegten Abnahmekriterien aus
+Abschnitt 7 und die Prioritäten aus Abschnitt 33. Neue Funktionen dürfen
+nicht vorgezogen werden, wenn dadurch Stabilität, Datenschleuse,
+Berechtigungsmodell, Installation, Updatefähigkeit oder die übrigen
+1.0-Voraussetzungen gefährdet werden.
+
+## 36. Personal Memory – persönliches Gedächtnis und Wissensgraph
+
+### 36.1 Ziel und Grundprinzip
+
+Das persönliche Gedächtnis soll nicht nur Gesprächsverläufe archivieren,
+sondern ausgewählte Informationen so organisieren, dass Trinity sie später
+im richtigen Zusammenhang wiederfinden und verwenden kann.
+
+Das bestehende Vault bleibt ein maßgeblicher persönlicher Speicher. Ein
+Wissensgraph, semantische Indizes oder Zusammenfassungen sind zunächst
+zusätzliche, aus den Originalinformationen abgeleitete Strukturen. Sie
+ersetzen keine maßgeblichen Quelldaten und dürfen die bestehenden Regeln zur
+Faktenpflege aus Abschnitt 11.6 nicht umgehen.
+
+### 36.2 Getrennte Memory-Arten
+
+Das Memory-System soll mindestens folgende logische Arten unterscheiden:
+
+1. **Session Memory:** kurzfristiger Kontext einer laufenden Unterhaltung.
+2. **Working Memory:** Informationen, die für eine aktuell bearbeitete
+   Aufgabe oder einen aktiven Arbeitsablauf benötigt werden.
+3. **Episodic Memory:** konkrete, zeitlich zuordenbare Ereignisse,
+   Gesprächsinhalte und Erfahrungen.
+4. **Semantic Memory:** längerfristig nutzbare Fakten und Wissensinhalte,
+   die aus Quellen stammen oder vom Nutzer ausdrücklich bestätigt wurden.
+5. **Project Memory:** Ziele, Entscheidungen, Dateien, Aufgaben und
+   Zusammenhänge eines bestimmten privaten Projekts.
+6. **Preference Memory:** ausdrücklich mitgeteilte oder bestätigte
+   Präferenzen, beispielsweise zu Darstellung, Arbeitsweise oder
+   Kommunikation.
+7. **Goal and Progress Memory:** vom Nutzer definierte Ziele, Meilensteine,
+   Fortschritte und offene Punkte.
+
+Diese Kategorien sind logische Speicher- und Retrieval-Bereiche. Sie müssen
+nicht zwingend als getrennte physische Datenbanken umgesetzt werden.
+
+### 36.3 Persönlicher Wissensgraph
+
+Ein optionaler persönlicher Wissensgraph soll relevante Einträge miteinander
+verknüpfen. Denkbare Entitätstypen sind:
+
+- Personen und Kontakte;
+- Projekte und Themen;
+- Ziele und Teilziele;
+- Aufgaben und Meilensteine;
+- Entscheidungen und Begründungen;
+- Dokumente und andere Quellen;
+- Ereignisse und Zeitpunkte;
+- Interessen und bestätigte Präferenzen;
+- Lerninhalte und Fähigkeiten.
+
+Beziehungen können beispielsweise ausdrücken, dass eine Entscheidung zu
+einem Projekt gehört, ein Dokument eine Aussage belegt, eine Aufgabe von
+einer anderen abhängt oder ein Ziel durch mehrere Meilensteine verfolgt
+wird.
+
+Der Wissensgraph ist eine Navigations- und Zusammenhangsschicht. Er darf
+keine zusätzlichen Tatsachen erzeugen, nur weil zwei Einträge miteinander
+verknüpft werden. Jede Beziehung muss auf Quellen, expliziten Nutzeraussagen
+oder klar gekennzeichneten Schlussfolgerungen beruhen.
+
+### 36.4 Herkunft, Sicherheit und Gültigkeit jeder Erinnerung
+
+Jeder dauerhaft gespeicherte Memory-Eintrag soll – soweit für den Eintrag
+sinnvoll – mindestens folgende Metadaten besitzen:
+
+- eindeutige ID;
+- Inhalt oder strukturierte Aussage;
+- Quelle bzw. Herkunftsreferenz;
+- Erstellungs- und Änderungszeitpunkt;
+- zugehöriger Kontext und Datenbereich;
+- Datenklassifizierung gemäß Abschnitt 4.5;
+- epistemischer Status gemäß Abschnitt 8.1: FAKT, EINSCHÄTZUNG oder
+  SPEKULATION;
+- Bestätigungsstatus und gegebenenfalls bestätigende Nutzerhandlung;
+- Gültigkeitszeitraum oder Hinweis auf mögliche Veraltung;
+- Verknüpfungen zu Projekten, Personen, Aufgaben oder anderen Einträgen.
+
+Eine aus Mustern abgeleitete Vermutung darf nicht stillschweigend zu einem
+Fakt werden. Eine Bestätigung durch den Nutzer muss nachvollziehbar sein.
+Wenn die Herkunft einer Erinnerung nicht mehr ermittelt werden kann, muss
+Trinity dies kenntlich machen, statt eine scheinbar sichere Quelle zu
+behaupten.
+
+### 36.5 Widersprüche, Aktualisierung und Löschung
+
+- Widersprüchliche Angaben werden erkannt und nicht ohne Beleg willkürlich
+  überschrieben.
+- Bei zeitlich veränderlichen Angaben soll zwischen früherem und aktuellem
+  Stand unterschieden werden.
+- Änderungen wichtiger Erinnerungen müssen nachvollziehbar und soweit
+  möglich einzeln rücknehmbar sein.
+- Der Nutzer kann einzelne Erinnerungen, Beziehungen oder ganze
+  Memory-Bereiche prüfen, korrigieren und löschen.
+- Abgeleitete Zusammenfassungen, Graph-Einträge, Suchindizes und Caches
+  müssen eine Löschung oder Korrektur berücksichtigen, soweit sie auf den
+  betroffenen Eintrag zurückgehen.
+- Die Behandlung von Backups und bereits exportierten Kopien muss
+  transparent beschrieben werden; eine Löschung in der aktiven Instanz darf
+  nicht fälschlich als rückwirkende Löschung jeder externen Kopie dargestellt
+  werden.
+- Ungeklärte oder unsichere Erinnerungen können zur Bestätigung vorgelegt
+  oder von der automatischen Verwendung ausgeschlossen werden.
+
+Die bestehenden besonderen Regeln für Fakten-Dateien und den Schlafzyklus in
+Abschnitt 11.6 bleiben bestehen. Zusammenfassungen oder Graph-Indizes dürfen
+Originalfakten nicht unbemerkt ersetzen.
+
+### 36.6 Retrieval und Nutzung
+
+Bei einer Anfrage soll Trinity zunächst den benötigten Kontext und die
+relevanten Datenräume bestimmen. Anschließend werden nur passende und
+berechtigte Informationen abgerufen.
+
+- Retrieval wird nach Nutzer, Kontext, Projekt, Datenklasse und Quelle
+  begrenzt.
+- Berechtigungs- und Datenraumprüfungen erfolgen vor der Übergabe von
+  Inhalten an ein Modell.
+- Es werden möglichst nur die für die konkrete Aufgabe erforderlichen
+  Ausschnitte geladen.
+- Bei wichtigen Aussagen soll Trinity auf die zugrunde liegende Erinnerung,
+  Datei oder Quelle verweisen können.
+- Bei mehreren möglichen Treffern oder widersprüchlichen Informationen soll
+  Trinity die Unsicherheit kenntlich machen.
+- Externe Modellaufrufe unterliegen vollständig der Datenschleuse aus
+  Abschnitt 4.5. Ein lokaler Speicher macht eine spätere Cloud-Übertragung
+  nicht automatisch zulässig.
+
+## 37. Personal Context – persönliche Kontexte und Lebensbereiche
+
+### 37.1 Zweck
+
+Trinity soll Informationen nicht nur nach Dateien und Gesprächen, sondern
+auch nach ihrem jeweiligen Verwendungskontext organisieren können. Dadurch
+soll der Hauptagent erkennen, welche Informationen für eine Aufgabe
+relevant sind und welche bewusst außen vor bleiben müssen.
+
+Ein Kontext ist eine kontrollierte Zusammenstellung aus Zweck, relevanten
+Projekten, zulässigen Datenquellen, Präferenzen, Agenten und gegebenenfalls
+Ansichts- oder Arbeitsregeln. Ein Kontext ist keine neue Identität und
+verleiht keine zusätzlichen Berechtigungen.
+
+### 37.2 Mögliche persönliche Kontexte
+
+Der Nutzer kann beispielsweise folgende Kontexte einrichten:
+
+- **Privat:** persönliche Angelegenheiten und private Organisation;
+- **Projekte:** ein bestimmtes eigenes Vorhaben;
+- **Lernen:** Lernziele, Materialien und Lernfortschritt;
+- **Kreativ:** Ideen, Entwürfe und kreative Arbeit;
+- **Alltag:** freigegebene Termine, Routinen und wiederkehrende Aufgaben;
+- **System:** Verwaltung, Diagnose und Weiterentwicklung der eigenen
+  Trinity-Instanz.
+
+Diese Kontexte sind Beispiele und keine verpflichtende Standardstruktur.
+Der Nutzer kann sie umbenennen, zusammenfassen, ergänzen oder deaktivieren.
+
+Der organisationsgebundene Work Context bleibt davon getrennt und folgt den
+Abschnitten 15–18. Ein privater Kontext darf nicht durch bloße Umbenennung
+oder durch einen Kontextwechsel zu einem Work Context werden.
+
+### 37.3 Kontextauswahl und Kontextvorschläge
+
+Trinity darf einen passenden Kontext anhand ausdrücklich aktiver Projekte,
+der aktuellen Aufgabe oder vom Nutzer freigegebener Signale vorschlagen.
+
+- Eine manuelle Kontextauswahl hat Vorrang vor einer automatischen
+  Vermutung.
+- Der aktive Kontext muss in der Oberfläche erkennbar sein.
+- Trinity soll bei relevanter Unsicherheit nachfragen oder mehrere passende
+  Kontexte nennen.
+- Automatische Kontextvorschläge dürfen nicht eigenständig neue
+  Datenquellen aktivieren.
+- Standort-, Kamera-, Mikrofon-, Bildschirm- oder andere Sensorinformationen
+  dürfen nur verwendet werden, wenn der jeweilige Zugriff ausdrücklich
+  eingerichtet und freigegeben wurde.
+- Der Nutzer kann automatische Kontextvorschläge jederzeit deaktivieren.
+
+### 37.4 Trennung und Schutz vor Kontextvermischung
+
+- Ein Kontextwechsel ändert nicht automatisch die Berechtigungen eines
+  Agenten oder einer Datenquelle.
+- Ein privates Projekt wird nicht automatisch in einem anderen privaten
+  Kontext oder im Work Context sichtbar.
+- Private Inhalte dürfen nicht unbeabsichtigt in Antworten, Dokumente,
+  Aufgaben oder Nachrichten eines anderen Kontextes einfließen.
+- Der Retrieval-Prozess muss die zulässigen Datenräume vor der
+  Modellverarbeitung begrenzen.
+- Bei einem Kontextwechsel bleiben vorherige Unterhaltungen nachvollziehbar,
+  werden aber nicht automatisch vollständig als neuer Arbeitskontext
+  übernommen.
+
+### 37.5 Bewusster kontextübergreifender Transfer
+
+Wenn Informationen aus einem Kontext in einen anderen übernommen werden
+sollen, muss Trinity Quelle, Zielkontext und betroffene Datenklasse
+berücksichtigen.
+
+Bei sensiblen oder vertraulichen Inhalten ist eine ausdrückliche Freigabe
+notwendig. Für Transfers in einen Work Context gelten zusätzlich die
+Organisationsregeln und die Grenzen aus den Abschnitten 15–18.
+
+## 38. Personal Awareness – proaktive und situationsbezogene Assistenz
+
+### 38.1 Ziel
+
+Trinity soll den Nutzer auf Wunsch nicht nur reaktiv unterstützen, sondern
+relevante Informationen und nächste Schritte rechtzeitig sichtbar machen.
+Die proaktive Assistenz soll aus freigegebenen Aufgaben, Projekten,
+Terminen, Erinnerungen und Systemereignissen entstehen.
+
+Sie soll dem Nutzer Arbeit abnehmen, nicht permanent Aufmerksamkeit
+beanspruchen.
+
+### 38.2 Zulässige Auslöser
+
+Mögliche Auslöser sind:
+
+- ein vom Nutzer gesetzter Termin oder eine Frist nähert sich;
+- eine Aufgabe ist blockiert oder wartet auf eine Information;
+- ein Projekt hat einen längeren Stillstand, sofern Projektbeobachtung
+  aktiviert wurde;
+- ein wiederkehrender Ablauf steht an;
+- eine freigegebene Quelle enthält eine für ein aktives Vorhaben relevante
+  neue Information;
+- ein Agent benötigt eine notwendige Entscheidung oder Freigabe;
+- ein technisches Problem beeinträchtigt eine laufende Aufgabe.
+
+Trinity darf nur die dafür ausdrücklich aktivierten Datenquellen und
+Ereignisse auswerten. Eine allgemeine Erlaubnis zur proaktiven Assistenz ist
+keine Erlaubnis, beliebige private Konten, Dateien oder Sensoren zu
+überwachen.
+
+### 38.3 Priorisierung und Benachrichtigungsdisziplin
+
+Jeder proaktive Hinweis soll nach Relevanz, Dringlichkeit, Verlässlichkeit
+und möglicher Auswirkung priorisiert werden.
+
+- Kritische System- oder Aufgabenprobleme werden von gewöhnlichen
+  Erinnerungen unterschieden.
+- Wiederkehrende Hinweise können gebündelt statt einzeln zugestellt werden.
+- Ruhezeiten, Kanäle, Häufigkeit und maximale Benachrichtigungsmenge sind
+  konfigurierbar.
+- Ein Hinweis soll erklären, wodurch er ausgelöst wurde und auf welchen
+  freigegebenen Informationen er beruht.
+- Veraltete, erledigte oder nicht mehr relevante Hinweise werden verworfen
+  oder entsprechend gekennzeichnet.
+- Der Nutzer kann Hinweise als hilfreich, unnötig oder falsch markieren.
+  Solches Feedback darf als Präferenzsignal dienen, ändert aber nicht
+  automatisch dauerhaft die grundlegenden Einstellungen.
+
+### 38.4 Trennung von Hinweis und Handlung
+
+Ein proaktiver Hinweis ist keine Ausführungsfreigabe.
+
+Trinity darf einen nächsten Schritt empfehlen oder vorbereiten. Eine
+Genehmigungspflicht nach Abschnitt 3 und Regel ④ bleibt davon unberührt.
+Insbesondere darf Trinity aufgrund einer Erinnerung oder eines erkannten
+Musters nicht eigenständig Nachrichten versenden, Termine verbindlich
+ändern, Geld ausgeben, Verträge abschließen oder andere externe Aktionen
+vornehmen.
+
+### 38.5 Nutzerkontrolle
+
+Der Nutzer kann Proaktivität pro Datenquelle, Themenbereich, Projekt,
+Zeitraum und Benachrichtigungskanal einstellen. Es muss eine zentrale
+Möglichkeit geben, proaktive Hinweise vollständig zu pausieren oder
+abzuschalten.
+
+Der Tageszyklus aus Abschnitt 11.6 bleibt maßgeblich. Proaktive Funktionen
+dürfen den Schlaf- oder Standby-Modus nicht stillschweigend umgehen.
+
+## 39. Persönliche Ziele, Projekte und Aufgaben
+
+### 39.1 Ziel
+
+Trinity soll private Vorhaben von einer groben Absicht bis zur konkreten
+Umsetzung begleiten können. Dafür sollen Ziele, Projekte, Aufgaben,
+Abhängigkeiten und Fortschritt in einer zusammenhängenden Struktur
+verwaltet werden.
+
+Die vorhandene Task- und Workflow-Architektur aus Abschnitt 17 kann dafür
+wiederverwendet werden. Private Aufgaben erhalten jedoch einen eigenen
+persönlichen Scope und dürfen nicht in Organisations- oder Work-Datenräume
+übergehen.
+
+### 39.2 Unterschiedliche Objekttypen
+
+Das persönliche Planungssystem soll mindestens unterscheiden zwischen:
+
+- **Lebensbereich:** ein längerfristiger Bereich, den der Nutzer organisieren
+  möchte, beispielsweise Lernen oder private Projekte;
+- **Ziel:** ein gewünschter Zustand oder ein konkretes Ergebnis;
+- **Projekt:** ein zeitlich oder sachlich abgegrenztes Vorhaben;
+- **Meilenstein:** ein überprüfbarer Zwischenstand;
+- **Aufgabe:** ein konkreter nächster Arbeitsschritt;
+- **Routine:** eine wiederkehrende, vom Nutzer definierte Tätigkeit;
+- **Review:** eine geplante Überprüfung von Fortschritt, Hindernissen und
+  weiteren Schritten.
+
+Diese Objekte sollen miteinander verknüpft sein, aber nicht zu einer
+unübersichtlichen Pflicht-Hierarchie führen.
+
+### 39.3 Vom Ziel zum umsetzbaren Plan
+
+Auf Wunsch des Nutzers kann Trinity ein Ziel strukturieren und einen
+Umsetzungsvorschlag erstellen.
+
+Der Vorschlag kann enthalten:
+
+- gewünschtes Ergebnis und Erfolgskriterien;
+- offene Fragen und notwendige Annahmen;
+- Teilziele und Meilensteine;
+- Aufgaben und Abhängigkeiten;
+- benötigte Informationen, Werkzeuge und Ressourcen;
+- grobe Zeit- und Aufwandsschätzung mit Unsicherheiten;
+- Risiken, Hindernisse und mögliche Alternativen;
+- Punkte, an denen eine Nutzerentscheidung erforderlich ist.
+
+Trinity soll unklare Ziele nicht mit erfundenen Details auffüllen. Es soll
+zwischen notwendigen Rückfragen und ausdrücklich gekennzeichneten
+Planungsannahmen unterscheiden.
+
+### 39.4 Fortschritt und Anpassung
+
+- Fortschritt wird anhand tatsächlicher Aufgabenstände, bestätigter
+  Ergebnisse oder nachvollziehbarer Belege aktualisiert.
+- Eine bloß vorgeschlagene oder gestartete Aufgabe gilt nicht als erledigt.
+- Verzögerungen, Abhängigkeiten und Hindernisse werden sichtbar gemacht.
+- Trinity darf alternative Pläne vorschlagen, wenn Voraussetzungen sich
+  ändern.
+- Wesentliche Änderungen an Ziel, Umfang, Zeitrahmen oder Priorität werden
+  dem Nutzer vorgelegt.
+- Abgeschlossene Projekte können mit Ergebnissen, Entscheidungen und
+  offenen Restpunkten archiviert werden.
+
+### 39.5 Autonomie und persönliche Prioritäten
+
+Die Ausführung persönlicher Aufgaben folgt dem Autonomie- und
+Genehmigungsmodell aus Abschnitt 3. Langfristige Ziele sind kein pauschaler
+Handlungsauftrag.
+
+Trinity darf Vorschläge zur Reihenfolge und Priorisierung machen. Es darf
+aber nicht eigenständig festlegen, welche persönlichen Lebensziele für den
+Nutzer wichtiger sind, oder neue Ziele als verbindlich anlegen.
+
+## 40. Personal Knowledge Center – persönliche Wissenszentrale
+
+### 40.1 Zweck
+
+Die Wissenszentrale soll freigegebene persönliche Informationen aus
+unterschiedlichen Quellen auffindbar und im passenden Kontext nutzbar
+machen. Sie ergänzt das Memory-System aus Abschnitt 36 und ersetzt weder
+die ursprünglichen Dateien noch die bestehenden Speicherregeln.
+
+### 40.2 Mögliche Quellen
+
+Je nach implementiertem Connector und ausdrücklicher Nutzerfreigabe können
+unter anderem folgende Quellen eingebunden werden:
+
+- lokale Dokumente und Projektordner;
+- PDFs, Textdateien, Tabellen und Präsentationen;
+- Bilder, Screenshots und gescannte Unterlagen;
+- Audioaufnahmen und daraus erzeugte Transkripte;
+- vom Nutzer gespeicherte Webseiten und Webquellen;
+- Notizen und persönliche Wissenssammlungen;
+- ausgewählte E-Mail-, Kalender- oder andere Kontodaten über separate
+  Integrationen.
+
+Die bloße Auflistung einer Quelle bedeutet nicht, dass ein entsprechender
+Connector bereits existiert. Insbesondere bleiben E-Mail- und
+Daily-Briefing-Funktionen gemäß Abschnitt 7.3 außerhalb von Trinity 1.0.
+
+### 40.3 Import- und Verarbeitungsablauf
+
+Jede Quelle durchläuft einen nachvollziehbaren Ablauf:
+
+1. Quelle und Eigentümer erkennen.
+2. Angeforderten Zugriff und Datenklasse prüfen.
+3. Original oder stabile Quellenreferenz sichern, ohne die Quelldatei
+   unbeabsichtigt zu verändern.
+4. Inhalt und Metadaten extrahieren.
+5. Extraktion auf Fehler und Vollständigkeit prüfen, soweit möglich.
+6. Index, Zusammenfassung oder Verknüpfungen als abgeleitete Daten
+   kennzeichnen.
+7. Quelle im Such- und Memory-System auffindbar machen.
+8. Änderungen, Widerruf und Löschung nach den festgelegten Regeln
+   nachvollziehen.
+
+Die Originalquelle bleibt von einer KI-generierten Zusammenfassung
+unterscheidbar. Eine fehlerhafte Extraktion darf nicht stillschweigend als
+verlässliche Originalinformation behandelt werden.
+
+### 40.4 Suche und Quellenbelege
+
+Der Nutzer soll Fragen in natürlicher Sprache stellen können, ohne den
+exakten Dateinamen oder Speicherort kennen zu müssen.
+
+- Semantische Suche ergänzt die klassische Suche nach Dateiname, Pfad,
+  Datum und Metadaten.
+- Ergebnisse sollen relevante Ausschnitte und die zugehörige Originalquelle
+  anzeigen.
+- Trinity soll zwischen direkt gefundenem Inhalt und eigener
+  Schlussfolgerung unterscheiden.
+- Bei wichtigen Aussagen muss ein Rücksprung zur Originalquelle möglich
+  sein, soweit die Quelle verfügbar und der Zugriff erlaubt ist.
+- Bei unvollständigen, veralteten oder schlecht lesbaren Quellen muss die
+  Einschränkung sichtbar bleiben.
+
+### 40.5 Connector- und Schreibrechte
+
+Jede externe oder lokale Quelle erhält einen eigenen Berechtigungsumfang.
+Lesen, Suchen, Erstellen, Ändern, Löschen und Versenden sind getrennte
+Rechte. Eine reine Lesefreigabe gestattet keine Schreib- oder
+Kommunikationsaktion.
+
+Neue Konten, Datenquellen oder Berechtigungen werden nicht automatisch
+aktiviert. Externe Datenwege und Modellaufrufe unterliegen der
+Datenschleuse aus Abschnitt 4.5.
+
+## 41. Personal Learning – Lernen und persönliche Weiterentwicklung
+
+### 41.1 Ziel
+
+Trinity soll den Nutzer auf Wunsch beim systematischen Aufbau von Wissen
+und Fähigkeiten unterstützen. Es soll Lerninhalte, Lernziele und
+Fortschritte in einen persönlichen Zusammenhang bringen können.
+
+Der Lernbereich ergänzt das in Abschnitt 11.3 vorgesehene Karriere- und
+Lernprogramm. Er ist keine automatische Bewertung des allgemeinen
+Leistungsvermögens oder der persönlichen Eignung.
+
+### 41.2 Persönliches Lernprofil
+
+Ein Lernprofil kann – soweit der Nutzer dies möchte – enthalten:
+
+- vom Nutzer definierte Lernziele;
+- vorhandene Kenntnisse und vom Nutzer bestätigte Vorkenntnisse;
+- Themen und Teilkompetenzen;
+- bevorzugte Erklärungs- und Übungsformen;
+- verfügbare Lernzeit und Rahmenbedingungen;
+- bearbeitete Aufgaben und nachgewiesene Lernfortschritte;
+- offene Fragen und bekannte Wissenslücken.
+
+Unsichere Einschätzungen des Kenntnisstands müssen als solche markiert
+werden. Sie dürfen nicht als dauerhafte Eigenschaft des Nutzers gespeichert
+werden.
+
+### 41.3 Lernplanung und Übung
+
+Trinity kann auf ausdrückliche Anfrage:
+
+- Lernziele in Themen und Teilkompetenzen aufteilen;
+- einen realistischen Lernplan vorschlagen;
+- Lernmaterialien strukturieren und zusammenfassen;
+- Erklärungen an den bekannten Wissensstand anpassen;
+- Übungsaufgaben und Selbsttests erstellen;
+- Wiederholungen und Wissensabfragen planen;
+- alternative Erklärungen anbieten, wenn ein Thema nicht verstanden wird;
+- den Lernfortschritt anhand bearbeiteter und überprüfbarer Aufgaben
+  darstellen.
+
+Lernpläne bleiben veränderbar. Verpasste Termine dürfen nicht automatisch
+als mangelnde Motivation oder fehlende Fähigkeit interpretiert werden.
+
+### 41.4 Qualität und Grenzen
+
+- Fachliche Aussagen und Lernmaterialien müssen bei Bedarf mit Quellen
+  versehen werden.
+- Trinity muss zwischen einer Erklärung, einer Übungsantwort und einer
+  verifizierten Bewertung unterscheiden.
+- Ergebnisse aus Selbsttests sind Hinweise auf den aktuellen Lernstand,
+  keine umfassende oder amtliche Kompetenzfeststellung.
+- Schulische, berufliche oder offizielle Prüfungsanforderungen dürfen nicht
+  erfunden werden.
+- Für minderjährige Nutzer gelten zusätzlich der Junior-Modus und die
+  rechtlichen bzw. fachlichen Grenzen aus Abschnitt 8.4.
+
+## 42. Personal Decision Support – persönliche Entscheidungsunterstützung
+
+### 42.1 Ziel
+
+Trinity soll dem Nutzer bei komplexeren Entscheidungen helfen, indem es
+Informationen ordnet, Alternativen vergleicht, Annahmen sichtbar macht und
+mögliche Folgen strukturiert darstellt.
+
+Es soll die Qualität der Entscheidungsgrundlage verbessern. Die Entscheidung
+selbst bleibt beim Nutzer.
+
+### 42.2 Struktur einer Entscheidung
+
+Ein Entscheidungsdatensatz kann enthalten:
+
+- die konkrete Fragestellung;
+- das gewünschte Ergebnis;
+- relevante persönliche Rahmenbedingungen, sofern freigegeben;
+- mögliche Handlungsoptionen;
+- bekannte Fakten und Quellen;
+- Annahmen und fehlende Informationen;
+- kurz- und langfristige Vor- und Nachteile;
+- Kosten, Aufwand und Risiken, soweit belastbar abschätzbar;
+- mögliche Abhängigkeiten und Nebenwirkungen;
+- Unsicherheiten und offene Fragen;
+- die vom Nutzer getroffene Entscheidung und deren Zeitpunkt;
+- einen späteren Review-Termin oder das tatsächlich beobachtete Ergebnis.
+
+### 42.3 Vergleich und Darstellung
+
+Trinity soll Alternativen anhand derselben Kriterien vergleichen und
+sichtbar machen, wenn Daten fehlen oder Kriterien unterschiedlich gewichtet
+werden.
+
+- Nutzerziele und Gewichtungen müssen vom Nutzer stammen oder ausdrücklich
+  als Annahme gekennzeichnet sein.
+- Fakten, Einschätzungen und Spekulationen werden gemäß Abschnitt 8.1
+  getrennt.
+- Bei relevanten Entscheidungen sollen Gegenargumente und Nachteile der
+  bevorzugten Option mit dargestellt werden.
+- Eine Empfehlung muss begründen, welche Kriterien dafür ausschlaggebend
+  waren.
+- Ändern sich wichtige Annahmen, soll Trinity kenntlich machen, dass eine
+  frühere Einschätzung möglicherweise nicht mehr gilt.
+
+### 42.4 Lernen aus vergangenen Entscheidungen
+
+Auf Wunsch kann Trinity frühere Entscheidungen mit später beobachteten
+Ergebnissen vergleichen. Ziel ist, dem Nutzer wiederkehrende Muster,
+Fehleinschätzungen und hilfreiche Kriterien sichtbar zu machen.
+
+Dies ergänzt die Entscheidungs-Archäologie aus Abschnitt 11.3. Aus einzelnen
+Entscheidungen dürfen keine ungesicherten Aussagen über Persönlichkeit,
+Intelligenz, psychische Verfassung oder dauerhafte Eignung abgeleitet werden.
+
+### 42.5 Grenzen
+
+Trinity darf eine Entscheidung nicht als objektiv richtig darstellen, wenn
+sie von persönlichen Wertungen, unsicheren Prognosen oder unvollständigen
+Daten abhängt.
+
+Es ersetzt keine qualifizierte Rechts-, Steuer-, Finanz- oder medizinische
+Beratung und trifft keine verbindlichen Entscheidungen in diesen Bereichen.
+Externe Aktionen, die aus einer Entscheidung folgen, unterliegen weiterhin
+den Freigaberegeln aus Abschnitt 3 und den jeweiligen Funktionsregeln.
+
+## 43. Personal Timeline und persönliches Szenariomodell
+
+### 43.1 Personal Timeline
+
+Trinity soll auf Wunsch eine persönliche Zeitleiste wichtiger, freigegebener
+Ereignisse und Entwicklungen bereitstellen können.
+
+Mögliche Inhalte:
+
+- Projektstarts und Meilensteine;
+- wichtige Entscheidungen und ihre Begründungen;
+- bestätigte Ziele und Änderungen von Prioritäten;
+- abgeschlossene Lernabschnitte;
+- ausgewählte persönliche Ereignisse;
+- Änderungen an wichtigen Konzepten und Ideen;
+- Ergebnisse, die für spätere Vorhaben relevant sind.
+
+Die Zeitleiste ist eine kuratierbare Ansicht vorhandener Informationen,
+keine lückenlose Aufzeichnung des Lebens. Sie darf nur freigegebene Quellen
+verwenden.
+
+### 43.2 Entwicklung von Ideen und Projekten
+
+Trinity soll frühere Versionen wichtiger Ideen, Projektpläne und
+Entscheidungen nachvollziehbar gegenüberstellen können.
+
+Der Nutzer kann beispielsweise fragen, wie sich ein Konzept über die Zeit
+verändert hat, welche Annahmen ersetzt wurden und aus welchen Gründen eine
+Entscheidung getroffen wurde.
+
+Versionen dürfen nicht stillschweigend überschrieben werden, sofern sie
+für die Nachvollziehbarkeit relevant sind. Die Aufbewahrung und Löschung
+bleiben nutzerkontrolliert.
+
+### 43.3 Persönliches Szenariomodell (Digital-Twin-Konzept)
+
+Langfristig kann Trinity ein begrenztes persönliches Szenariomodell
+bereitstellen. Dieses kann freigegebene Ziele, Ressourcen, Präferenzen,
+Rahmenbedingungen und Projektstände nutzen, um mögliche Entwicklungen
+verschiedener Handlungsoptionen zu vergleichen.
+
+Beispiele:
+
+- Wie verändern sich Zeit- und Ressourcenbedarf bei einem anderen
+  Projektumfang?
+- Welche Folgen könnten unterschiedliche Lern- oder Arbeitspläne haben?
+- Welche Abhängigkeiten entstehen, wenn ein Vorhaben vorgezogen wird?
+- Welche Alternativen bleiben, wenn eine wichtige Voraussetzung entfällt?
+
+Das Szenariomodell ist ausdrücklich **keine digitale Kopie des Menschen**.
+Es bildet nur ausgewählte und unvollständige Informationen sowie
+vereinfachte Annahmen ab. Seine Ergebnisse sind Szenarien, keine sicheren
+Vorhersagen.
+
+### 43.4 Transparenz und Kontrolle
+
+- Trinity zeigt an, welche Daten und Annahmen in ein Szenario eingeflossen
+  sind.
+- Der Nutzer kann Annahmen ändern, Ergebnisse neu berechnen lassen oder
+  das Szenariomodell deaktivieren.
+- Nicht freigegebene Datenquellen dürfen nicht stillschweigend einbezogen
+  werden.
+- Szenarien dürfen nicht ohne gesonderte Freigabe an Dritte oder
+  Organisationen weitergegeben werden.
+- Das Modell darf keine Entscheidungen im Namen des Nutzers treffen.
+
+## 44. Personal Data Vault – persönliche Datenhoheit und Verwaltung
+
+### 44.1 Grundidee
+
+Der Personal Data Vault bezeichnet die logische Schutz- und
+Verwaltungsschicht für die persönlichen Daten der Trinity-Instanz. Er muss
+nicht zwingend eine zusätzliche physische Datenbank darstellen. Bestehende
+Speicher wie das Vault aus Abschnitt 4.2 können darunter weiterverwendet
+werden.
+
+Ziel ist, dass der Nutzer versteht und kontrolliert, welche Daten Trinity
+besitzt bzw. verarbeitet, wo sie liegen, welche Module darauf zugreifen
+können und welche abgeleiteten Daten daraus entstehen.
+
+### 44.2 Datenarten unterscheiden
+
+Die Verwaltung soll mindestens unterscheiden zwischen:
+
+- **Originaldaten:** vom Nutzer gespeicherte oder eingebundene Dateien und
+  Inhalte;
+- **Memory-Daten:** bewusst gespeicherte Erinnerungen und strukturierte
+  persönliche Informationen;
+- **abgeleiteten Daten:** Extraktionen, Zusammenfassungen, Embeddings,
+  Suchindizes und Graph-Beziehungen;
+- **temporären Daten:** Zwischenstände, Cache-Inhalte und kurzlebiger
+  Aufgabenkontext;
+- **Konfigurationen:** persönliche Einstellungen, Agentenprofile und
+  Workflows;
+- **Zugangsdaten:** API-Keys, Tokens und andere Geheimnisse gemäß Abschnitt
+  4.4.
+
+Diese Datenarten können unterschiedliche Aufbewahrungs-, Export- und
+Löschregeln benötigen.
+
+### 44.3 Zugriffe und Datenflüsse
+
+Der Nutzer soll zentral nachvollziehen können:
+
+- welche Datenquellen verbunden sind;
+- welche Module und Agenten auf welche Bereiche zugreifen dürfen;
+- welche Datenklassen freigegeben sind;
+- welche externen Übertragungen stattgefunden haben;
+- welche abgeleiteten Indizes und Caches bestehen;
+- welche Berechtigungen aktiv sind und wann sie erteilt wurden.
+
+Die Anzeige muss verständlich bleiben. Technische Details und vollständige
+Audit-Informationen können in einer erweiterten Ansicht zugänglich sein.
+
+### 44.4 Export, Migration und Wiederherstellung
+
+Die persönliche Instanz soll langfristig auf andere Hardware oder eine
+neue Installation übertragen werden können.
+
+Ein vollständiger Datenexport soll – soweit technisch und lizenzrechtlich
+möglich – mindestens umfassen:
+
+- persönliche Memory-Daten und deren Quellenverweise;
+- eigene Dokumente bzw. Referenzen auf eingebundene Originaldaten;
+- persönliche Projekte, Ziele, Aufgaben und Workflows;
+- eigene Agenten- und Verhaltenseinstellungen;
+- Konfigurationen und Datenbankschemata, soweit erforderlich;
+- eine verständliche Übersicht externer Abhängigkeiten.
+
+Geheime Zugangsdaten werden nicht ungeschützt exportiert. Sie benötigen
+separate geschützte Migrations- und Wiederherstellungsverfahren gemäß
+Abschnitt 4.4.
+
+Vor einer Migration muss Trinity prüfen, welche Inhalte tatsächlich
+übertragen werden, welche Pfade angepasst werden müssen und welche
+Komponenten auf dem Zielgerät fehlen. Nach der Migration sollen Integrität,
+Vollständigkeit und Funktion anhand nachvollziehbarer Prüfungen kontrolliert
+werden.
+
+### 44.5 Keine künstliche Datenbindung
+
+Die Nutzung einer lokal erworbenen Trinity-Version darf nicht davon abhängig
+sein, dass persönliche Daten dauerhaft auf Servern des Herstellers liegen.
+
+Ein optionaler Synchronisations- oder Hostingdienst darf die lokale
+Datenhoheit nicht aufheben. Kündigung, Lizenzwechsel oder Ende eines
+optionalen Dienstes dürfen nicht zur Vernichtung oder willkürlichen Sperrung
+persönlicher Daten führen. Dies ergänzt die Lizenz- und Datenhoheitsregeln
+aus Abschnitt 32.
+
+## 45. Qualität und Abnahme der persönlichen KI-Funktionen
+
+### 45.1 Grundsatz
+
+Die Qualität von Trinity Personal wird an tatsächlichem Nutzen,
+Zuverlässigkeit und Nutzerkontrolle gemessen. Die Zahl gespeicherter
+Erinnerungen, Agenten, Benachrichtigungen oder automatisierter Aktionen ist
+für sich genommen kein Qualitätsnachweis.
+
+Die bestehenden Kriterien aus Abschnitt 33.6 bleiben bestehen und werden
+für die langfristigen Personal-KI-Funktionen wie folgt konkretisiert.
+
+### 45.2 Memory-Qualität
+
+Zu prüfen sind mindestens:
+
+- ob gespeicherte Erinnerungen auf eine nachvollziehbare Quelle
+  zurückgeführt werden können;
+- ob FAKT, EINSCHÄTZUNG und SPEKULATION korrekt getrennt bleiben;
+- ob widersprüchliche oder veraltete Einträge erkannt werden;
+- ob relevante Erinnerungen bei passenden Anfragen gefunden werden;
+- ob irrelevante oder nicht freigegebene Inhalte ausgeschlossen bleiben;
+- ob Korrekturen und Löschungen in abgeleiteten Strukturen berücksichtigt
+  werden;
+- ob Memory-Abrufe keine Datenraum- oder Kontextgrenzen verletzen.
+
+### 45.3 Kontext- und Datenschutzqualität
+
+Zu prüfen sind mindestens:
+
+- korrekte Anzeige des aktiven Kontextes;
+- Möglichkeit zur manuellen Korrektur;
+- keine automatische Erweiterung von Datenquellen oder Berechtigungen;
+- keine ungewollte Übernahme privater Informationen in andere Kontexte;
+- korrekte Anwendung der Datenklassifizierung vor Modellaufrufen;
+- nachvollziehbare Herkunft der verwendeten Kontextinformationen.
+
+Für die Tests auf Datenraum- und Berechtigungsverletzungen gilt als Zielwert
+null unberechtigte Zugriffe oder Übertragungen.
+
+### 45.4 Qualität proaktiver Funktionen
+
+Zu prüfen sind mindestens:
+
+- Relevanz und sachliche Richtigkeit der Hinweise;
+- korrekte Erkennung erledigter oder veralteter Aufgaben;
+- Einhaltung von Ruhezeiten und Benachrichtigungslimits;
+- Nachvollziehbarkeit der jeweiligen Auslöser;
+- keine Ausführung genehmigungspflichtiger Aktionen aus einem bloßen
+  Hinweis heraus;
+- einfache Pausierung und vollständige Deaktivierung.
+
+### 45.5 Aufgaben-, Lern- und Entscheidungsqualität
+
+Zu prüfen sind mindestens:
+
+- nachvollziehbare Ziel- und Aufgabenzerlegung;
+- korrekte Abbildung von Abhängigkeiten und Status;
+- keine fälschlich als abgeschlossen dargestellten Aufgaben;
+- Lerninhalte und Übungen passen zur ausdrücklich genannten Zielsetzung;
+- Wissensstand und Fortschritt werden nicht als sicher dargestellt, wenn
+  die Belege dafür fehlen;
+- Entscheidungsvergleiche zeigen Quellen, Annahmen und Unsicherheiten;
+- Empfehlungen unterscheiden sich klar von Entscheidungen des Nutzers.
+
+### 45.6 Messung und Privatsphäre
+
+Qualitätsmessungen sollen soweit möglich lokal in der persönlichen Instanz
+stattfinden. Eine Übermittlung von Nutzungs- oder Qualitätsdaten an den
+Hersteller erfolgt nicht stillschweigend und benötigt eine eigene
+Datenschutz- und Einwilligungsgrundlage.
+
+Tests müssen repräsentative Alltagssituationen, Fehlerfälle, widersprüchliche
+Erinnerungen, Kontextwechsel, widerrufene Berechtigungen und Unterbrechungen
+laufender Aufgaben abdecken.
+
+### 45.7 Freigabeprinzip
+
+Eine neue Personal-KI-Funktion wird erst dann als IMPLEMENTIERT geführt,
+wenn die Anforderungen aus Abschnitt 33.5 erfüllt und die für den jeweiligen
+Bereich relevanten Prüfungen aus diesem Abschnitt bestanden sind.
+
+Konzeptionelle Funktionen bleiben GEPLANT oder VISION. Ein erfolgreicher
+Einzelfall oder eine optisch fertige Oberfläche genügt nicht als Nachweis
+für zuverlässiges Verhalten im Alltag.
