@@ -14,8 +14,11 @@
   // darum ist in Work die Eingabe gesperrt.
   const LOCK_HINT = "Gespräche laufen nur im Personal-Kontext";
 
-  function create({ bar, panel, band, input, sendBtn, onChange, onSwitch } = {}) {
+  // 2026-11-21 (Zieldatei 37, PROTOTYP): Lebensbereich innerhalb von Personal. Die Auswahl meldet nur den Wunsch
+  // (onArea -> area_set); was gilt, kommt vom Backend mit context_info (showAreas). Ohne Bereiche oder in Work versteckt.
+  function create({ bar, panel, band, input, sendBtn, areaSelect, onChange, onSwitch, onArea } = {}) {
     let ctx = "personal";
+    let areaInfo = { area: "", areas: [] };
     const buttons = bar ? [...bar.querySelectorAll("[data-ctx]")] : [];
     const placeholder = input ? input.placeholder : "";
 
@@ -30,8 +33,29 @@
         input.placeholder = work ? LOCK_HINT : placeholder;
       }
       if (sendBtn) sendBtn.disabled = work;
+      renderAreas();
       onChange?.(ctx);
       return ctx;
+    }
+
+    function renderAreas() {
+      if (!areaSelect) return;
+      const usable = (areaInfo.areas || []).filter((a) => a.enabled !== false);
+      areaSelect.hidden = ctx !== "personal" || !usable.length;
+      const doc = areaSelect.ownerDocument;
+      const options = [{ id: "", label: "Allgemein" }, ...usable].map((a) => {
+        const opt = doc.createElement("option");
+        opt.value = a.id;
+        opt.textContent = a.label;   // textContent: Namen schreibt der Nutzer, nie als HTML
+        return opt;
+      });
+      areaSelect.replaceChildren(...options);
+      areaSelect.value = areaInfo.area || "";
+    }
+
+    function showAreas(info) {
+      if (info) areaInfo = { area: info.area || "", areas: Array.isArray(info.areas) ? info.areas : [] };
+      renderAreas();   // ohne info: abgelehnter Wechsel, Auswahl springt auf den gültigen Bereich zurück
     }
 
     // Nutzerwechsel: anzeigen und ans Backend melden; apply() übernimmt nur die Bestätigung des Backends
@@ -42,12 +66,14 @@
     }
 
     for (const b of buttons) b.addEventListener("click", () => choose(b.dataset.ctx));
+    areaSelect?.addEventListener("change", () => onArea?.(areaSelect.value));
     set("personal");
     return {
       get: () => ctx,
       set: choose,
       apply: (next) => (next === ctx ? ctx : set(next)),
       toggle: () => choose(ctx === "work" ? "personal" : "work"),
+      showAreas,
     };
   }
 

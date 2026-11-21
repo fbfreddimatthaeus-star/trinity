@@ -336,11 +336,12 @@ def test_context_starts_personal_and_work_shows_only_the_folder_name(tmp_path):
     core = make_core(tmp_path, contexts={"work_dir": str(tmp_path / "geheim" / "arbeit")})
     assert ask(core, {"type": "context_get"}) == [
         {"type": "context_info", "context": "personal", "label": "Personal", "data_space": "Vault",
-         "processing": "lokal auf diesem PC"}]
+         "processing": "lokal auf diesem PC", "area": "", "area_label": "Allgemein", "areas": []}]
     assert ask(core, {"type": "context_set", "context": "work"}) == []
     sent = core.broadcast.call_args.args[0]
     assert sent == {"type": "context_info", "context": "work", "label": "Work", "data_space": "arbeit",
-                    "processing": "lokal auf diesem PC"}       # nichts freigegeben (18.4)
+                    "processing": "lokal auf diesem PC",        # nichts freigegeben (18.4)
+                    "area": "", "area_label": "Allgemein", "areas": []}
     assert core.context == "work"
     ask(core, {"type": "context_set", "context": "irgendwas"})
     assert core.context == "personal", "Unbekanntes fällt auf Personal zurück"

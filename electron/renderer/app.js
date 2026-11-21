@@ -532,8 +532,10 @@
   const contextBar = window.TrinityContext?.create({
     bar: document.getElementById("ctx-bar"), panel: document.getElementById("panel"),
     band: document.getElementById("ctx-band"), input: textInput, sendBtn,
+    areaSelect: document.getElementById("ctx-area"),   // Zieldatei 37: Lebensbereich, gilt erst nach context_info
     onChange: (ctx) => inbox?.setContext(ctx),
     onSwitch: (ctx) => send({ type: "context_set", context: ctx }),
+    onArea: (area) => send({ type: "area_set", area }),
   });
   // Befehlspalette (HUD Nocturne, Schritt H5): Strg+K. Bereiche und Panels = Knöpfe der linken Leiste, dazu Aktionen.
   function showInbox() {
@@ -826,6 +828,11 @@
       panels?.handleMessage(data);
       inbox?.onMessage(data);
       if (data.type === "context_info") contextBar?.apply(data.context);
+      if (data.type === "context_info") contextBar?.showAreas(data);
+      if (data.type === "area_error") {   // abgelehnt: Auswahl springt zurück, der Grund steht im Verlauf
+        contextBar?.showAreas();
+        if (!panels?.isOpen("memory")) appendSystemNotice({ text: data.text, level: "warning" });
+      }
       if (data.type === "state") {
         setState(data.state);
       } else if (data.type === "message") {

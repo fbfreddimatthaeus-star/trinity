@@ -105,20 +105,24 @@ def complete_fact_record(record: dict | None, key: str = "") -> dict:
     out["id"] = str(out["id"] or (key[:12] if key else uuid.uuid4().hex[:12]))
     out["use"] = out["use"] is not False
     out["confirmed"] = out["confirmed"] is True
+    # Lebensbereich (37): bewusst nicht in _RECORD_DEFAULTS, sonst gälte jeder bisherige Eintrag als unvollständig
+    out["area"] = str(out.get("area") or "")
     return out
 
 
-def _fact_verdict(record: dict, context_id: str, confidential_ok: bool) -> str:
-    """drop | confidential | ok — darf ein Fakt (vollständiger Eintrag) in den Kontext-Aufbau (36.6)."""
+def _fact_verdict(record: dict, context_id: str, confidential_ok: bool, area: str = "") -> str:
+    """drop | confidential | ok — darf ein Fakt (vollständiger Eintrag) in den Kontext-Aufbau (36.6). Ein Fakt eines
+    Lebensbereichs nur in diesem Bereich, allgemeine überall (37.4)."""
     if not record["use"] or record["context"] != context_id or record["data_class"] == "geheim" \
-            or (record["data_class"] == "vertraulich" and not confidential_ok) or _expired(record["valid_until"]):
+            or (record["data_class"] == "vertraulich" and not confidential_ok) or _expired(record["valid_until"]) \
+            or record.get("area", "") not in ("", area):
         return "drop"
     return "confidential" if record["data_class"] == "vertraulich" else "ok"
 
 
-def new_fact_record(source: str) -> dict:
+def new_fact_record(source: str, area: str = "") -> dict:
     now = _now()
-    return complete_fact_record({"source": source, "time": now, "created": now, "changed": now})
+    return complete_fact_record({"source": source, "time": now, "created": now, "changed": now, "area": area})
 
 VERLAUF_HEADER = "## Verlauf"
 # Live-Test 2026-10-27 (84 Züge, echt): die Zusammenfassung blieb die ganze Sitzung 250–550 Zeichen lang, weil jede
@@ -319,6 +323,9 @@ class MemoryService:
         # ProactiveAgent konsumiert (ein Satz, einmalig), siehe
         # maybe_extract_fact() weiter unten.
         self.pending_fact_notice: str | None = None
+        # Zieldatei 37 (2026-11-21): aktiver Lebensbereich ("" = allgemein) und die eingerichteten Bereiche
+        self.area = ""
+        self.areas: list[dict] = []
         # 2026-11-11: Langzeit-Erinnerung über frühere Tage (memory_recall.py, lokal mit Ollama-Embeddings)
         self.long_term = None
         if self.vault_path is not None and cfg_get(settings, "memory.long_term_recall", True):
@@ -425,7 +432,7 @@ class MemoryService:
                 if source is None:
                     origins.pop(fact_key(fact), None)
                 else:
-                    origins[fact_key(fact)] = new_fact_record(source)
+                    origins[fact_key(fact)] = new_fact_record(source, self.area)
                 self._save_origins(origins)
         except Exception as exc:  # noqa: BLE001
             logger.warning("Herkunft des Fakts nicht gespeichert: %s", exc)
@@ -436,12 +443,14 @@ class MemoryService:
         Vorgaben: Herkunft unbekannt, EINSCHÄTZUNG, unbestätigt — nie eine erfundene Quelle (36.4)."""
         return complete_fact_record(self.fact_origins().get(fact_key(fact)), fact_key(fact))
 
-    def update_fact_meta(self, fact: str, **fields) -> dict | None:
+    def update_fact_meta(self, fact: str, transfer_ok: bool = False, **fields) -> dict | None:
         """Felder eines vorhandenen Fakts setzen (Status, Datenklasse, Gültigkeit, Verwendung, Bestätigung durch den
-        Nutzer). Unbekannte Felder oder Werte werden abgelehnt: None."""
-        allowed = {"status": FACT_STATUSES, "data_class": DATA_CLASSES}
+        Nutzer, Lebensbereich). Unbekannte Felder oder Werte werden abgelehnt: None. Ein vertraulicher oder geheimer
+        Fakt wechselt den Bereich nur mit `transfer_ok` (ausdrückliche Bestätigung, 37.5)."""
+        allowed = {"status": FACT_STATUSES, "data_class": DATA_CLASSES,
+                   "area": {"", *(a["id"] for a in self.areas if a["enabled"])}}
         for name, value in fields.items():
-            if name not in ("status", "data_class", "valid_until", "use", "confirmed"):
+            if name not in ("status", "data_class", "valid_until", "use", "confirmed", "area"):
                 return None
             if name in allowed and value not in allowed[name]:
                 return None
@@ -453,6 +462,9 @@ class MemoryService:
             key = fact_key(fact)
             origins = self.fact_origins()
             record = complete_fact_record(origins.get(key), key)
+            if "area" in fields and fields["area"] != record["area"] and not transfer_ok \
+                    and {record["data_class"], fields.get("data_class")} & {"vertraulich", "geheim"}:
+                return None
             now = _now()
             if fields.pop("confirmed", None) is True or fields.get("status") == "FAKT":
                 record.update(confirmed=True, confirmed_by="explorer", confirmed_at=now, status="FAKT")
@@ -559,6 +571,59 @@ class MemoryService:
         """Abschnitte des Suchindex, die einen gelöschten Fakt enthalten — die Suche überspringt sie dauerhaft."""
         self._set_excluded("chunks", keys, True)
 
+    # --- Lebensbereiche (Zieldatei 37, 2026-11-21) ---------------------------
+    def set_areas(self, areas: list[dict]) -> None:
+        """Die eingerichteten Bereiche (personal_areas.load). Ist der aktive nicht mehr eingeschaltet: allgemein."""
+        self.areas = list(areas)
+        if self.area and self.area not in {a["id"] for a in self.areas if a["enabled"]}:
+            self.set_area("")
+
+    def set_area(self, area: str) -> None:
+        """Bereich wechseln. Nur eine eingeschaltete Kennung (sie wird Teil eines Pfads), sonst ValueError. Ein noch
+        nicht angesagter Fakt gehört zum alten Bereich und fällt weg."""
+        from backend.services import personal_areas
+
+        if area and (not personal_areas.valid_id(area) or area not in personal_areas.enabled_ids(self.areas)):
+            raise ValueError("Unbekannter oder abgeschalteter Bereich.")
+        with self._session_lock:
+            if area != self.area:
+                self.area = area
+                self.pending_fact_notice = None
+
+    def _area_dir(self) -> str:
+        return f"Sessions/Bereiche/{self.area}/" if self.area else "Sessions/"
+
+    def _recall_areas(self) -> set[str] | None:
+        """Bereiche, deren Sitzungen der Rückblick sieht: der aktive samt den in ihn zusammengelegten; None = allgemein."""
+        from backend.services import personal_areas
+
+        return personal_areas.members(self.areas, self.area) if self.area else None
+
+    def _area_facts(self) -> str:
+        """Fakten ohne die anderer Lebensbereiche (37.4) — für lokale Prüfungen, die sonst alle Fakten sehen."""
+        text = self.facts()
+        origins = self.fact_origins()
+        if not any(r.get("area") for r in origins.values()):
+            return text
+        return "\n".join(line for line in text.splitlines() if not line.startswith("- ")
+                         or (origins.get(fact_key(line[2:].strip())) or {}).get("area", "") in ("", self.area)).strip()
+
+    def move_area_facts(self, source: str, target: str, transfer_ok: bool = False) -> dict:
+        """Zusammenlegen (37.2): alle Fakten von `source` nach `target` ("" = allgemein). Vertrauliche oder geheime nur
+        mit `transfer_ok`; ohne kommt die Anzahl zurück und nichts wird verschoben."""
+        with self.facts_lock:
+            origins = self.fact_origins()
+            keys = [k for k, r in origins.items() if r.get("area") == source]
+            sensitive = sum(origins[k].get("data_class") in ("vertraulich", "geheim") for k in keys)
+            if sensitive and not transfer_ok:
+                return {"ok": False, "needs_confirm": True, "sensitive": sensitive, "moved": 0}
+            now = _now()
+            for key in keys:
+                origins[key] = dict(origins[key], area=target, changed=now)
+            if keys:
+                self._save_origins(origins)
+            return {"ok": True, "moved": len(keys), "sensitive": sensitive}
+
     def usable_facts(self, context_id: str = "personal", confidential_ok: bool = False) -> tuple[str, bool]:
         """Fakten für den Kontext-Aufbau (36.6): ohne die, die der Nutzer von der automatischen Verwendung
         ausgenommen hat, die zu einem anderen Kontext gehören, abgelaufen oder als geheim markiert sind; vertrauliche
@@ -572,7 +637,7 @@ class MemoryService:
         for line in text.splitlines():
             if line.startswith("- "):   # ohne Eintrag die Vorgaben: persönlich, Kontext personal
                 verdict = _fact_verdict(complete_fact_record(origins.get(fact_key(line[2:].strip()))),
-                                        context_id, confidential_ok)
+                                        context_id, confidential_ok, self.area)
                 if verdict == "drop":
                     dropped = True
                     continue
@@ -594,7 +659,8 @@ class MemoryService:
         for line in self.facts().splitlines():
             if line.startswith("- "):
                 fact = line[2:].strip()
-                verdict = _fact_verdict(complete_fact_record(origins.get(fact_key(fact))), context_id, confidential_ok)
+                verdict = _fact_verdict(complete_fact_record(origins.get(fact_key(fact))), context_id, confidential_ok,
+                                        self.area)
                 if verdict != "ok":
                     flagged.append((fact, verdict))
         kept, confidential = [], False
@@ -684,10 +750,12 @@ class MemoryService:
             return None
         if _SINGLE_QUESTION_RE.match(user_text.strip()):
             return None                      # eine reine Frage enthält keine neue Tatsache über den Nutzer
+        area = self.area
         existing = self.facts()
+        shown = self._area_facts()          # 37.4: Fakten anderer Bereiche nicht ins Modell, doppelt prüft `existing`
         prompt = (
             "Bekannte Fakten über den Nutzer (nichts davon erneut speichern):\n"
-            f"{existing or '(noch keine)'}\n\n"
+            f"{shown or '(noch keine)'}\n\n"
             f'Neue Nachricht des Nutzers: "{user_text}"\n\n'
             "Enthält diese Nachricht eine DAUERHAFT merkenswerte, neue "
             "Tatsache über den Nutzer (z.B. Name, Beruf, Vorliebe, wichtige "
@@ -713,6 +781,8 @@ class MemoryService:
                 return None
             if is_known_fact(answer, existing):
                 logger.info("Automatische Fakt-Extraktion: schon bekannt, nicht gespeichert: %s", answer)
+                return None
+            if self.area != area:           # inzwischen ein anderer Bereich: der Fakt gehörte zum alten
                 return None
             if not self.append_fact(answer, source="auto"):
                 return None
@@ -779,7 +849,10 @@ class MemoryService:
 
     # ------------------------------------------------------------------
     def _heute_path(self) -> str:
-        return "Sessions/HEUTE.md"
+        return self._area_dir() + "HEUTE.md"         # 37: im Lebensbereich dessen eigene Sitzung
+
+    def _transcript_path(self) -> str:
+        return self._area_dir() + "HEUTE-verlauf.md" if self.area else TRANSCRIPT_PATH
 
     def _today_header(self) -> str:
         return f"# Session {datetime.now().date().isoformat()}"
@@ -803,7 +876,8 @@ class MemoryService:
         if first_line != today_header:
             # alter Tag -> archivieren
             old_date_match = re.match(r"# Session (\d{4}-\d{2}-\d{2})", first_line)
-            archive_name = f"Sessions/{old_date_match.group(1)}.md" if old_date_match else "Sessions/archiv-unbekannt.md"
+            archive_name = (f"{self._area_dir()}{old_date_match.group(1)}.md" if old_date_match
+                            else f"{self._area_dir()}archiv-unbekannt.md")
             self._write(archive_name, content)
             fresh = f"{today_header}\n\n{ZUSAMMENFASSUNG_HEADER}\n\n\n{VERLAUF_HEADER}\n"
             self._write(self._heute_path(), fresh)
@@ -856,7 +930,7 @@ class MemoryService:
         """Trifft `pattern` die Fakten, die Zusammenfassung von heute oder eine Nutzer-Nachricht von heute (samt dem
         schon komprimierten Verlauf)? Im Zweifel (Lesefehler) True — dann antwortet das Modell wie bisher."""
         try:
-            if pattern.search(self.facts() or ""):
+            if pattern.search(self._area_facts() or ""):
                 return True
             with self._session_lock:
                 summary, messages = self._parse_heute(self._ensure_today())
@@ -885,6 +959,7 @@ class MemoryService:
         `file_texts`: Nachrichten, die zu Wortwechseln über Dateien gehören (siehe _file_talk_flags).
         """
         with self._session_lock:
+            area = self.area
             content = self._ensure_today()
             summary, messages = self._parse_heute(content)
         if len(messages) < self.compress_after:
@@ -929,6 +1004,8 @@ class MemoryService:
         with self._session_lock:
             # Während der Modell-Aufruf lief, kamen evtl. neue Nachrichten dazu — die bleiben im Verlauf. Gehört die
             # Datei inzwischen einem neuen Tag oder hat sich der alte Teil verändert, wird nichts überschrieben.
+            if self.area != area:                  # Bereich gewechselt: die Zusammenfassung gehört zur alten Sitzung
+                return False
             current = self._parse_heute(self._ensure_today())[1]
             if current[:len(messages)] != messages:
                 return False
@@ -947,7 +1024,7 @@ class MemoryService:
 
     def _transcript_messages(self) -> list[dict]:
         """Der wörtliche Verlauf von heute, soweit er schon aus HEUTE.md komprimiert wurde (alter Tag: leer)."""
-        content = self._read(TRANSCRIPT_PATH)
+        content = self._read(self._transcript_path())
         if not content.startswith(f"# Verlauf {datetime.now().date().isoformat()}\n"):
             return []
         return [{"role": "user" if m.group(1) == "User" else "trinity", "text": m.group(2).strip()}
@@ -956,16 +1033,16 @@ class MemoryService:
     def _append_transcript(self, messages: list[dict]) -> None:
         if not messages:
             return
-        content = self._read(TRANSCRIPT_PATH)
+        content = self._read(self._transcript_path())
         header = f"# Verlauf {datetime.now().date().isoformat()}\n"
         if not content.startswith(header):
             old_date = re.match(r"# Verlauf (\d{4}-\d{2}-\d{2})", content)
             if old_date:
-                self._write(f"Sessions/{old_date.group(1)}-verlauf.md", content)
+                self._write(f"{self._area_dir()}{old_date.group(1)}-verlauf.md", content)
             content = header
         content = content.rstrip("\n") + "".join(
             f"\n\n**{'User' if m['role'] == 'user' else 'Trinity'}:** {m['text']}" for m in messages) + "\n"
-        self._write(TRANSCRIPT_PATH, content)
+        self._write(self._transcript_path(), content)
 
     def _recall(self, current_message: str, older: list[dict], context_id: str = "personal",
                 confidential_ok: bool = False) -> tuple[str, bool]:
@@ -977,7 +1054,8 @@ class MemoryService:
             return today, False
         if not (_LONG_BACK_RE.search(text) or _LOOK_BACK_RE.search(text)):
             return "", False
-        hits, confidential = self._gate_recall_hits(self.long_term.search(text), context_id, confidential_ok)
+        hits, confidential = self._gate_recall_hits(self.long_term.search(text, areas=self._recall_areas()),
+                                                     context_id, confidential_ok)
         if not hits:
             return "", False
         return "\n".join([LONG_RECALL_HEADER] + [f"({h['date'] or 'ohne Datum'}) {h['text'][:MAX_LONG_RECALL_CHARS]}"

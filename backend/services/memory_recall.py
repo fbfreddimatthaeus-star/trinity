@@ -32,6 +32,7 @@ logger = logging.getLogger("trinity.memory_recall")
 
 COLLECTION = "trinity_memory"
 SOURCES = ("Sessions", "Projekte", "Entscheidungen", "FAQs", "research")
+SESSIONS_AREAS_DIR = "Sessions/Bereiche"   # personal_areas.SESSIONS_DIR
 MAX_CHUNK_CHARS = 800
 REFRESH_INTERVAL_SECONDS = 15 * 60
 # Gemessen an einer Kopie des echten Vaults mit qwen3-embedding:0.6b (STATUS.md 2026-11-11): 8/8 Rückfragen trafen den
@@ -229,8 +230,24 @@ class MemoryRecall:
         threading.Thread(target=run, name="memory-recall-refresh", daemon=True).start()
         return True
 
-    def search(self, query: str, k: int = 2) -> list[dict[str, Any]]:
-        """Die `k` passendsten Abschnitte früherer Tage über `min_score`. Leer bei jedem Problem."""
+    def _area_filter(self, areas: set[str] | None) -> dict | None:
+        """Welche Dateien die Suche sehen darf (37.4). Allgemein: alles außer den Sitzungen der Lebensbereiche — gibt
+        es keine, kein Filter (unverändert). Im Bereich: dessen Sitzungen und alle Quellen außer Sitzungen.
+        Der Filter greift vor der Rangfolge: starke Treffer eines anderen Bereichs verdrängen nie die eigenen."""
+        prefix = f"{SESSIONS_AREAS_DIR}/"
+        if areas is None and not (self.vault_path / SESSIONS_AREAS_DIR).is_dir():
+            return None
+        rels = [p.relative_to(self.vault_path).as_posix() for p in self._files()]
+        if areas is None:
+            allowed = [r for r in rels if not r.startswith(prefix)]
+        else:
+            allowed = [r for r in rels if not r.startswith("Sessions/")
+                       or (r.startswith(prefix) and r.split("/")[2] in areas)]
+        return {"file": {"$in": allowed}}
+
+    def search(self, query: str, k: int = 2, areas: set[str] | None = None) -> list[dict[str, Any]]:
+        """Die `k` passendsten Abschnitte früherer Tage über `min_score`. `areas`: aktiver Lebensbereich samt den in ihn
+        zusammengelegten (None = allgemein). Leer bei jedem Problem."""
         if not self.enabled or not query or not query.strip():
             return []
         try:
@@ -239,8 +256,9 @@ class MemoryRecall:
                 if store.count() == 0:
                     return []
                 excluded = self._excluded()
+                where = self._area_filter(areas)
                 vector = self.embedder.encode([f"{QUERY_INSTRUCTION}{query.strip()[:500]}"])
-                result = store.query(query_embeddings=vector, n_results=k + min(len(excluded), 10))
+                result = store.query(query_embeddings=vector, n_results=k + min(len(excluded), 10), where=where)
         except Exception as exc:  # noqa: BLE001 — Regel 4
             logger.debug("Langzeit-Suche fehlgeschlagen: %s", exc)
             return []

@@ -131,7 +131,45 @@
     - Electron 678/678.
     - Volle Backend-Suite 3867 bestanden, 1 übersprungen; Electron 678 grün.
     - Dateiscan 0 Funde. Hashes von `settings.json`, `interactions.json` und der Fakten-Datei unverändert.
-- **Nächster Schritt:** Schritt 6, persönliche Lebensbereiche (37).
+- **Schritt 6, persönliche Lebensbereiche (37), PROTOTYP:**
+  - Neu `backend/services/personal_areas.py`. Du legst Bereiche selbst an, etwa Familie, Gesundheit oder Finanzen. Sie stehen in `contexts.personal_areas` in `settings.json`, höchstens 12, Namen bis 40 Zeichen.
+  - Ohne Bereiche bleibt alles wie bisher. Sitzung, Fakten und Abruf sind dann unverändert, ein Test prüft das.
+  - Bereiche gibt es nur in Personal. Work bleibt, wie es war. Ein Wechsel nach Work setzt den Bereich auf „Allgemein“ zurück.
+  - Ein Bereich ist nur eine Bezeichnung. Er gibt keine Rechte und schickt nichts nach außen.
+  - `policy_engine.py` ist unverändert, obwohl du es freigegeben hattest. Ein Test belegt: `CONTEXTS` bleibt in `policy_engine` und `workflows` gleich `("personal", "work")`, und ein Bereichsname als Kontext wird abgelehnt.
+  - Je Bereich gibt es eine eigene Sitzung, ein eigenes Archiv und einen eigenen Verlauf unter `Sessions/Bereiche/<id>/`.
+    - Eine Zusammenfassung, die läuft, während du den Bereich wechselst, wird verworfen.
+    - Dasselbe gilt für das Ableiten neuer Fakten.
+  - Fakten (37.4):
+    - Ein Fakt mit Bereich erscheint nur in diesem Bereich.
+    - Allgemeine Fakten gelten überall.
+    - Der Bereich steht in `trinity-herkunft.json`, nie im Text.
+  - Abruf früherer Sitzungen: Der Filter auf Bereich und zusammengelegte Bereiche greift vor der Rangfolge. Ein fremder Bereich verdrängt also keinen eigenen Treffer.
+  - Bereiche werden nie gelöscht (37.2), nur abgeschaltet oder zusammengelegt.
+    - Beim Zusammenlegen wandern die Fakten mit, und der alte Bereich wird abgeschaltet.
+    - Alte Sitzungen bleiben liegen und gehören zum Rückblick des Ziels.
+    - Sind vertrauliche oder geheime Fakten dabei, fragt Trinity vorher nach (`area_confirm`).
+  - Transfer (37.5): Ein vertraulicher oder geheimer Fakt wandert nur nach Bestätigung in einen anderen Bereich. Im Protokoll steht `move_fact_area` mit Quelle, Ziel und Datenklasse, nie der Text.
+  - Oberfläche:
+    - Neben Personal | Work gibt es eine Auswahl für den Bereich. Sie ist nur sichtbar, wenn Bereiche existieren.
+    - Im Panel Gedächtnis gibt es einen Abschnitt „Lebensbereiche“ mit Anlegen, Umbenennen, Abschalten, Wieder einschalten und Zusammenlegen.
+    - In den Details eines Fakts lässt sich der Bereich wählen.
+    - Namen gehen nur als Text ins DOM.
+  - Wechsel: Während eines laufenden Turns wird der Wechsel abgelehnt, die Auswahl springt zurück. Ein Wechsel leert die Dateien im Gespräch.
+  - Grenzen und Annahmen:
+    - Der aktive Bereich wird nicht gespeichert. Nach einem Neustart gilt „Allgemein“.
+    - Projekte, Entscheidungen, FAQs und Recherchen sind in jedem Bereich sichtbar.
+    - Schlaf-Rückblick und Tageszyklus lesen nur die allgemeine `Sessions/HEUTE.md`.
+    - Die Fakten-Anzeige an zwei Stellen in `main.py`, nur für die Oberfläche, ist unverändert.
+    - Automatische Vorschläge für Bereiche (37.3, optional) sind nicht gebaut.
+    - Schlägt nach dem Zusammenlegen das Schreiben von `settings.json` fehl, sind die Fakten schon umgezogen. Das ist als shortcut in `main.py` vermerkt.
+  - Kein CDP-Lauf: Er hätte die echte `settings.json` und `interactions.json` beschrieben. Beleg sind die automatischen Tests.
+  - Tests:
+    - `backend/tests/test_personal_areas_37.py` (13 Tests) und 340 Tests in den betroffenen Suiten sind grün.
+    - Electron 683/683, die Panel-Prüfung ist ein Quelltext-Test.
+    - Volle Backend-Suite: 3880 bestanden, 1 übersprungen.
+    - Dateiscan 0 Funde. Hashes von `settings.json`, `interactions.json` und der Fakten-Datei unverändert.
+- **Nächster Schritt:** Schritt 7, Entscheidungs-Akte (42): Akte in `Entscheidungen/` nach dem Schema aus 42, auf Befehl geschrieben, Prüfdatum als Erinnerung.
 
 ## Stand 2026-11-21, siebter Auftrag (Rest der Zieldatei)
 

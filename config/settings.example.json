@@ -186,7 +186,8 @@
   },
   "contexts": {
     "work_dir": "",
-    "work_providers": []
+    "work_providers": [],
+    "personal_areas": []
   },
   "learn": {
     "enabled": true,

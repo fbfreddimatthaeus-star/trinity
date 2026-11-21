@@ -685,6 +685,46 @@
       if (!window.confirm(`${what} endgültig löschen? Das lässt sich nicht rückgängig machen.${copies}`)) return;
       ctx.send({ type: "memory_change", ...payload, confirm: true });
     }
+    // 2026-11-21 (Zieldatei 37, PROTOTYP): Lebensbereiche innerhalb von Personal — anlegen, umbenennen, abschalten,
+    // zusammenlegen. Gelöscht wird nie (37.2); Namen gehen nur als Text ins DOM.
+    const areaName = (id) => (id ? (memoryRefs.areas.find((a) => a.id === id) || { label: id }).label : "Allgemein");
+    function memoryAreaRow(area, ctx) {
+      const r = memoryRefs;
+      if (area.enabled === false) {
+        return h("li", { class: "sp-row between sp-small" }, [
+          h("span", { class: "sp-grow sp-muted", text: `${area.label} · ${area.merged_into ? `zusammengelegt in ${areaName(area.merged_into)}` : "abgeschaltet"}` }),
+          h("button", { class: "sp-btn", type: "button", text: "Wieder einschalten",
+            on: { click: () => ctx.send({ type: "areas_save", items: [{ id: area.id, label: area.label, enabled: true }] }) } }),
+        ]);
+      }
+      const label = h("input", { class: "sp-input sp-grow", type: "text", value: area.label,
+        attrs: { "aria-label": `Name des Bereichs ${area.label}`, maxlength: "40", autocomplete: "off" } });
+      const others = r.areas.filter((a) => a.enabled !== false && a.id !== area.id);
+      const target = h("select", { class: "sp-select", attrs: { "aria-label": `${area.label} zusammenlegen mit` } },
+        others.map((a) => h("option", { value: a.id, text: a.label })));
+      const merge = () => {
+        if (!target.value) return;
+        if (!window.confirm(`„${area.label}“ in „${areaName(target.value)}“ zusammenlegen? Die Fakten wandern mit, „${area.label}“ wird abgeschaltet. Alte Sitzungen bleiben liegen und gehören zum Rückblick von „${areaName(target.value)}“.`)) return;
+        ctx.send({ type: "area_merge", source: area.id, target: target.value });
+      };
+      return h("li", { class: "sp-row" }, [label,
+        h("button", { class: "sp-btn", type: "button", text: "Umbenennen",
+          on: { click: () => ctx.send({ type: "areas_save", items: [{ id: area.id, label: label.value, enabled: true }] }) } }),
+        h("button", { class: "sp-btn", type: "button", text: "Abschalten",
+          on: { click: () => ctx.send({ type: "areas_save", items: [{ id: area.id, label: area.label, enabled: false }] }) } }),
+        others.length ? target : null,
+        others.length ? h("button", { class: "sp-btn", type: "button", text: "Zusammenlegen", on: { click: merge } }) : null,
+      ]);
+    }
+    function renderMemoryAreas(data, ctx) {
+      const r = memoryRefs;
+      r.areas = Array.isArray(data.areas) ? data.areas : [];
+      r.activeArea = data.area || "";
+      clear(r.areaList);
+      for (const a of r.areas) r.areaList.appendChild(memoryAreaRow(a, ctx));
+      if (!r.areas.length) r.areaList.appendChild(h("li", { class: "sp-empty", text: "Noch keine Bereiche. Ohne Bereiche bleibt alles wie bisher." }));
+      r.areaActive.textContent = data.context === "personal" ? `Aktiv: ${data.area_label || "Allgemein"}` : "Lebensbereiche gibt es nur im Kontext Personal.";
+    }
     function memoryFactRow(fact, ctx) {
       const row = h("li", { class: "sp-card" });
       const related = fact.related || [];
@@ -709,6 +749,11 @@
       };
       const details = () => {
         const until = h("input", { class: "sp-input", type: "date", value: fact.valid_until || "", attrs: { "aria-label": "Gültig bis" } });
+        // 37.5: Bereich wechseln; vertrauliche und geheime Fakten erst nach Rückfrage (memory_result needs_confirm)
+        const areas = [{ id: "", label: "Allgemein" }, ...memoryRefs.areas.filter((a) => a.enabled !== false || a.id === fact.area)];
+        const area = h("select", { class: "sp-select", attrs: { "aria-label": "Bereich" } }, areas.map((a) => h("option", { value: a.id, text: a.label })));
+        area.value = fact.area || "";
+        area.addEventListener("change", () => { memoryRefs.pendingMove = { text: fact.text, area: area.value }; setMeta({ area: area.value }); });
         until.addEventListener("change", () => setMeta({ valid_until: until.value }));
         const use = switchInput(fact.use !== false, (on) => setMeta({ use: on }), "Automatisch in Antworten verwenden");
         const history = fact.history || [];
@@ -717,6 +762,7 @@
             pick("Status", memoryRefs.statuses, fact.status, "status"),
             pick("Datenklasse", memoryRefs.dataClasses, fact.data_class, "data_class"),
             h("span", { text: "gültig bis" }), until,
+            memoryRefs.areas.length || fact.area ? area : null,
             use.el, h("span", { text: "automatisch verwenden" }),
           ]),
           history.length ? h("ul", { class: "sp-list" }, history.map((v) => h("li", { class: "sp-row between sp-small" }, [
@@ -729,7 +775,8 @@
       const show = () => {
         clear(row);
         const meta = [fact.status || "EINSCHÄTZUNG", fact.confirmed ? "bestätigt" : "unbestätigt", fact.data_class || "persönlich",
-          fact.valid_until ? `gültig bis ${fact.valid_until}` : "", fact.use === false ? "nicht automatisch verwendet" : ""].filter(Boolean).join(" · ");
+          fact.valid_until ? `gültig bis ${fact.valid_until}` : "", fact.use === false ? "nicht automatisch verwendet" : "",
+          fact.area ? `Bereich ${areaName(fact.area)}` : ""].filter(Boolean).join(" · ");
         const more = h("div");
         row.append(
           h("div", { class: "sp-row between" }, [
@@ -802,7 +849,7 @@
     register("memory", {
       title: "Memory",
       subtitle: "Obsidian-Vault, Sitzung und Codebase-Wissen",
-      messages: ["memory_info", "memory_entries", "memory_note", "memory_result"],
+      messages: ["memory_info", "memory_entries", "memory_note", "memory_result", "context_info", "area_error", "area_confirm"],
       open(ctx) {
         const vault = h("div", { class: "sp-mono", text: "…" });
         const vaultBadge = badge("prüfe", "");
@@ -818,7 +865,15 @@
         const facts = h("ul", { class: "sp-list" });
         const notes = h("ul", { class: "sp-list" });
         const reader = h("div");
-        memoryRefs = { vault, vaultBadge, folders, recent, stats, query, category, dropCategory, explorerStatus, access, facts, notes, reader, copies: [] };
+        const areaList = h("ul", { class: "sp-list" });
+        const areaActive = h("div", { class: "sp-small sp-muted" });
+        const areaStatus = h("div", { class: "sp-status" });
+        const areaNew = h("input", { class: "sp-input sp-grow", type: "text",
+          attrs: { "aria-label": "Neuer Lebensbereich", placeholder: "z. B. Familie, Gesundheit, Finanzen", maxlength: "40", autocomplete: "off" } });
+        const addArea = () => { if (areaNew.value.trim()) ctx.send({ type: "areas_save", items: [{ label: areaNew.value }] }); };
+        areaNew.addEventListener("keydown", (e) => { if (e.key === "Enter") addArea(); });
+        memoryRefs = { vault, vaultBadge, folders, recent, stats, query, category, dropCategory, explorerStatus, access, facts, notes, reader, copies: [],
+          areaList, areaActive, areaStatus, areaNew, areas: [], activeArea: "", pendingMove: null };
         query.addEventListener("keydown", (e) => { if (e.key === "Enter") memoryExplore(ctx); });
         category.addEventListener("change", () => memoryExplore(ctx));
         dropCategory.addEventListener("click", () => memoryConfirmDelete(`Alle Notizen in „${category.value}“`, ctx, { action: "delete_category", category: category.value }));
@@ -840,10 +895,17 @@
           ]),
           section("Fakten", [h("div", { class: "sp-small sp-muted", text: "Fließen in jede Antwort ein. identity.md und laufende Sitzungen lassen sich hier nur lesen." }), facts]),
           section("Notizen", [notes]),
+          section("Lebensbereiche", [
+            h("div", { class: "sp-small sp-muted", text: "Nur in Personal. Jeder Bereich hat eine eigene Sitzung, eigene Fakten und einen eigenen Rückblick. Allgemeine Fakten gelten überall. Ein Bereich gibt keine Rechte und schickt nichts nach außen. Gewählt wird oben neben Personal | Work." }),
+            areaActive, areaList,
+            h("div", { class: "sp-row" }, [areaNew, h("button", { class: "sp-btn", type: "button", text: "Hinzufügen", on: { click: addArea } })]),
+            areaStatus,
+          ]),
           section("Ordner", [folders]),
           section("Zuletzt geändert", [recent])
         );
         ctx.send({ type: "memory_get" });
+        ctx.send({ type: "context_get" });   // Bereiche kommen mit context_info
         memoryExplore(ctx);
       },
       onMessage(data, ctx) {
@@ -851,7 +913,31 @@
         const r = memoryRefs;
         if (data.type === "memory_entries") return renderMemoryEntries(data, ctx);
         if (data.type === "memory_note") return renderMemoryNote(data);
+        if (data.type === "context_info") {
+          const changed = JSON.stringify(r.areas) !== JSON.stringify(data.areas || []);
+          renderMemoryAreas(data, ctx);
+          if (changed) { r.areaNew.value = ""; status(r.areaStatus, ""); memoryExplore(ctx); }
+          return;
+        }
+        if (data.type === "area_error") return status(r.areaStatus, data.text, "warn");
+        if (data.type === "area_confirm") {
+          if (window.confirm(`${data.sensitive} vertrauliche oder geheime Fakten wandern mit nach „${areaName(data.target)}“. Trotzdem zusammenlegen?`)) {
+            ctx.send({ type: "area_merge", source: data.source, target: data.target, confirm: true });
+          }
+          return;
+        }
+        if (data.type === "memory_result" && data.needs_confirm && r.pendingMove) {
+          const move = r.pendingMove;
+          r.pendingMove = null;
+          if (window.confirm(`${data.error}\n\nDen Fakt trotzdem nach „${areaName(move.area)}“ verschieben?`)) {
+            ctx.send({ type: "memory_change", action: "set_fact_meta", text: move.text, area: move.area, confirm: true });
+          } else {
+            memoryExplore(ctx);   // Auswahl springt auf den gespeicherten Bereich zurück
+          }
+          return;
+        }
         if (data.type === "memory_result") {
+          r.pendingMove = null;
           const found = (data.copies || []).length ? ` Wörtlich noch in: ${data.copies.join(", ")} (dort bleibt der Text, die Suche überspringt ihn).` : "";
           status(r.explorerStatus, data.ok ? `${data.message}${found}${data.other_copies ? " Kopien können noch in Protokollen, Berichten und Backups liegen." : ""}` : data.error, data.ok ? "" : "warn");
           if (data.ok) clear(r.reader);

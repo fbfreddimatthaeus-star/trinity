@@ -56,6 +56,7 @@ from backend.services import (dev_mode, discover, front_door, keystore, layout_p
 from backend.services import attachments as file_attachments
 from backend.services import audio_mute, card_pay, crypto_pay, day_cycle, provider_tests, sleep_review, wallet_panel
 from backend.services import notice_store
+from backend.services import personal_areas
 from backend.services import workflows
 from backend.services import agent_runner
 from backend.services import backup as backup_service
@@ -456,6 +457,9 @@ PANEL_WS_HANDLERS = {
     "traces_get": "_ws_traces_get",               # Vorschlag a (2026-11-16): Antwort-Traces im Bereich Verlauf
     "context_get": "_ws_context_get",             # Vorschlag c (2026-11-16): Kontext Personal/Work (ADR 0001)
     "context_set": "_ws_context_set",
+    "area_set": "_ws_area_set",                   # 2026-11-21 (Zieldatei 37): persönliche Lebensbereiche
+    "areas_save": "_ws_areas_save",
+    "area_merge": "_ws_area_merge",
     "workflows_get": "_ws_workflows_get",         # Vorschlag c: Workflow-Pilot Recherche-Bericht (ADR 0004)
     "workflow_start": "_ws_workflow_start",
     "workflow_decide": "_ws_workflow_decide",
@@ -806,6 +810,7 @@ class TrinityCore:
         self.tts = TTSService(settings, local_llm_service=self.local)
         self.stt = STTService(settings)
         self.memory = MemoryService(settings)
+        self.memory.set_areas(personal_areas.load(settings))   # 37: Lebensbereiche; jeder Start beginnt allgemein
         self.windows_agent = WindowsAgentService()
         # Zieldatei 8.4 (GATE) — App-Start/Fenster-Fokus/Datei-/URL-öffnen
         # für den `windows`-Intent, siehe control_service.py Moduldoc dafür
@@ -5802,7 +5807,11 @@ class TrinityCore:
         base = workflows.data_dir(self.settings, self.context)
         space = "Vault" if self.context == "personal" else (base.name if base else "nicht eingerichtet")
         return {"type": "context_info", "context": self.context, "label": workflows.CONTEXT_LABELS[self.context],
-                "data_space": space, "processing": workflows.processing(self.settings, self.context)}   # 18.4
+                "data_space": space, "processing": workflows.processing(self.settings, self.context),   # 18.4
+                # 37: Lebensbereich innerhalb von Personal — nur Kennung und Name, gibt keine Rechte
+                "area": self.memory.area,
+                "area_label": personal_areas.label_of(self.memory.areas, self.memory.area) or "Allgemein",
+                "areas": [dict(a) for a in self.memory.areas]}
 
     def _workflows_message(self) -> dict:
         return {"type": "workflows_info", "enabled": self.workflows.enabled, "context": self.context,
@@ -5816,6 +5825,75 @@ class TrinityCore:
         if context != self.context:
             self.context = context
             self_optimize.log_event("context", context=context)  # Regel 3: Kontextwechsel im Protokoll
+            if context != "personal" and self.memory.area:      # 37.1: Lebensbereiche gibt es nur in Personal
+                self.memory.set_area("")
+                self.clear_attachments()
+        self.broadcast(self._context_message())
+
+    # --- Lebensbereiche (Zieldatei 37, 2026-11-21) ---------------------------
+    async def _area_refused(self, ws, text: str) -> None:
+        await self._reply(ws, {"type": "area_error", "text": text})
+
+    async def _save_areas(self, areas: list[dict]) -> bool:
+        """Bereiche nach settings.json und ins Gedächtnis. Fällt dabei der aktive weg, geht es allgemein weiter."""
+        if not await self._in_executor(update_settings, {"contexts": {"personal_areas": areas}}):
+            return False
+        self.settings.setdefault("contexts", {})["personal_areas"] = areas
+        before = self.memory.area
+        self.memory.set_areas(areas)
+        if before and not self.memory.area:
+            self.clear_attachments()
+        self_optimize.log_event("areas", count=len(areas),            # nie die Namen: die sagen schon etwas
+                                enabled=len(personal_areas.enabled_ids(areas)))
+        return True
+
+    async def _ws_area_set(self, ws, data) -> None:
+        area = str(data.get("area") or "")
+        if area and self.context != "personal":
+            return await self._area_refused(ws, "Lebensbereiche gibt es nur im Kontext Personal.")
+        if self._presence_busy():   # mitten im Zug gehörte die Antwort sonst halb zum alten, halb zum neuen Bereich
+            return await self._area_refused(ws, "Trinity antwortet gerade. Den Bereich danach wechseln.")
+        before = self.memory.area
+        try:
+            self.memory.set_area(area)
+        except ValueError as exc:
+            return await self._area_refused(ws, str(exc))
+        if area != before:
+            self.clear_attachments()       # 37.4: eine angehängte Datei gehört zum alten Bereich
+            self_optimize.log_event("area", area=area or "allgemein")
+        self.broadcast(self._context_message())
+
+    async def _ws_areas_save(self, ws, data) -> None:
+        if self._presence_busy():
+            return await self._area_refused(ws, "Trinity antwortet gerade. Die Bereiche danach ändern.")
+        try:
+            areas = personal_areas.save(self.memory.areas, data.get("items"))
+        except ValueError as exc:
+            return await self._area_refused(ws, str(exc))
+        if not await self._save_areas(areas):
+            return await self._area_refused(ws, "Nicht gespeichert: settings.json ließ sich nicht schreiben.")
+        self.broadcast(self._context_message())
+
+    async def _ws_area_merge(self, ws, data) -> None:
+        """`source` in `target` zusammenlegen (37.2): Fakten wandern mit, Sitzungen bleiben liegen und gehören zum
+        Rückblick von `target`. Vertrauliche oder geheime Fakten nur nach Bestätigung (37.5)."""
+        source, target = str(data.get("source") or ""), str(data.get("target") or "")
+        if self._presence_busy():
+            return await self._area_refused(ws, "Trinity antwortet gerade. Danach zusammenlegen.")
+        try:
+            areas = personal_areas.merged(self.memory.areas, source, target)
+        except ValueError as exc:
+            return await self._area_refused(ws, str(exc))
+        moved = await self._in_executor(self.memory.move_area_facts, source, target, data.get("confirm") is True)
+        if moved.get("needs_confirm"):
+            await self._reply(ws, {"type": "area_confirm", "source": source, "target": target,
+                                   "sensitive": moved["sensitive"]})
+            return
+        # shortcut: schlägt das Schreiben von settings.json danach fehl, stehen die Fakten schon im Ziel (umkehrbar
+        # über den Memory Explorer); erst bei echten Fällen eine Rücknahme bauen
+        if not await self._save_areas(areas):
+            return await self._area_refused(ws, "Nicht gespeichert: settings.json ließ sich nicht schreiben.")
+        self_optimize.log_event("area_merge", moved=moved["moved"], sensitive=moved["sensitive"])
         self.broadcast(self._context_message())
 
     async def _ws_workflows_get(self, ws, data) -> None:  # noqa: ARG002

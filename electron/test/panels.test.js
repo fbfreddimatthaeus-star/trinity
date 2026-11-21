@@ -134,7 +134,7 @@ describe("Panels — Sicherheits- und Stil-Disziplin", () => {
   it("Memory Explorer (27.2): Suche über das Backend, Löschen nur nach Rückfrage und mit confirm", () => {
     const src = panelSources["renderer/panels.js"];
     const memory = src.slice(src.indexOf("const memoryExplore ="), src.indexOf("// Meldungen — aktive Systemmeldungen"));
-    assert.match(memory, /messages: \["memory_info", "memory_entries", "memory_note", "memory_result"\]/);
+    assert.match(memory, /messages: \["memory_info", "memory_entries", "memory_note", "memory_result", "context_info", "area_error", "area_confirm"\]/);
     assert.match(memory, /type: "memory_explore"/);
     assert.match(memory, /type: "memory_note_read"/);
     assert.match(memory, /action: "edit_fact"/);
@@ -162,6 +162,28 @@ describe("Panels — Sicherheits- und Stil-Disziplin", () => {
     assert.match(back, /action: "edit_fact", old: fact\.text, new: v\.text/);
     assert.match(row, /"unbestätigt"/, "unbestätigt bleibt sichtbar (36.4)");
     assert.ok(!/innerHTML/.test(row), "Fakten nur als Text");
+  });
+
+  it("Lebensbereiche (37, 2026-11-21): verwalten ohne Löschen, Zusammenlegen und Verschieben nur nach Rückfrage", () => {
+    const src = panelSources["renderer/panels.js"];
+    const memory = src.slice(src.indexOf("const memoryExplore ="), src.indexOf("// Meldungen — aktive Systemmeldungen"));
+    const areas = memory.slice(memory.indexOf("function memoryAreaRow"), memory.indexOf("function memoryFactRow"));
+    assert.match(areas, /type: "areas_save", items: \[\{ id: area\.id, label: label\.value, enabled: true \}\]/);
+    assert.match(areas, /enabled: false/, "abschalten statt löschen");
+    assert.ok(!/delete|remove/i.test(areas.replace(/removeChild/g, "")), "kein Löschen von Bereichen (37.2)");
+    const merge = areas.slice(areas.indexOf("const merge ="));
+    assert.ok(merge.indexOf("window.confirm(") < merge.indexOf('type: "area_merge"'), "erst fragen, dann zusammenlegen");
+    // vertrauliche Fakten: das Backend fragt nach (area_confirm / needs_confirm), erst dann confirm: true
+    const handler = memory.slice(memory.indexOf('data.type === "area_confirm"'), memory.indexOf('if (data.type === "memory_result") {'));
+    const confirms = [...handler.matchAll(/window\.confirm\(/g)].length;
+    assert.equal(confirms, 2);
+    assert.equal([...handler.matchAll(/confirm: true/g)].length, 2);
+    for (const m of handler.matchAll(/confirm: true/g)) assert.ok(handler.lastIndexOf("window.confirm(", m.index) >= 0);
+    const row = src.slice(src.indexOf("function memoryFactRow"), src.indexOf("function memoryNoteRow"));
+    assert.match(row, /pendingMove = \{ text: fact\.text, area: area\.value \}; setMeta\(\{ area: area\.value \}\)/);
+    assert.ok(!/confirm: true/.test(row), "die Zeile selbst bestätigt nie");
+    assert.match(memory, /ctx\.send\(\{ type: "context_get" \}\)/, "Bereiche kommen mit context_info");
+    assert.ok(!/innerHTML/.test(areas), "Namen nur als Text");
   });
 });
 

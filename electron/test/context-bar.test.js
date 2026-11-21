@@ -121,3 +121,62 @@ describe("Kontext-Leiste — keine Speicherung, Backend nur über app.js", () =>
     assert.match(app, /send\(\{ type: "workflows_get" \}\)/);
   });
 });
+
+// Zieldatei 37 (2026-11-21, PROTOTYP): Lebensbereich innerhalb von Personal. Die Auswahl meldet nur den Wunsch
+// (onArea -> area_set), was gilt, kommt mit context_info vom Backend (showAreas).
+function areaSetup() {
+  const select = node({ value: "", children: [] });
+  select.ownerDocument = { createElement: () => ({ value: "", textContent: "" }) };
+  select.replaceChildren = (...kids) => { select.children = kids; };
+  select.change = () => select.listeners.change && select.listeners.change();
+  const work = node({ dataset: { ctx: "work" } });
+  const personal = node({ dataset: { ctx: "personal" } });
+  const asked = [];
+  const ctl = Context.create({ bar: { querySelectorAll: () => [personal, work] }, areaSelect: select, onArea: (a) => asked.push(a) });
+  return { ctl, select, work, personal, asked };
+}
+const INFO = { context: "personal", area: "", areas: [
+  { id: "familie", label: "Familie", enabled: true },
+  { id: "alt", label: "<b>Alt</b>", enabled: false, merged_into: "familie" },
+] };
+
+describe("Kontext-Leiste — Lebensbereiche", () => {
+  it("ohne Bereiche versteckt, mit Bereichen: Allgemein plus nur die eingeschalteten", () => {
+    const { ctl, select } = areaSetup();
+    assert.equal(select.hidden, true);
+    ctl.showAreas(INFO);
+    assert.equal(select.hidden, false);
+    assert.deepEqual(select.children.map((o) => [o.value, o.textContent]), [["", "Allgemein"], ["familie", "Familie"]]);
+    assert.equal(select.value, "");
+  });
+
+  it("Auswahl meldet nur den Wunsch; abgelehnt springt sie auf den bestätigten Bereich zurück", () => {
+    const { ctl, select, asked } = areaSetup();
+    ctl.showAreas(INFO);
+    select.value = "familie";
+    select.change();
+    assert.deepEqual(asked, ["familie"]);
+    ctl.showAreas();   // area_error
+    assert.equal(select.value, "");
+    ctl.showAreas({ ...INFO, area: "familie" });
+    assert.equal(select.value, "familie");
+  });
+
+  it("Work versteckt die Auswahl, zurück in Personal ist sie wieder da", () => {
+    const { ctl, select, work, personal } = areaSetup();
+    ctl.showAreas(INFO);
+    work.click();
+    assert.equal(select.hidden, true);
+    personal.click();
+    assert.equal(select.hidden, false);
+  });
+
+  it("Namen nur als Text, app.js schickt area_set und zeigt Ablehnungen", () => {
+    assert.match(src, /opt\.textContent = a\.label/);
+    assert.doesNotMatch(src, /innerHTML/);
+    assert.match(html, /<select class="ctx-area" id="ctx-area" aria-label="Lebensbereich"[^>]* hidden><\/select>/);
+    assert.match(app, /onArea: \(area\) => send\(\{ type: "area_set", area \}\)/);
+    assert.match(app, /data\.type === "context_info"\) contextBar\?\.showAreas\(data\)/);
+    assert.match(app, /data\.type === "area_error"\) \{/);
+  });
+});

@@ -186,7 +186,7 @@ def facts(memory) -> list[dict]:
         out.append({"text": fact, "source": FACT_SOURCES.get(meta["source"], "unbekannt (vor dem 18.11.2026)"),
                     "time": str(meta["time"] or ""), "flags": flags, "related": related,
                     **{k: meta[k] for k in ("id", "status", "confirmed", "confirmed_by", "data_class", "context",
-                                            "valid_until", "use")},
+                                            "valid_until", "use", "area")},
                     "history": memory.fact_history(meta["id"])})
     return out
 
@@ -295,9 +295,19 @@ def change(memory, data: dict) -> dict:
         return {"ok": True, "action": action, "message": "Fakt korrigiert."}
     if action in ("confirm_fact", "set_fact_meta"):
         fields = {"confirmed": True} if action == "confirm_fact" else \
-            {k: data[k] for k in ("status", "data_class", "valid_until", "use") if k in data}
-        if not fields or memory.update_fact_meta(str(data.get("text") or ""), **fields) is None:
+            {k: data[k] for k in ("status", "data_class", "valid_until", "use", "area") if k in data}
+        text, confirmed = str(data.get("text") or ""), data.get("confirm") is True
+        before = complete_fact_record(memory.fact_origins().get(fact_key(text)), fact_key(text))
+        moves = "area" in fields and fields["area"] != before["area"]
+        if moves and not confirmed and {before["data_class"], fields.get("data_class")} & {"vertraulich", "geheim"}:
+            return {"ok": False, "action": action, "needs_confirm": True,
+                    "error": "Vertrauliche oder geheime Fakten wechseln den Bereich nur nach Bestätigung."}
+        if not fields or memory.update_fact_meta(text, transfer_ok=confirmed, **fields) is None:
             return {"ok": False, "action": action, "error": "Nicht geändert: Fakt nicht gefunden oder Wert ungültig."}
+        if moves:   # 37.5: woher, wohin, welche Datenklasse - nie der Text
+            self_optimize.log_event("memory_explorer", action="move_fact_area", source_area=before["area"] or "allgemein",
+                                    target_area=fields["area"] or "allgemein",
+                                    data_class=fields.get("data_class") or before["data_class"])
         self_optimize.log_event("memory_explorer", action=action)
         return {"ok": True, "action": action, "message": "Fakt bestätigt." if action == "confirm_fact"
                 else "Angaben zum Fakt gespeichert."}
