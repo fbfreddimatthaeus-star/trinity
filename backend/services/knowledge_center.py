@@ -55,6 +55,8 @@ MAX_RESULTS = 20
 # nachmessen, sobald echte Quellen da sind
 MIN_SCORE = 0.47
 UNREADABLE_SHARE = 0.05
+# Direkt mit der Standard-App geöffnet werden nur diese Dokumente (plus Bilder und Audio). Kein .xlsm (Makros).
+OPEN_DIRECT = {".txt", ".md", ".log", ".csv", ".tsv", ".pdf", ".docx", ".xlsx", ".pptx", ".html", ".htm"}
 SKIP_DIRS = {"node_modules", "__pycache__", "venv", ".venv", "$recycle.bin", "system volume information"}
 QUERY_INSTRUCTION = ("Instruct: Given a search question about the user's own documents, retrieve the passage "
                      "that answers it\nQuery: ")
@@ -515,6 +517,28 @@ class KnowledgeCenter:
                 "status": meta.get("status", ""), "limits": [x for x in limits if x], "match": hit["match"],
                 "score": hit["score"] if hit["match"] == "Bedeutung" else None, "snippet": snippet,
                 "source": source["path"], "data_class": source["data_class"]}
+
+    @staticmethod
+    def opens_directly(path: str) -> bool:
+        """Nur Dokumente mit der Standard-App öffnen. Skripte und Code (.py, .js, .vbs, .reg, …) liest das Einlesen
+        als Text, ein Doppelklick würde sie aber ausführen — die werden nur im Explorer markiert (Sicherheitsprüfung 2026-11-22)."""
+        from backend.services import attachments
+
+        suffix = Path(path).suffix.lower()
+        return suffix in OPEN_DIRECT or suffix in attachments.IMAGE_SUFFIXES or suffix in attachments.AUDIO_SUFFIXES
+
+    @staticmethod
+    def reveal(path: str) -> bool:
+        """Datei im Explorer markieren statt öffnen (führt nichts aus)."""
+        import subprocess
+
+        try:
+            # Anführungszeichen sind in Windows-Dateinamen verboten, der Pfad kommt nur aus dem eigenen Index.
+            subprocess.Popen(f'explorer.exe /select,"{path}"')  # noqa: S603
+            return True
+        except OSError as exc:
+            logger.warning("Explorer ließ sich nicht öffnen: %s", type(exc).__name__)
+            return False
 
     def open_target(self, doc_id: str) -> str | None:
         """Pfad zum Öffnen des Originals — nur für eine bekannte, weiter freigegebene und lesbare Datei."""

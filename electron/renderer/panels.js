@@ -1024,7 +1024,7 @@
         if (data.type === "memory_entries") return renderMemoryEntries(data, ctx);
         if (["knowledge_info", "knowledge_saved", "knowledge_scanned"].includes(data.type)) return renderKnowledge(data, ctx);
         if (data.type === "knowledge_results") return renderKnowledgeResults(data, ctx);
-        if (data.type === "knowledge_opened") return data.ok ? undefined : status(knowledgeRefs && knowledgeRefs.resultStatus, data.message, "warn");
+        if (data.type === "knowledge_opened") return data.message ? status(knowledgeRefs && knowledgeRefs.resultStatus, data.message, data.ok ? "ok" : "warn") : undefined;
         if (data.type === "memory_note") return renderMemoryNote(data);
         if (data.type === "context_info") {
           const changed = JSON.stringify(r.areas) !== JSON.stringify(data.areas || []);

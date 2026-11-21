@@ -296,6 +296,17 @@ def test_open_target_only_known_visible_file(tmp_path):
     assert center.open_target(doc_id) is None
 
 
+def test_scripts_are_never_opened_directly_only_revealed(tmp_path, monkeypatch):
+    """Sicherheitsprüfung 2026-11-22: .py/.js/.vbs werden als Text eingelesen — öffnen hieße ausführen."""
+    for name in ("a.py", "b.js", "c.vbs", "d.reg", "e.hta", "f.xlsm", "g.wsf", "h"):
+        assert KnowledgeCenter.opens_directly(name) is False, name
+    for name in ("a.txt", "b.PDF", "c.docx", "d.md", "e.png", "f.mp3"):
+        assert KnowledgeCenter.opens_directly(name) is True, name
+    calls = []
+    monkeypatch.setattr("subprocess.Popen", lambda cmd, *a, **k: calls.append(cmd))
+    assert KnowledgeCenter.reveal("C:\\Docs\\x.py") is True and calls == ['explorer.exe /select,"C:\\Docs\\x.py"']
+
+
 # ── Chat und Übersicht ─────────────────────────────────────────────────────
 
 def test_chat_lists_names_without_snippets_and_hides_confidential(tmp_path):
@@ -384,6 +395,11 @@ def test_ws_add_rights_scan_search_open_remove(tmp_path, monkeypatch):
     assert open_reply == {"type": "knowledge_opened", "ok": True, "message": ""} and opened == [str(docs / "Mietvertrag.txt")]
     bad = ask(core, {"type": "knowledge_open", "path": "C:\\Windows\\notepad.exe"})[-1]
     assert bad["ok"] is False and len(opened) == 1
+    revealed = []
+    monkeypatch.setattr(core.knowledge, "open_target", lambda _id: str(docs / "skript.py"))
+    monkeypatch.setattr(core.knowledge, "reveal", lambda path: revealed.append(path) or True)
+    script = ask(core, {"type": "knowledge_open", "id": "0" * 16})[-1]
+    assert script["ok"] is True and "Explorer" in script["message"] and len(opened) == 1 and revealed == [str(docs / "skript.py")]
     off = ask(core, {"type": "knowledge_rights", "id": source_id, "right": "read", "on": False})[-1]
     assert off["ok"] is True and off["sources"][0]["rights"]["search"] == ""
     assert ask(core, {"type": "knowledge_search", "query": "Kaltmiete"})[-1]["results"] == []

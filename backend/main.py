@@ -5450,9 +5450,15 @@ class TrinityCore:
     async def _ws_knowledge_open(self, ws, data) -> None:
         """Öffnet das Original eines Fundes — nur über die Dokument-Nummer, nie ein frei gewählter Pfad."""
         target = await self._in_executor(self.knowledge.open_target, data.get("id"))
-        ok = bool(target) and await self._in_executor(self.control_service.open_file, target)
-        await self._reply(ws, {"type": "knowledge_opened", "ok": bool(ok),
-                               "message": "" if ok else "Die Datei lässt sich nicht öffnen (nicht mehr da oder nicht mehr freigegeben)."})
+        direct = bool(target) and self.knowledge.opens_directly(target)
+        if direct:
+            ok = await self._in_executor(self.control_service.open_file, target)
+        else:   # Skripte/Code nie ausführen, nur im Explorer zeigen
+            ok = bool(target) and await self._in_executor(self.knowledge.reveal, target)
+        message = "" if ok and direct else (
+            "Im Explorer markiert — Programme und Skripte öffnet Trinity nicht direkt." if ok else
+            "Die Datei lässt sich nicht öffnen (nicht mehr da oder nicht mehr freigegeben).")
+        await self._reply(ws, {"type": "knowledge_opened", "ok": bool(ok), "message": message})
 
     # 2026-11-11 (Nutzer-Entscheidung „Git bei Bedarf laden“): Settings → Selbstentwicklung
     async def _ws_git_status(self, ws, data) -> None:  # noqa: ARG002
