@@ -134,7 +134,8 @@ describe("Panels — Sicherheits- und Stil-Disziplin", () => {
   it("Memory Explorer (27.2): Suche über das Backend, Löschen nur nach Rückfrage und mit confirm", () => {
     const src = panelSources["renderer/panels.js"];
     const memory = src.slice(src.indexOf("const memoryExplore ="), src.indexOf("// Meldungen — aktive Systemmeldungen"));
-    assert.match(memory, /messages: \["memory_info", "memory_entries", "memory_note", "memory_result", "context_info", "area_error", "area_confirm"\]/);
+    // 2026-11-21: dazu die Antworten der Wissenszentrale (Zieldatei 40, test/knowledge.test.js)
+    assert.match(memory, /messages: \["memory_info", "memory_entries", "memory_note", "memory_result", "context_info", "area_error", "area_confirm",\s*"knowledge_info"/);
     assert.match(memory, /type: "memory_explore"/);
     assert.match(memory, /type: "memory_note_read"/);
     assert.match(memory, /action: "edit_fact"/);

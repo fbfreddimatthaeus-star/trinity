@@ -83,6 +83,7 @@ from backend.services.memory_service import MemoryService, asks_about_the_user
 from backend.services.model_router import ModelRouter, interactive_turn
 from backend.services.presence_service import PresenceService, halt_command
 from backend.services.decision_record import DecisionRecords
+from backend.services.knowledge_center import KnowledgeCenter
 from backend.services.proactive_agent import ProactiveAgent
 from backend.services.projection_service import ProjectionService
 from backend.services.projection_service import problem_text as projection_problem
@@ -513,6 +514,14 @@ PANEL_WS_HANDLERS = {
     "file_access_get": "_ws_file_access_get",
     "file_access_add": "_ws_file_access_add",
     "file_access_remove": "_ws_file_access_remove",
+    # 2026-11-21 — Wissenszentrale (Zieldatei 40): Quellen mit Rechten, Einlesen, Suche, Original öffnen
+    "knowledge_get": "_ws_knowledge_get",
+    "knowledge_add": "_ws_knowledge_add",
+    "knowledge_remove": "_ws_knowledge_remove",
+    "knowledge_rights": "_ws_knowledge_rights",
+    "knowledge_scan": "_ws_knowledge_scan",
+    "knowledge_search": "_ws_knowledge_search",
+    "knowledge_open": "_ws_knowledge_open",
     # 2026-11-11 — Git bei Bedarf für die Selbstentwicklung in der Setup-Installation (git_tools.py)
     "git_status": "_ws_git_status",
     "git_install": "_ws_git_install",
@@ -936,6 +945,9 @@ class TrinityCore:
         # Zieldatei 42 (2026-11-21): Entscheidungs-Akten in Entscheidungen/ — nur lokal, nur im Kontext Personal
         self.decision_records = DecisionRecords(settings, self.memory, self.router, context_fn=lambda: self.context)
         self.orchestrator.decision_records = self.decision_records
+        # Zieldatei 40 (2026-11-21): Wissenszentrale — Quellen nur auf ausdrücklichen Wunsch, kein Einlesen beim Start
+        self.knowledge = KnowledgeCenter(settings, self.memory.vault_path, context_fn=lambda: self.context)
+        self.orchestrator.knowledge = self.knowledge
         self.proactive_agent = ProactiveAgent(
             settings, self.budget_guard, memory_service=self.memory, goal_agent=self.goal_agent,
             decision_records=self.decision_records,
@@ -2687,7 +2699,7 @@ class TrinityCore:
     # Befehle mit eigener Rückmeldung — dort gibt es nichts nachzuzeigen (project/stage/image_gen projizieren selbst)
     AUTO_PROJECT_SKIP_INTENTS = frozenset({
         "project", "stage", "image_gen", "builder", "windows", "self_dev", "challenge", "remember", "goal", "learn",
-        "deep", "task_control", "decision_record",
+        "deep", "task_control", "decision_record", "knowledge",
     })
     _IMAGE_NAME_RE = re.compile(r"\.(?:png|jpe?g|webp|gif)$", re.IGNORECASE)
 
@@ -4344,7 +4356,7 @@ class TrinityCore:
     def _data_overview(self) -> dict:
         """Zieldatei 44.2/44.3 (PROTOTYP 2026-11-21): Speicherorte, Übertragungen nach außen, aktive Freigaben.
         Nur lesen; Felder der Übertragungen per Whitelist (data_overview.TRANSFER_FIELDS), nie Vorschau-Texte."""
-        from backend.services import agent_registry, data_overview, file_access
+        from backend.services import agent_registry, data_overview, file_access, knowledge_center
 
         folders = [rule.as_dict() for rule in file_access.rules(self.settings)]
         secret_paths = keystore.secret_paths(self.settings)
@@ -4363,7 +4375,7 @@ class TrinityCore:
                 folders=folders, events=events, extensions=extensions,
                 devices=self.connect.list_devices() if self.connect.enabled else [],
                 agents=[a for a in agent_registry.custom_agents(self.settings) if a.get("status") == "active"],
-                dev_mode=dev),
+                dev_mode=dev, knowledge=knowledge_center.sources(self.settings)),
         }
 
     async def _ws_privacy_get(self, ws, data) -> None:
@@ -5356,6 +5368,9 @@ class TrinityCore:
         await self._reply(ws, {**info, "type": "file_access_saved", "ok": bool(ok), "message": message})
         if ok:
             self.broadcast(info)          # jedes HUD-Fenster zeigt den neuen Stand
+            # Zieldatei 40.5: ein entzogener Ordner nimmt die Auszüge seiner Wissensquellen gleich mit
+            if getattr(self, "knowledge", None) is not None:
+                await self._in_executor(self.knowledge.sync_revocations)
 
     async def _ws_file_access_add(self, ws, data) -> None:
         from backend.services import file_access
@@ -5373,6 +5388,71 @@ class TrinityCore:
 
         patch, message = file_access.remove_patch(self.settings, str(data.get("path") or ""))
         await self._save_file_access(ws, patch, message)
+
+    # --- Wissenszentrale (Zieldatei 40, PROTOTYP 2026-11-21) ------------------------------------------
+    async def _knowledge_info(self, ws, reply_type: str = "knowledge_info", **extra) -> None:
+        info = await self._in_executor(self.knowledge.info)
+        await self._reply(ws, {"type": reply_type, **info, **extra})
+
+    async def _save_knowledge(self, ws, patch: dict | None, message: str, action: str, source_id: str) -> None:
+        """Quellen stehen in settings.json (wie die Ordner-Freigaben); Protokoll nur mit dem Hash der Quelle."""
+        ok = patch is not None and await self._in_executor(update_settings, patch)
+        if ok:
+            self.settings["knowledge_center"] = {**(self.settings.get("knowledge_center") or {}),
+                                                 **patch["knowledge_center"]}
+            self_optimize.log_event("knowledge_source", action=action, source=source_id)
+            await self._in_executor(self.knowledge.sync_revocations)
+        elif patch is not None:
+            message = "Konnte die Einstellung nicht speichern — die Quellen sind unverändert."
+        await self._knowledge_info(ws, "knowledge_saved", ok=bool(ok), message=message)
+
+    async def _ws_knowledge_get(self, ws, data) -> None:  # noqa: ARG002
+        await self._knowledge_info(ws)
+
+    async def _ws_knowledge_add(self, ws, data) -> None:
+        from backend.services import knowledge_center
+
+        path = data.get("path") if isinstance(data.get("path"), str) else ""
+        data_class = data.get("data_class") if isinstance(data.get("data_class"), str) else "persönlich"
+        patch, message = knowledge_center.add_patch(self.settings, path, self.context, data_class,
+                                                    vault=self.memory.vault_path)
+        source_id = knowledge_center.sources(patch)[-1]["id"] if patch else ""
+        await self._save_knowledge(ws, patch, message, "add", source_id)
+
+    async def _ws_knowledge_remove(self, ws, data) -> None:
+        from backend.services import knowledge_center
+
+        source_id = data.get("id") if isinstance(data.get("id"), str) else ""
+        patch, message = knowledge_center.remove_patch(self.settings, source_id[:32])
+        if patch is not None:
+            await self._in_executor(self.knowledge.purge, source_id[:32])
+        await self._save_knowledge(ws, patch, message, "remove", source_id[:32])
+
+    async def _ws_knowledge_rights(self, ws, data) -> None:
+        from backend.services import knowledge_center
+
+        source_id = data.get("id") if isinstance(data.get("id"), str) else ""
+        right = data.get("right") if isinstance(data.get("right"), str) else ""
+        patch, message = knowledge_center.rights_patch(self.settings, source_id[:32], right[:16], data.get("on") is True)
+        await self._save_knowledge(ws, patch, message, f"rights:{right[:16]}", source_id[:32])
+
+    async def _ws_knowledge_scan(self, ws, data) -> None:
+        source_id = data.get("id") if isinstance(data.get("id"), str) else ""
+        result = await self._in_executor(self.knowledge.scan, source_id[:32])
+        await self._knowledge_info(ws, "knowledge_scanned", ok=bool(result.get("ok")), message=result.get("message", ""))
+
+    async def _ws_knowledge_search(self, ws, data) -> None:
+        fields = {key: (data.get(key) if isinstance(data.get(key), str) else "")[:200]
+                  for key in ("query", "name", "date_from", "date_to", "kind")}
+        found = await self._in_executor(lambda: self.knowledge.search(**fields, limit=10))
+        await self._reply(ws, {"type": "knowledge_results", "query": fields["query"], **found})
+
+    async def _ws_knowledge_open(self, ws, data) -> None:
+        """Öffnet das Original eines Fundes — nur über die Dokument-Nummer, nie ein frei gewählter Pfad."""
+        target = await self._in_executor(self.knowledge.open_target, data.get("id"))
+        ok = bool(target) and await self._in_executor(self.control_service.open_file, target)
+        await self._reply(ws, {"type": "knowledge_opened", "ok": bool(ok),
+                               "message": "" if ok else "Die Datei lässt sich nicht öffnen (nicht mehr da oder nicht mehr freigegeben)."})
 
     # 2026-11-11 (Nutzer-Entscheidung „Git bei Bedarf laden“): Settings → Selbstentwicklung
     async def _ws_git_status(self, ws, data) -> None:  # noqa: ARG002

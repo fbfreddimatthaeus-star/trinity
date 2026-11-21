@@ -846,10 +846,118 @@
         h("pre", { class: "sp-pre", text: `${data.text}${data.truncated ? "\n…" : ""}` }),
       ]));
     }
+    // Zieldatei 40 (2026-11-21, PROTOTYP): Wissenszentrale — Quellen mit Rechten, Einlesen, Suche mit wörtlichen Ausschnitten.
+    // Ausschnitte stehen nur hier, nie im Gespräch; „Original öffnen“ schickt nur die Dokument-Nummer.
+    let knowledgeRefs = null;
+    const KNOWLEDGE_KINDS = [["", "alle Arten"], ["text", "Text"], ["pdf", "PDF"], ["word", "Word"], ["excel", "Excel"],
+      ["powerpoint", "PowerPoint"], ["html", "Webseite"], ["image", "Bild"], ["audio", "Audio"]];
+    function knowledgeSection(ctx) {
+      const list = h("ul", { class: "sp-list" });
+      const info = h("div", { class: "sp-small sp-muted" });
+      const st = h("div", { class: "sp-status" });
+      const path = h("input", { class: "sp-input sp-grow", type: "text",
+        attrs: { "aria-label": "Ordner oder Datei als Quelle", placeholder: "Pfad in einem freigegebenen Ordner", maxlength: "260", autocomplete: "off" } });
+      const dataClass = h("select", { class: "sp-select", attrs: { "aria-label": "Datenklasse der Quelle" } });
+      const query = h("input", { class: "sp-input sp-grow", type: "search",
+        attrs: { "aria-label": "In Dokumenten suchen", placeholder: "Wortlaut oder Bedeutung, dann Enter", maxlength: "200", autocomplete: "off" } });
+      const name = h("input", { class: "sp-input", type: "text", attrs: { "aria-label": "Dateiname enthält", placeholder: "Dateiname", maxlength: "100", autocomplete: "off" } });
+      const from = h("input", { class: "sp-input", type: "date", attrs: { "aria-label": "Geändert ab" } });
+      const to = h("input", { class: "sp-input", type: "date", attrs: { "aria-label": "Geändert bis" } });
+      const kind = h("select", { class: "sp-select", attrs: { "aria-label": "Art" } }, KNOWLEDGE_KINDS.map(([v, t]) => h("option", { value: v, text: t })));
+      const results = h("ul", { class: "sp-list" });
+      const resultStatus = h("div", { class: "sp-status" });
+      const add = () => { if (path.value.trim()) ctx.send({ type: "knowledge_add", path: path.value.trim(), data_class: dataClass.value || "persönlich" }); };
+      const search = () => {
+        status(resultStatus, "Suche …");
+        ctx.send({ type: "knowledge_search", query: query.value.trim(), name: name.value.trim(), date_from: from.value, date_to: to.value, kind: kind.value });
+      };
+      path.addEventListener("keydown", (e) => { if (e.key === "Enter") add(); });
+      query.addEventListener("keydown", (e) => { if (e.key === "Enter") search(); });
+      knowledgeRefs = { list, info, st, path, dataClass, results, resultStatus };
+      return section("Wissenszentrale", [
+        h("div", { class: "sp-small sp-muted", text: "Eigene Dokumente auffindbar machen. Eine Quelle liegt in einem freigegebenen Ordner (Settings → Dateizugriff) und wird nur gelesen, nie geändert. Der Suchindex liegt lokal im Vault und verlässt den PC nicht." }),
+        info, list,
+        h("div", { class: "sp-row" }, [path, dataClass, h("button", { class: "sp-btn", type: "button", text: "Als Quelle hinzufügen", on: { click: add } })]),
+        st,
+        h("div", { class: "sp-row" }, [query, h("button", { class: "sp-btn", type: "button", text: "Suchen", on: { click: search } })]),
+        h("div", { class: "sp-row" }, [name, from, to, kind]),
+        resultStatus, results,
+      ]);
+    }
+    function knowledgeSourceRow(source, rights, ctx) {
+      const row = h("li", { class: "sp-card" });
+      const done = source.indexed_at
+        ? `${source.documents} Dateien, eingelesen ${formatDate(source.indexed_at)}`
+          + (source.problems ? `, ${source.problems} nur teilweise lesbar` : "")
+          + (source.documents > source.semantic ? `, ${source.documents - source.semantic} ohne Suche nach Bedeutung` : "")
+        : "noch nicht eingelesen";
+      const rightsRow = h("div", { class: "sp-row" });
+      for (const r of rights) {
+        if (r.settable) {
+          const sw = switchInput(!!source.rights[r.id], (on) => ctx.send({ type: "knowledge_rights", id: source.id, right: r.id, on }), `${r.label}: ${source.path}`);
+          rightsRow.append(h("span", { class: "sp-small", text: r.label }), sw.el);
+        } else {
+          rightsRow.append(h("span", { class: "sp-small sp-muted", text: `${r.label}: nie` }));
+        }
+      }
+      const blocked = !!source.problem || !source.rights.read;
+      const scan = () => { status(knowledgeRefs.st, `Lese ${source.path} ein …`); ctx.send({ type: "knowledge_scan", id: source.id }); };
+      const remove = () => {
+        if (window.confirm(`„${source.path}“ als Quelle entfernen? Der Suchindex dazu wird gelöscht, die Dateien bleiben.`)) ctx.send({ type: "knowledge_remove", id: source.id });
+      };
+      row.append(
+        h("div", { class: "sp-row between" }, [h("span", { class: "sp-mono sp-grow", text: source.path }),
+          badge(source.context === "work" ? "Work" : "Personal", ""), badge(source.data_class, "")]),
+        source.problem ? h("div", { class: "sp-status warn", text: `Gesperrt: ${source.problem}` }) : h("div", { class: "sp-small sp-muted", text: done }),
+        rightsRow,
+        h("div", { class: "sp-row" }, [
+          h("button", { class: "sp-btn", type: "button", text: source.indexed_at ? "Neu einlesen" : "Einlesen", attrs: blocked ? { disabled: "" } : {}, on: { click: scan } }),
+          h("button", { class: "sp-btn danger", type: "button", text: "Entfernen", on: { click: remove } }),
+        ]));
+      return row;
+    }
+    function renderKnowledge(data, ctx) {
+      const r = knowledgeRefs;
+      if (!r) return;
+      if (!r.dataClass.options.length) {
+        for (const c of data.data_classes || []) r.dataClass.appendChild(h("option", { value: c, text: c }));
+        r.dataClass.value = "persönlich";
+      }
+      r.info.textContent = data.enabled
+        ? `Gesucht wird nur in Quellen des aktiven Kontexts (${data.context === "work" ? "Work" : "Personal"}) mit Lese- und Suchrecht.`
+        : "Die Wissenszentrale ist aus oder es gibt keinen Vault.";
+      clear(r.list);
+      for (const s of data.sources || []) r.list.appendChild(knowledgeSourceRow(s, data.rights || [], ctx));
+      if (!(data.sources || []).length) r.list.appendChild(h("li", { class: "sp-empty", text: "Noch keine Quelle." }));
+      if (data.type === "knowledge_saved" || data.type === "knowledge_scanned") {
+        status(r.st, data.message || "", data.ok ? "" : "warn");
+        if (data.ok && data.type === "knowledge_saved") r.path.value = "";
+      }
+    }
+    function renderKnowledgeResults(data, ctx) {
+      const r = knowledgeRefs;
+      if (!r) return;
+      clear(r.results);
+      const items = data.results || [];
+      status(r.resultStatus, items.length ? `${data.total || items.length} Funde. ${data.note || ""}` : (data.message || "Nichts gefunden."), items.length ? "" : "warn");
+      for (const item of items) {
+        const card = h("li", { class: "sp-card" }, [
+          h("div", { class: "sp-row between" }, [h("span", { class: "sp-card-title sp-grow", text: item.name }), badge(item.match, ""),
+            h("span", { class: "sp-small sp-muted", text: formatDate(item.modified) })]),
+          h("div", { class: "sp-mono sp-small sp-muted", text: item.path }),
+          item.snippet ? h("div", { class: "sp-small", text: `„${item.snippet}“` }) : null,
+          (item.limits || []).length ? h("div", { class: "sp-status warn", text: item.limits.join(" · ") }) : null,
+          h("div", { class: "sp-row" }, [h("button", { class: "sp-btn", type: "button", text: "Original öffnen", on: { click: () => ctx.send({ type: "knowledge_open", id: item.id }) } })]),
+        ]);
+        r.results.appendChild(card);
+      }
+    }
+
     register("memory", {
       title: "Memory",
       subtitle: "Obsidian-Vault, Sitzung und Codebase-Wissen",
-      messages: ["memory_info", "memory_entries", "memory_note", "memory_result", "context_info", "area_error", "area_confirm"],
+      messages: ["memory_info", "memory_entries", "memory_note", "memory_result", "context_info", "area_error", "area_confirm",
+        "knowledge_info", "knowledge_saved", "knowledge_scanned", "knowledge_results", "knowledge_opened"],
       open(ctx) {
         const vault = h("div", { class: "sp-mono", text: "…" });
         const vaultBadge = badge("prüfe", "");
@@ -901,17 +1009,22 @@
             h("div", { class: "sp-row" }, [areaNew, h("button", { class: "sp-btn", type: "button", text: "Hinzufügen", on: { click: addArea } })]),
             areaStatus,
           ]),
+          knowledgeSection(ctx),
           section("Ordner", [folders]),
           section("Zuletzt geändert", [recent])
         );
         ctx.send({ type: "memory_get" });
         ctx.send({ type: "context_get" });   // Bereiche kommen mit context_info
+        ctx.send({ type: "knowledge_get" });
         memoryExplore(ctx);
       },
       onMessage(data, ctx) {
         if (!ctx.isOpen("memory") || !memoryRefs) return;
         const r = memoryRefs;
         if (data.type === "memory_entries") return renderMemoryEntries(data, ctx);
+        if (["knowledge_info", "knowledge_saved", "knowledge_scanned"].includes(data.type)) return renderKnowledge(data, ctx);
+        if (data.type === "knowledge_results") return renderKnowledgeResults(data, ctx);
+        if (data.type === "knowledge_opened") return data.ok ? undefined : status(knowledgeRefs && knowledgeRefs.resultStatus, data.message, "warn");
         if (data.type === "memory_note") return renderMemoryNote(data);
         if (data.type === "context_info") {
           const changed = JSON.stringify(r.areas) !== JSON.stringify(data.areas || []);

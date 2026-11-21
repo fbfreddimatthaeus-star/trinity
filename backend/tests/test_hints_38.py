@@ -205,7 +205,8 @@ def test_proactive_set_validates_and_applies_live():
     assert on_disk["max_per_day"] == 3 and on_disk["muted"] == ["fakt", "idle"]
 
     resume = ask(core, {"type": "proactive_set", "pause_hours": 0})[0]
-    assert resume["proactive"]["paused_until"] == "" and core._proactive_gate() == "text"   # speak bleibt aus
+    noon = datetime.now().astimezone().replace(hour=12, minute=0)   # außerhalb der Ruhezeit 23–7, egal wann der Lauf ist
+    assert resume["proactive"]["paused_until"] == "" and core._proactive_gate(noon) == "text"   # speak bleibt aus
     off = ask(core, {"type": "proactive_set", "enabled": False})[0]
     assert off["proactive"]["enabled"] is False and core.proactive_agent.enabled is False
 

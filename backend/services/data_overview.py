@@ -79,6 +79,8 @@ def stores(*, vault: Path | None, project_root: Path, code_index: Path | None, f
          "exists": True, "files": None, "kb": None, "updated": "", "capped": False, "count": folders},
         entry("memory", "Gedächtnis (Vault)", vault, skip=("rag_index", ".trash", ".obsidian", ".git")),
         entry("derived", "Suchindex des Gedächtnisses", memory_index, note="wird aus dem Vault neu erzeugt"),
+        entry("derived", "Suchindex der Wissenszentrale", vault / "rag_index" / "knowledge" if vault else None,
+              note="Auszüge aus den Quellen, wird beim Einlesen neu erzeugt"),
         entry("derived", "Suchindex des eigenen Aufbaus", code_index, skip=("own",),
               note="wird beim Start neu erzeugt"),
         entry("temp", "Sicherungen vor dem Schlaf", root / "memory" / "sleep_backups"),
@@ -130,7 +132,8 @@ def transfers(events: Iterable[dict], now: datetime | None = None) -> dict[str, 
 
 
 def grants(*, folders: Iterable[dict], events: Iterable[dict], extensions: Iterable[dict],
-           devices: Iterable[dict], agents: Iterable[dict], dev_mode: dict | None) -> list[dict[str, str]]:
+           devices: Iterable[dict], agents: Iterable[dict], dev_mode: dict | None,
+           knowledge: Iterable[dict] = ()) -> list[dict[str, str]]:
     """44.3: aktive Berechtigungen und seit wann. `since` leer = nicht bekannt (dann steht der Grund in `note`)."""
     folder_dates: dict[str, str] = {}
     extension_dates: dict[str, str] = {}
@@ -148,6 +151,13 @@ def grants(*, folders: Iterable[dict], events: Iterable[dict], extensions: Itera
         since = folder_dates.get(grant_id(rule.get("path", "")), "")
         items.append({"kind": "folder", "label": f"Ordner {rule.get('path', '')}", "detail": rights + cloud,
                       "since": since, "note": "" if since else UNDATED})
+    for source in knowledge:            # Zieldatei 40.5: Rechte je Quelle, Zeitpunkt steht an der Quelle selbst
+        rights = source.get("rights") or {}
+        on = [label for key, label in (("read", "lesen"), ("search", "suchen")) if rights.get(key)]
+        items.append({"kind": "knowledge", "label": f"Wissensquelle {source.get('path', '')}",
+                      "detail": (", ".join(on) or "keine Rechte") + f", Kontext {source.get('context', '')}",
+                      "since": str(rights.get("read") or source.get("added_at") or ""),
+                      "note": "" if rights.get("read") or source.get("added_at") else UNDATED})
     for ext in extensions:
         since = extension_dates.get(str(ext.get("id") or "")[:48], "")
         items.append({"kind": "extension", "label": f"Erweiterung {ext.get('name') or ext.get('id')}",

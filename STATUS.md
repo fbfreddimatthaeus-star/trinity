@@ -235,7 +235,36 @@
     - Volle Backend-Suite: 3939 bestanden, 1 übersprungen.
     - Dateiscan 0 Funde. Hashes von `settings.json`, `interactions.json` und der Fakten-Datei unverändert.
   - Gefundener Fehler (eigener Entwurf): „Routine erledigt“ wäre bei einem kaputten Feld `reminded` in `meta.json` abgestürzt. Behoben und getestet.
-- **Nächster Schritt:** Schritt 9, Wissenszentrale (40): Import-Pipeline, Dokumentindex, Suche nach Dateiname und Datum, Rechte je Quelle.
+- **Schritt 9, Wissenszentrale (40), PROTOTYP:**
+  - Neu: `backend/services/knowledge_center.py`.
+    - Quellen: Ordner oder Datei, nur innerhalb eines freigegebenen Ordners (Settings → Dateizugriff). Je Quelle Kontext (Personal/Work), Datenklasse und Rechte.
+    - Rechte je Quelle: „lesen“ und „suchen“ sind schaltbar. „anlegen“, „ändern“, „löschen“ und „senden“ stehen fest auf „nie“.
+    - Einlesen nur lesend, über die Extraktion aus `attachments.py`. Geheim-Dateien (Schlüssel, `.env`, `settings.json` und Ähnliches) werden übersprungen. Höchstens 1000 Dateien je Quelle, 20 MB je Datei, 100 000 Zeichen je Dokument (dann Status „nur teilweise gelesen“).
+    - Dokumentindex in `vault/rag_index/knowledge/`, in der Datenübersicht als abgeleitet markiert. Neu einlesen erkennt neue, geänderte und gelöschte Dateien. Ein Treffer warnt, wenn die Datei seit dem Einlesen geändert wurde oder nicht mehr da ist.
+    - Suche nach Wortlaut und nach Bedeutung (lokale Vektoren), gefiltert nach Dateiname, Änderungsdatum und Art. Treffer zeigen, ob sie wörtlich oder nach Bedeutung gefunden wurden.
+    - „Original öffnen“ geht nur über die Dokument-Nummer, nie über einen Pfad aus dem Frontend.
+  - Memory-Panel: Abschnitt „Wissenszentrale“ mit Quellen, Rechte-Schaltern, Einlesen, Entfernen (mit Rückfrage), Suche mit Filtern und wörtlichen Ausschnitten.
+  - Chat: „Durchsuche meine Dokumente nach …“ und „Welche Quellen …“. Der Chat zeigt nur Namen, Datum und Art des Treffers, keine Ausschnitte.
+  - Regeln:
+    - Gesucht wird nur in Quellen des aktiven Kontexts mit Lese- und Suchrecht.
+    - Treffer aus Quellen der Klasse „vertraulich“ oder „geheim“ erscheinen im Chat nicht, nur ihre Anzahl.
+    - Wird ein Ordner in der Dateifreigabe entzogen, sperrt Trinity die Quelle und löscht Index und Vektoren dazu.
+    - Entfernen löscht nur den Index, nie die Dateien.
+    - Kein Modell und keine Cloud: Einlesen und Suche laufen nur lokal.
+  - Grenzen und Annahmen:
+    - Die Schwelle für Treffer nach Bedeutung (0,47) ist geschätzt, nicht gemessen.
+    - Bilder und Audio sind nur über den Dateinamen auffindbar (keine Texterkennung, keine Abschrift).
+    - Einlesen läuft auf Knopfdruck, nicht automatisch im Hintergrund.
+  - Tests:
+    - Neu: `backend/tests/test_knowledge_40.py` mit 37 Tests und `electron/test/knowledge.test.js` mit 4 Tests, grün.
+    - Electron 688/688.
+    - Volle Backend-Suite: 3975 bestanden, 1 übersprungen, 1 Fehler. Der Fehler war ein zeitabhängiger Test aus Schritt 4 (siehe unten). Nach der Korrektur läuft `test_hints_38.py` mit 18/18.
+    - Dateiscan 0 Funde. Hashes von `settings.json`, `interactions.json` und der Fakten-Datei unverändert.
+  - Gefundene Fehler (eigener Entwurf):
+    - Die Prüfung auf eine vorhandene Vektor-Datei suchte den falschen Dateinamen. Behoben.
+    - Neu-Einlesen löschte die gerade geschriebenen Vektoren eines geänderten Dokuments wieder (falsche Reihenfolge). Gefunden durch den Test zur Suche nach Bedeutung, behoben.
+    - `test_proactive_set_validates_and_applies_live` (Schritt 4) schlug nach 23 Uhr fehl, weil die Test-Ruhezeit 23:00–07:00 griff. Der Test prüft jetzt mit fester Mittagszeit.
+- **Nächster Schritt:** Schritt 10, Lernen für den Nutzer (41): Lernprofil, Wiederholung in Abständen, Selbsttests mit Bewertung durch den Nutzer.
 
 ## Stand 2026-11-21, siebter Auftrag (Rest der Zieldatei)
 

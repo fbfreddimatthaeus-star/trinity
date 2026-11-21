@@ -276,6 +276,10 @@
     "review_days": 90,
     "llm_timeout_seconds": 120
   },
+  "knowledge_center": {
+    "enabled": true,
+    "sources": []
+  },
   "goal_engine": {
     "enabled": true,
     "review_interval_hours": 24,
