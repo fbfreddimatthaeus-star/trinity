@@ -106,7 +106,7 @@ describe("Panels — Sicherheits- und Stil-Disziplin", () => {
   it("Backup im Privacy-Panel (27.5): Liste beim Öffnen, Wiederherstellen nur nach Rückfrage und mit confirm", () => {
     const src = panelSources["renderer/panels.js"];
     const privacy = src.slice(src.indexOf('register("privacy"'), src.indexOf("function register(id, def)"));
-    assert.match(privacy, /messages: \["privacy_info", "backup_list", "backup_result"\]/);
+    assert.match(privacy, /messages: \["privacy_info", "backup_list", "backup_result", "function_test_result"\]/);
     assert.match(privacy, /type: "backup_list"/);
     assert.match(privacy, /type: "backup_create"/);
     assert.match(privacy, /type: "backup_check"/);
@@ -116,6 +116,19 @@ describe("Panels — Sicherheits- und Stil-Disziplin", () => {
     // Bereiche im Panel = Bereiche im Backend (27.5: einzelne Bereiche gezielt sichern und wiederherstellen)
     const ids = [...privacy.matchAll(/\["(\w+)", "[^"]+"\]/g)].map((m) => m[1]);
     assert.deepEqual(ids, ["vault", "memory", "settings", "extensions", "config"]);
+  });
+
+  it("Datenübersicht (44): Speicherorte, Übertragungen, Freigaben, Migrationsprüfung — nur lesen, nur als Text", () => {
+    const src = panelSources["renderer/panels.js"];
+    const privacy = src.slice(src.indexOf('register("privacy"'), src.indexOf("function register(id, def)"));
+    for (const title of ["Datenarten und Speicherorte", "Übertragungen nach außen", "Aktive Freigaben"]) assert.ok(privacy.includes(`section("${title}"`), title);
+    assert.match(privacy, /derived: withDerived\.checked/, "abgeleitete Daten nur auf Wunsch");
+    assert.ok(!/withDerived\.checked = true/.test(privacy), "Standard: nicht mitsichern");
+    assert.match(privacy, /type: "backup_plan", name: b\.name/);
+    assert.match(privacy, /type: "function_test"/);
+    assert.match(privacy, /data\.check_after/);
+    assert.ok(!/\.preview|payload_sha256/.test(privacy), "Übertragungen ohne Inhalte");
+    assert.ok(!/innerHTML/.test(privacy));
   });
 
   it("Memory Explorer (27.2): Suche über das Backend, Löschen nur nach Rückfrage und mit confirm", () => {

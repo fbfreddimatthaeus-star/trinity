@@ -103,7 +103,35 @@
     - Electron 677/677, die Panel-Prüfung ist nur ein Quelltext-Test. Kein CDP-Lauf (RAM).
     - Volle Backend-Suite 3852 bestanden, 1 übersprungen.
     - Dateiscan 0 Funde. Hashes von `settings.json`, `interactions.json` und der Fakten-Datei unverändert.
-- **Nächster Schritt:** Schritt 5, Datenübersicht (44).
+- **Schritt 5, Datenübersicht (44), PROTOTYP:**
+  - Neu `backend/services/data_overview.py`, nur lesend. Das Privacy-Panel zeigt drei neue Abschnitte:
+    - „Datenarten und Speicherorte“ (44.2): freigegebene Ordner (nur Anzahl, Originale bleiben dort), Vault, beide Suchindizes (als abgeleitet markiert), Schlaf-Sicherungen, Versionen, Papierkorb, Einstellungen, Erweiterungen. Je Ort stehen Anzahl Dateien, Größe und letzte Änderung. Ab 20 000 Dateien bricht das Zählen ab. Zugangsdaten erscheinen nur als Anzahl, mit dem Hinweis, wie viele noch im Klartext in `settings.json` stehen.
+    - „Übertragungen nach außen“ (44.3): die `outbound_request`-Einträge der Datenschleuse aus 30 Tagen, je Anbieter gesendet/blockiert, dazu die letzten 10 einzeln. Ins Panel gehen nur feste Felder (Anbieter, Modell, Aufgabe, Regel, Entscheidung, Zeichenzahl, Anzahl Bereinigungen). Nie `preview` und nie `payload_sha256`.
+    - „Aktive Freigaben“ (44.3): Ordner, Erweiterungen, Geräte, Agenten mit Gedächtnis-Bereichen und Entwicklermodus, je mit Datum, soweit bekannt. Ordner-Freigaben werden ab jetzt mit einem Hash des Pfads protokolliert (`file_access`, Feld `granted`). Ältere stehen als „Datum nicht protokolliert (vor 21.11.2026)“.
+  - Backup (44.4):
+    - Der Suchindex des Gedächtnisses (`vault/rag_index/`) gilt als abgeleitet. Er wird standardmäßig nicht gesichert und steht mit Grund unter `skipped`. Das Häkchen „Abgeleitete Daten mitsichern“ nimmt ihn mit. Die Dateien tragen dann `derived: true`. Das Format bleibt Version 1.
+    - Beim Wiederherstellen kommen abgeleitete Daten nie zurück, auch nicht aus älteren Backups ohne Markierung. Der Pfad entscheidet. So bringt kein alter Index gelöschte Fakten zurück.
+    - Danach prüft `check_after` jede zurückgespielte Datei gegen die Prüfsumme im Manifest.
+  - Migration (44.5):
+    - Neuer Knopf „Vor Migration prüfen“ (WS `backup_plan`, ändert nichts). Er zeigt:
+      - je Bereich die Anzahl Dateien und ob der Bereich zurückkommt
+      - was nie mitkommt
+      - wie viele Einstellungen zurückkommen oder bleiben
+      - Einstellungen mit absolutem Pfad, nur der Name, nie der Wert. Ob der Pfad hier existiert, wird geprüft. Netzpfade werden nicht angefasst.
+      - Ollama, die Modelle aus dem Backup und den Gedächtnis-Ordner
+    - Neuer Knopf „Funktion prüfen“ nach dem Neustart, derselbe Test wie am Ende des Setups. `docs/product/backup-format.md` ist ergänzt.
+  - Grenzen und Annahmen:
+    - Agenten sind nach `created_at` datiert, nicht nach Aktivierung.
+    - Ein eigener `rag.index_path` innerhalb des Vaults fällt nicht unter den Präfix `vault/rag_index/`.
+    - Der Gedächtnis-Index entsteht nach dem Wiederherstellen über `refresh_soon` neu, der Code-Index beim nächsten Start.
+    - „Funktion prüfen“ kann das lokale Modell laden.
+    - Kein CDP-Lauf (RAM). Die Panel-Prüfung ist ein Quelltext-Test.
+  - Tests:
+    - `backend/tests/test_data_overview_44.py` (15 Tests), mit `test_backup` und `test_main_panels` 89 grün.
+    - Electron 678/678.
+    - Volle Backend-Suite 3867 bestanden, 1 übersprungen; Electron 678 grün.
+    - Dateiscan 0 Funde. Hashes von `settings.json`, `interactions.json` und der Fakten-Datei unverändert.
+- **Nächster Schritt:** Schritt 6, persönliche Lebensbereiche (37).
 
 ## Stand 2026-11-21, siebter Auftrag (Rest der Zieldatei)
 

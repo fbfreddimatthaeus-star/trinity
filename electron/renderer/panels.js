@@ -1040,16 +1040,22 @@
     register("privacy", {
       title: "Privacy",
       subtitle: "Was lokal bleibt und was den Rechner verlassen darf",
-      messages: ["privacy_info", "backup_list", "backup_result"],
+      messages: ["privacy_info", "backup_list", "backup_result", "function_test_result"],
       open(ctx) {
         const mode = h("div", { class: "sp-list" });
         const classes = h("ul", { class: "sp-list" });
         const local = h("ul", { class: "sp-list" });
         const outbound = h("ul", { class: "sp-list" });
+        // Zieldatei 44.2/44.3 (PROTOTYP 2026-11-21): Speicherorte, Übertragungen, Freigaben — nur lesen
+        const stores = h("ul", { class: "sp-list" });
+        const transfers = h("ul", { class: "sp-list" });
+        const grants = h("ul", { class: "sp-list" });
         const backups = h("ul", { class: "sp-list" });
         const backupStatus = h("div", { class: "sp-status" });
+        const plan = h("ul", { class: "sp-list" });
         const backupFolder = h("p", { class: "sp-muted sp-small" });
         const withLog = h("input", { type: "checkbox", attrs: { "aria-label": "Gesprächsprotokoll einschließen" } });
+        const withDerived = h("input", { type: "checkbox", attrs: { "aria-label": "Abgeleitete Daten mitsichern" } });
         // Bereiche wie backend/services/backup.py DEFAULT_AREAS — gelten fürs Erstellen und fürs Wiederherstellen
         const areaBoxes = [["vault", "Vault (Gedächtnis, Ziele, Skills)"], ["memory", "Trinity-Zustand"], ["settings", "Einstellungen ohne Keys"],
           ["extensions", "Erweiterungen"], ["config", "App-Liste und Aussprache"]].map(([id, label]) => {
@@ -1058,10 +1064,10 @@
           return { id, box, el: h("label", { class: "sp-row" }, [box, h("span", { text: label })]) };
         });
         const chosenAreas = () => areaBoxes.filter((a) => a.box.checked).map((a) => a.id);
-        privacyRefs = { mode, classes, local, outbound, backups, backupStatus, backupFolder, chosenAreas };
+        privacyRefs = { mode, classes, local, outbound, stores, transfers, grants, backups, backupStatus, plan, backupFolder, chosenAreas };
         const createBtn = h("button", { class: "sp-btn", type: "button", text: "Backup erstellen", on: { click: () => {
           status(backupStatus, "Erstelle Backup …");
-          ctx.send({ type: "backup_create", areas: chosenAreas(), interactions: withLog.checked });
+          ctx.send({ type: "backup_create", areas: chosenAreas(), interactions: withLog.checked, derived: withDerived.checked });
         } } });
         mode.appendChild(h("div", { class: "sp-muted", text: "Lade …" }));
         ctx.body.append(
@@ -1075,6 +1081,15 @@
             outbound,
             h("p", { class: "sp-muted sp-small", text: "Abschalten im Settings-Panel, Cloud-Anbieter und Keys im Models-Panel." }),
           ]),
+          section("Datenarten und Speicherorte", [stores]),
+          section("Übertragungen nach außen", [
+            transfers,
+            h("p", { class: "sp-muted sp-small", text: "Aus dem Protokoll der Datenschleuse, letzte 30 Tage. Inhalte werden hier nie gezeigt, nur Anbieter, Zweck und Umfang." }),
+          ]),
+          section("Aktive Freigaben", [
+            grants,
+            h("p", { class: "sp-muted sp-small", text: "Ändern in den Panels Settings (Ordner), Extensions, Connect und Agents." }),
+          ]),
           section("Datenschutzhinweis", [
             h("button", { class: "sp-btn", type: "button", text: "DATENSCHUTZ.md öffnen", on: { click: () => ctx.send({ type: "privacy_open_doc" }) } }),
           ]),
@@ -1082,10 +1097,15 @@
             h("p", { class: "sp-muted sp-small", text: "Sichert Vault, Gedächtnis, Erweiterungen und Einstellungen — ohne Keys, PIN und Freigaben. Jedes Backup wird nach dem Erstellen probeweise entpackt und geprüft." }),
             h("div", { class: "sp-list" }, areaBoxes.map((a) => a.el)),
             h("label", { class: "sp-row" }, [withLog, h("span", { text: "Gesprächsprotokoll einschließen (nur Export, wird nicht zurückgespielt)" })]),
+            h("label", { class: "sp-row" }, [withDerived, h("span", { text: "Abgeleitete Daten mitsichern (Suchindex — wird beim Wiederherstellen nie zurückgespielt, sondern neu erzeugt)" })]),
             backupStatus,
+            plan,
             backups,
             backupFolder,
-          ], createBtn)
+          ], h("span", {}, [createBtn, h("button", { class: "sp-btn", type: "button", text: "Funktion prüfen", on: { click: () => {
+            status(backupStatus, "Prüfe Trinity …");
+            ctx.send({ type: "function_test" });
+          } } })]))
         );
         ctx.send({ type: "privacy_get" });
         ctx.send({ type: "backup_list" });
@@ -1093,12 +1113,30 @@
       onMessage(data, ctx) {
         if (!ctx.isOpen("privacy") || !privacyRefs) return;
         const r = privacyRefs;
+        const line = (label, value, kind) => h("li", { class: "sp-row between" }, [h("span", { text: label }), badge(value, kind)]);
+        if (data.type === "function_test_result") {        // 44.4: nach einer Migration prüfen, ob Trinity arbeitet
+          status(r.backupStatus, data.skipped ? "Funktionstest ist ausgeschaltet (setup.function_test)." : data.ready ? "Trinity ist bereit." : "Nicht alles bereit, Details unten.", data.ready ? "ok" : "err");
+          clear(r.plan);
+          for (const c of data.checks || []) r.plan.appendChild(line(c.detail ? `${c.label} — ${c.detail}` : c.label, c.ok ? "ok" : "fehlt", c.ok ? "on" : "err"));
+          return;
+        }
         if (data.type === "backup_list" || data.type === "backup_result") {
           if (data.type === "backup_result") {
             const text = data.ok
-              ? { create: `Backup erstellt: ${data.name} (${data.files} Dateien${(data.skipped || []).length ? `, ${data.skipped.length} übersprungen: ${data.skipped.map((s) => `${s.path} (${s.reason})`).slice(0, 3).join(", ")}` : ""}).`, check: `Backup in Ordnung (${data.files} Dateien).`, restore: `Wiederhergestellt: ${(data.areas || []).join(", ")}, ${(data.settings_restored || []).length} Einstellungen${(data.settings_rejected || []).length ? ` (${data.settings_rejected.length} nicht übernommen, im Panel selbst einschalten)` : ""}${(data.not_restored || []).length ? `; nicht zurückgespielt: ${data.not_restored.join(", ")} (Programmpfade)` : ""}. Sicherung vorher: ${data.safety_backup}. Bitte Trinity neu starten.` }[data.action] || "Erledigt."
+              ? { create: `Backup erstellt: ${data.name} (${data.files} Dateien${(data.skipped || []).length ? `, ${data.skipped.length} übersprungen: ${data.skipped.map((s) => `${s.path} (${s.reason})`).slice(0, 3).join(", ")}` : ""}).`, check: `Backup in Ordnung (${data.files} Dateien).`, restore: `Wiederhergestellt: ${(data.areas || []).join(", ")}, ${(data.settings_restored || []).length} Einstellungen${(data.settings_rejected || []).length ? ` (${data.settings_rejected.length} nicht übernommen, im Panel selbst einschalten)` : ""}${(data.not_restored || []).length ? `; nicht zurückgespielt: ${data.not_restored.join(", ")} (Programmpfade)` : ""}${data.derived_skipped ? `; ${data.derived_skipped} Suchindex-Dateien übersprungen, werden neu erzeugt` : ""}. Nachprüfung: ${data.check_after ? (data.check_after.ok ? `${data.check_after.files} Dateien wie im Backup` : `${data.check_after.problems.length} Abweichungen, siehe unten`) : "nicht gelaufen"}. Sicherung vorher: ${data.safety_backup}. Bitte Trinity neu starten, danach „Funktion prüfen“.`, plan: "Prüfung vor der Migration, Ergebnis unten (nichts geändert)." }[data.action] || "Erledigt."
               : (data.error || (data.problems || []).join(" · ") || "Fehlgeschlagen.");
             status(r.backupStatus, text, data.ok ? "ok" : "err");
+            clear(r.plan);
+            if (data.ok && data.action === "plan") {       // 44.4 vor der Migration: was kommt mit, was fehlt hier
+              for (const a of data.areas || []) r.plan.appendChild(line(`${a.area}: ${a.files} Dateien${a.derived ? `, davon ${a.derived} abgeleitet` : ""}`, a.restore ? "kommt zurück" : "nur Export", a.restore ? "on" : "warn"));
+              if (data.settings && data.settings.restored !== undefined) r.plan.appendChild(line(`Einstellungen: ${data.settings.restored} Panel-Schalter kommen zurück, ${data.settings.kept_here} bleiben wie hier`, "Einstellungen", "on"));
+              for (const p of data.paths || []) r.plan.appendChild(line(`Pfad in ${p.key} (${p.count}×) — hier neu einstellen`, p.unchecked ? "Netzpfad, nicht geprüft" : p.missing ? `${p.missing} fehlt hier` : "vorhanden", p.missing || p.unchecked ? "warn" : "on"));
+              for (const c of data.components || []) r.plan.appendChild(line(c.label, c.ok === null ? "unbekannt" : c.ok ? "da" : "fehlt", c.ok ? "on" : "warn"));
+              r.plan.appendChild(h("li", { class: "sp-muted sp-small", text: `Kommt nie mit: ${(data.never || []).join(", ")}.` }));
+            }
+            if (data.ok && data.action === "restore" && data.check_after) {
+              for (const p of (data.check_after.problems || []).slice(0, 10)) r.plan.appendChild(h("li", { class: "sp-small", text: p }));
+            }
           }
           if (data.enabled === false) status(r.backupStatus, "Backup ist ausgeschaltet (backup.enabled).", "err");
           r.backupFolder.textContent = data.folder ? `Ordner: ${data.folder} — ein Backup von einem anderen Rechner hier hineinkopieren, dann erscheint es in der Liste. Bewahre eine Kopie an einem zweiten Ort auf.` : "";
@@ -1111,6 +1149,10 @@
                 h("button", { class: "sp-btn", type: "button", text: "Prüfen", on: { click: () => {
                   status(r.backupStatus, "Prüfe …");
                   ctx.send({ type: "backup_check", name: b.name });
+                } } }),
+                h("button", { class: "sp-btn", type: "button", text: "Vor Migration prüfen", on: { click: () => {
+                  status(r.backupStatus, "Prüfe vor der Migration …");
+                  ctx.send({ type: "backup_plan", name: b.name });
                 } } }),
                 h("button", { class: "sp-btn", type: "button", text: "Wiederherstellen", on: { click: () => {
                   const areas = r.chosenAreas();
@@ -1142,6 +1184,36 @@
         for (const l of data.local || []) r.local.appendChild(h("li", { class: "sp-row between" }, [h("span", { text: l.label }), h("span", { class: "sp-mono sp-small", text: l.path || "lokal" })]));
         clear(r.outbound);
         for (const o of data.outbound || []) r.outbound.appendChild(row(o.note ? `${o.label} (${o.note})` : o.label, o.on ? "an" : "aus", o.on ? "warn" : "on"));
+        // 44.2: Speicherorte je Datenart — Zugangsdaten nur als Anzahl
+        const kinds = { original: "Original", memory: "Gedächtnis", derived: "abgeleitet", temp: "temporär", config: "Konfiguration", secrets: "Zugangsdaten" };
+        clear(r.stores);
+        for (const s of data.stores || []) {
+          const size = s.count !== undefined ? String(s.count) : !s.exists ? "nicht vorhanden" : `${s.files}${s.capped ? "+" : ""} Dateien · ${s.kb} KB${s.updated ? ` · ${formatDate(s.updated)}` : ""}`;
+          r.stores.appendChild(h("li", { class: "sp-row between" }, [
+            h("span", {}, [badge(kinds[s.kind] || s.kind), h("span", { text: ` ${s.label}` }), s.note ? h("span", { class: "sp-muted sp-small", text: ` — ${s.note}` }) : null]),
+            h("span", { class: "sp-mono sp-small", text: size, attrs: s.path ? { title: s.path } : {} }),
+          ]));
+        }
+        // 44.3: Übertragungen nach außen — nur Anbieter, Zweck, Umfang (das Backend schickt keine Inhalte)
+        const t = data.transfers || {};
+        clear(r.transfers);
+        if (!t.total) r.transfers.appendChild(h("li", { class: "sp-muted", text: `Keine in den letzten ${t.days || 30} Tagen.` }));
+        for (const p of t.providers || []) r.transfers.appendChild(row(p.provider, `${p.sent} gesendet · ${p.blocked} geblockt`));
+        for (const e of t.recent || []) {
+          r.transfers.appendChild(h("li", { class: "sp-row between sp-small" }, [
+            h("span", { class: "sp-mono", text: formatDate(e.time) }),
+            h("span", { class: "sp-muted", text: [e.provider, e.model, e.task_type, e.decision, e.chars_after !== undefined ? `${e.chars_after} Zeichen` : "", e.redactions ? `${e.redactions} bereinigt` : ""].filter(Boolean).join(" · ") }),
+          ]));
+        }
+        // 44.3: aktive Freigaben und seit wann
+        clear(r.grants);
+        if (!(data.grants || []).length) r.grants.appendChild(h("li", { class: "sp-muted", text: "Keine aktiven Freigaben." }));
+        for (const g of data.grants || []) {
+          r.grants.appendChild(h("li", { class: "sp-row between" }, [
+            h("span", { text: `${g.label} — ${g.detail}` }),
+            h("span", { class: "sp-muted sp-small", text: g.since ? `${g.note || "seit"} ${formatDate(g.since)}` : g.note }),
+          ]));
+        }
       },
     });
   }

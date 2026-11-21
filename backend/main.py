@@ -404,6 +404,7 @@ PANEL_WS_HANDLERS = {
     "backup_list": "_ws_backup_list",
     "backup_create": "_ws_backup_create",
     "backup_check": "_ws_backup_check",
+    "backup_plan": "_ws_backup_plan",            # 44.4 Prüfung vor einer Migration (2026-11-21)
     "backup_restore": "_ws_backup_restore",
     "providers_get": "_ws_providers_get",
     "providers_reload": "_ws_providers_reload",
@@ -4324,6 +4325,32 @@ class TrinityCore:
                  "note": f"{connect_devices} Gerät(e)" + (", im Heimnetz" if self.connect.host == "0.0.0.0" else "")},
                 {"label": "Web-Dashboard", "on": bool(cfg_get(self.settings, "dashboard.enabled", True))},
             ],
+            **self._data_overview(),
+        }
+
+    def _data_overview(self) -> dict:
+        """Zieldatei 44.2/44.3 (PROTOTYP 2026-11-21): Speicherorte, Übertragungen nach außen, aktive Freigaben.
+        Nur lesen; Felder der Übertragungen per Whitelist (data_overview.TRANSFER_FIELDS), nie Vorschau-Texte."""
+        from backend.services import agent_registry, data_overview, file_access
+
+        folders = [rule.as_dict() for rule in file_access.rules(self.settings)]
+        secret_paths = keystore.secret_paths(self.settings)
+        stored = sum(1 for p in secret_paths if cfg_get(self.settings, p) == keystore.REF)
+        events = self_optimize._read_interactions()
+        extensions = [e for e in (self.extensions.info().get("items") or []) if e.get("status") == "active"]
+        dev = ({"since": cfg_get(self.settings, "dev_mode.since", ""), "until": dev_mode.until(self.settings).isoformat()}
+               if dev_mode.active(self.settings) else None)
+        return {
+            "stores": data_overview.stores(
+                vault=self.memory.vault_path, project_root=config_module.PROJECT_ROOT,
+                code_index=getattr(self.codebase_rag, "_base_index_path", None) or self.codebase_rag.index_path,
+                folders=len(folders), secrets=stored, plaintext=len(keystore.plaintext_paths(self.settings))),
+            "transfers": data_overview.transfers(events),
+            "grants": data_overview.grants(
+                folders=folders, events=events, extensions=extensions,
+                devices=self.connect.list_devices() if self.connect.enabled else [],
+                agents=[a for a in agent_registry.custom_agents(self.settings) if a.get("status") == "active"],
+                dev_mode=dev),
         }
 
     async def _ws_privacy_get(self, ws, data) -> None:
@@ -4373,10 +4400,30 @@ class TrinityCore:
 
     async def _ws_backup_create(self, ws, data) -> None:
         areas = data.get("areas") if isinstance(data.get("areas"), list) else None
-        await self._backup_action(ws, "create", self.backup.create, areas, data.get("interactions") is True)
+        await self._backup_action(ws, "create", self.backup.create, areas, data.get("interactions") is True, "",
+                                  data.get("derived") is True)
 
     async def _ws_backup_check(self, ws, data) -> None:
         await self._backup_action(ws, "check", self.backup.check, str(data.get("name") or ""))
+
+    def _backup_plan(self, name: str) -> dict:
+        """44.4 vor einer Migration (PROTOTYP 2026-11-21): Inhalt und Pfade aus dem Backup, dazu was auf diesem Gerät
+        fehlt (Ollama, die erwarteten Modelle, Vault). Kein Modellaufruf, nur die Liste von Ollama."""
+        from backend.services.local_llm_service import model_installed
+
+        result = self.backup.plan(name)
+        if not result.get("ok"):
+            return result
+        health = self.local.health()
+        vault = self.memory.vault_path
+        components = [{"label": "Lokale Modelle (Ollama)", "ok": bool(health.get("reachable"))}]
+        components += [{"label": f"Modell {m}", "ok": model_installed(m, health.get("models") or [])
+                        if health.get("reachable") else None} for m in result.get("models", [])]
+        components.append({"label": "Gedächtnis-Ordner", "ok": bool(vault and vault.is_dir())})
+        return {**result, "components": components}
+
+    async def _ws_backup_plan(self, ws, data) -> None:
+        await self._backup_action(ws, "plan", self._backup_plan, str(data.get("name") or ""))
 
     async def _ws_backup_restore(self, ws, data) -> None:
         areas = data.get("areas") if isinstance(data.get("areas"), list) else None
@@ -5281,13 +5328,15 @@ class TrinityCore:
         await self._reply(ws, {"type": "file_access_info",
                                "folders": [rule.as_dict() for rule in file_access.rules(self.settings)]})
 
-    async def _save_file_access(self, ws, patch: dict | None, message: str) -> None:
+    async def _save_file_access(self, ws, patch: dict | None, message: str, granted: str = "") -> None:
         from backend.services import file_access
 
         ok = patch is not None and await self._in_executor(update_settings, patch)
         if ok:
             self.settings["file_access"] = {**(self.settings.get("file_access") or {}), **patch["file_access"]}
-            self_optimize.log_event("file_access", folders=len(patch["file_access"]["folders"]))
+            # 44.3: `granted` = Hash des Ordners, damit die Datenübersicht zeigt, seit wann er freigegeben ist
+            self_optimize.log_event("file_access", folders=len(patch["file_access"]["folders"]),
+                                    **({"granted": granted} if granted else {}))
         elif patch is not None:
             message = "Konnte die Einstellung nicht speichern — der Zugriff ist unverändert."
         info = {"type": "file_access_info", "folders": [rule.as_dict() for rule in file_access.rules(self.settings)]}
@@ -5298,9 +5347,13 @@ class TrinityCore:
     async def _ws_file_access_add(self, ws, data) -> None:
         from backend.services import file_access
 
+        from backend.services.data_overview import grant_id
+
         patch, message = file_access.add_patch(self.settings, str(data.get("path") or ""),
                                                data.get("write") is True, data.get("cloud") is True)
-        await self._save_file_access(ws, patch, message)
+        # add_patch hängt den neuen Ordner hinten an
+        granted = grant_id(patch["file_access"]["folders"][-1]["path"]) if patch else ""
+        await self._save_file_access(ws, patch, message, granted)
 
     async def _ws_file_access_remove(self, ws, data) -> None:
         from backend.services import file_access

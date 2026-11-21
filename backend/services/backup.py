@@ -15,6 +15,9 @@ Sicherheit (Regel 34.9: Sicherheit vor Korrektheit vor Stabilität):
 - Security-Review 2026-11-17: Aus den Settings kommen nur Panel-Schalter mit gültigem Wert zurück (dieselbe Prüfung
   wie `settings_update`, `settings_filter`), nie Programmpfade (`apps.json`, freie Pfade in Settings). Versteckte
   Ordner außer `.archiv` (Ziele-Archiv) sind weder im Backup noch in einem geprüften Archiv erlaubt.
+- Zieldatei 44 (PROTOTYP 2026-11-21): Suchindizes (`vault/rag_index/`) sind abgeleitet, nur auf Wunsch im Backup
+  (Manifest-Eintrag `derived: true`) und kommen nie zurück. `plan()` prüft vor einer Migration, `check_after` nach
+  dem Wiederherstellen jede zurückgespielte Datei gegen das Manifest.
 
 Format: docs/product/backup-format.md.
 """
@@ -52,6 +55,21 @@ RESTORE_CONFIG = ("pronunciation_map.json",)
 SKIP_DIRS = {".trash", ".git", ".obsidian", "__pycache__"}   # .obsidian: Plugins können eigene Keys speichern
 ALLOWED_DOT_NAMES = {".archiv"}                              # goal_agent.ARCHIVE_DIR (Ziele/.archiv)
 SKIP_SUFFIXES = (".tmp", ".part", ".pyc")
+# Zieldatei 44.2 (2026-11-21): abgeleitete Daten (Suchindizes) entstehen neu aus dem Vault. Nur auf Wunsch im
+# Backup, nie zurückgespielt: ein alter Index mischt sich mit neuen Dateien und brächte gelöschte Fakten zurück.
+# shortcut: ein eigenes `rag.index_path` im Vault erkennt das Präfix nicht, dann Liste hier erweitern
+DERIVED_PREFIXES = ("vault/rag_index/",)
+DERIVED_REASON = "abgeleitet (Suchindex), wird neu erzeugt"
+# 44.4: was nie mit umzieht — Texte für die Prüfung vor einer Migration
+NEVER_RESTORED = ("Schlüssel und Tokens (eigenes Verfahren, Abschnitt 4.4)", "PIN des Web-Dashboards",
+                  "Freigaben: Ordner, Erweiterungen, Datenschleuse, Geräte, Updates",
+                  "Programmpfade (config/apps.json)", "Pfade in den Einstellungen",
+                  "abgeleitete Daten (Suchindex)", "Gesprächsprotokoll")
+_ABS_PATH = re.compile(r"^([A-Za-z]:[\\/]|\\\\)")
+
+
+def is_derived(rel: str) -> bool:
+    return isinstance(rel, str) and rel.lower().startswith(DERIVED_PREFIXES)
 MAX_FILE_BYTES = 50 * 1024 * 1024
 MAX_ENTRIES = 50_000
 MAX_TOTAL_BYTES = 4 * 1024 ** 3
@@ -161,14 +179,15 @@ class BackupService:
         return path
 
     # ── Backup anlegen ───────────────────────────────────────────────────────
-    def create(self, areas: Iterable[str] | None = None, interactions: bool = False, label: str = "") -> dict[str, Any]:
+    def create(self, areas: Iterable[str] | None = None, interactions: bool = False, label: str = "",
+               derived: bool = False) -> dict[str, Any]:
         wanted = [a for a in (areas or DEFAULT_AREAS) if a in AREAS and a != "interactions"]
         if interactions:
             wanted.append("interactions")
         if not wanted:
             return {"ok": False, "error": "Kein Bereich gewählt."}
         with self._lock:
-            return self._create(wanted, label)
+            return self._create(wanted, label, derived=derived)
 
     def _sources(self, areas: list[str]) -> tuple[list[tuple[str, Path | bytes]], list[dict[str, str]]]:
         files: list[tuple[str, Path | bytes]] = []
@@ -238,12 +257,18 @@ class BackupService:
             path, n = self.out_dir / f"{stem}-{n}.zip", n + 1
         return path
 
-    def _create(self, areas: list[str], label: str = "") -> dict[str, Any]:
+    def _create(self, areas: list[str], label: str = "", derived: bool = False) -> dict[str, Any]:
         try:
             secrets = self._secret_values()
         except RuntimeError as exc:
             return {"ok": False, "error": str(exc)}
         files, skipped = self._sources(areas)
+        if not derived:
+            kept = [(rel, src) for rel, src in files if not is_derived(rel)]
+            if len(kept) != len(files):
+                skipped.append({"path": DERIVED_PREFIXES[0].rstrip("/"), "reason": DERIVED_REASON,
+                                "files": len(files) - len(kept)})
+            files = kept
         self.out_dir.mkdir(parents=True, exist_ok=True)
         target = self._target_name(label)
         part = target.with_name(target.name + ".part")
@@ -266,7 +291,8 @@ class BackupService:
                         leaks.append(rel)
                         continue
                     zf.writestr(rel, data)
-                    entries.append({"path": rel, "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)})
+                    entries.append({"path": rel, "sha256": hashlib.sha256(data).hexdigest(), "size": len(data),
+                                    **({"derived": True} if is_derived(rel) else {})})
                 if not leaks:
                     manifest = {"format": FORMAT, "format_version": FORMAT_VERSION,
                                 "created": datetime.now().isoformat(timespec="seconds"), "areas": areas,
@@ -316,6 +342,48 @@ class BackupService:
             return {"ok": False, "problems": [f"Archiv unlesbar: {exc}"]}
         return {"ok": not problems, "problems": problems, "files": len(manifest["files"]),
                 "areas": manifest["areas"], "created": manifest.get("created", "")}
+
+    # ── Prüfen vor einer Migration (Zieldatei 44.4, PROTOTYP 2026-11-21) ─────
+    def plan(self, name: str) -> dict[str, Any]:
+        """Nur lesen: was dieses Backup hier zurückbringt, was nie mitkommt, welche Pfade auf diesem Gerät fehlen und
+        welche lokalen Modelle es erwartet. Pfade nur als Name der Einstellung, nie ihr Wert."""
+        try:
+            path = self._resolve(name)
+        except ValueError as exc:
+            return {"ok": False, "problems": [str(exc)]}
+        with self._lock:
+            check = self._check_path(path)
+            if not check["ok"]:
+                return {"ok": False, "problems": check["problems"]}
+            try:
+                with zipfile.ZipFile(path) as zf:
+                    manifest = json.loads(zf.read(MANIFEST).decode("utf-8"))
+                    listed = {e["path"] for e in manifest["files"]}
+                    raw = zf.read("settings/settings.json") if "settings/settings.json" in listed else None
+            except (OSError, zipfile.BadZipFile, ValueError, KeyError) as exc:
+                return {"ok": False, "problems": [f"Archiv unlesbar: {exc}"]}
+        areas: dict[str, dict[str, Any]] = {}
+        for entry in manifest["files"]:
+            area = entry["path"].split("/", 1)[0]
+            item = areas.setdefault(area, {"area": area, "files": 0, "bytes": 0, "derived": 0,
+                                           "restore": area in RESTORABLE})
+            item["files"] += 1
+            item["bytes"] += entry["size"]
+            item["derived"] += is_derived(entry["path"])
+        settings, paths, models = {}, [], []
+        if raw is not None:
+            try:
+                data = strip_secrets(json.loads(raw.decode("utf-8")))
+            except (ValueError, UnicodeDecodeError):
+                data = {}
+            if self.settings_filter:
+                patch, rejected = self.settings_filter(data)
+                settings = {"restored": len(_leaf_keys(patch)), "kept_here": len(rejected)}
+            paths = _path_settings(data)
+            llm = data.get("local_llm") if isinstance(data.get("local_llm"), dict) else {}
+            models = sorted({v for k, v in llm.items() if k.endswith("_model") and isinstance(v, str) and v})
+        return {"ok": True, "created": manifest.get("created", ""), "areas": list(areas.values()),
+                "never": list(NEVER_RESTORED), "settings": settings, "paths": paths, "models": models}
 
     def _inspect(self, zf: zipfile.ZipFile) -> tuple[dict | None, list[str]]:
         infos = zf.infolist()
@@ -415,7 +483,7 @@ class BackupService:
                         if not safety["ok"]:
                             return {"ok": False, "error": "Das Sicherheits-Backup vor dem Wiederherstellen ging nicht: "
                                                           + safety.get("error", ""), "leaks": safety.get("leaks", [])}
-                        report = self._apply(Path(staging), chosen)
+                        report = self._apply(Path(staging), chosen, manifest)
             except (OSError, ValueError, zipfile.BadZipFile) as exc:
                 return {"ok": False, "error": f"Wiederherstellen fehlgeschlagen: {exc}"}
         if self.refresh_fn:
@@ -426,10 +494,11 @@ class BackupService:
         logger.info("Backup %s wiederhergestellt: %s", path.name, ",".join(chosen))
         return {"ok": True, "areas": chosen, "safety_backup": safety["name"], "restart": True, **report}
 
-    def _apply(self, staging: Path, areas: list[str]) -> dict[str, Any]:
+    def _apply(self, staging: Path, areas: list[str], manifest: dict | None = None) -> dict[str, Any]:
         written, restored_settings, rejected_settings, not_restored = 0, [], [], []
+        derived_skipped, placed = 0, {}
 
-        def place(src: Path, dst: Path, root: Path) -> None:
+        def place(src: Path, dst: Path, root: Path, rel: str) -> None:
             nonlocal written
             target, base = dst.resolve(), root.resolve()
             # zweite Sperre: der aufgelöste Pfad (Kurznamen ausgeschrieben) darf in keinen versteckten Ordner führen
@@ -441,11 +510,17 @@ class BackupService:
             shutil.copyfile(src, tmp)
             os.replace(tmp, dst)
             written += 1
+            placed[rel] = dst
 
         def tree(area: str, root: Path) -> None:
+            nonlocal derived_skipped
             base = staging / area
             for src in sorted(p for p in base.rglob("*") if p.is_file()) if base.is_dir() else ():
-                place(src, root / src.relative_to(base), root)
+                rel = f"{area}/{src.relative_to(base).as_posix()}"
+                if is_derived(rel):            # auch alte Backups ohne Markierung: Präfix entscheidet
+                    derived_skipped += 1
+                    continue
+                place(src, root / src.relative_to(base), root, rel)
 
         for area in areas:
             if area == "vault" and self.vault_path:
@@ -455,7 +530,8 @@ class BackupService:
             elif area in ("memory", "config"):
                 for name in MEMORY_FILES if area == "memory" else RESTORE_CONFIG:
                     if (staging / area / name).is_file():
-                        place(staging / area / name, self.project_root / area / name, self.project_root / area)
+                        place(staging / area / name, self.project_root / area / name, self.project_root / area,
+                              f"{area}/{name}")
                 if area == "config":
                     not_restored += [f"config/{n}" for n in CONFIG_FILES
                                      if n not in RESTORE_CONFIG and (staging / "config" / n).is_file()]
@@ -470,7 +546,50 @@ class BackupService:
                 if patch and not writer(patch):
                     raise OSError("Einstellungen konnten nicht gespeichert werden.")
         return {"written": written, "settings_restored": restored_settings,
-                "settings_rejected": sorted(rejected_settings), "not_restored": not_restored}
+                "settings_rejected": sorted(rejected_settings), "not_restored": not_restored,
+                "derived_skipped": derived_skipped, "check_after": self._check_after(manifest, areas, placed)}
+
+    def _check_after(self, manifest: dict | None, areas: list[str], placed: dict[str, Path]) -> dict[str, Any]:
+        """44.4 nach der Migration: jede Datei, die zurückkommen sollte, liegt da und hat die Prüfsumme aus dem
+        Manifest. Settings zählen nicht (nur Panel-Schalter kommen zurück)."""
+        problems, expected = [], 0
+        for entry in (manifest or {}).get("files", []):
+            rel = entry["path"]
+            area, _, name = rel.partition("/")
+            if (area not in areas or area == "settings" or is_derived(rel)
+                    or (area == "config" and name not in RESTORE_CONFIG)
+                    or (area == "memory" and name not in MEMORY_FILES)):
+                continue
+            expected += 1
+            if rel not in placed:
+                problems.append(f"{rel}: nicht zurückgespielt")
+            elif _sha256(placed[rel]) != entry["sha256"]:
+                problems.append(f"{rel}: nach dem Zurückspielen anders")
+        return {"ok": not problems, "files": expected, "problems": problems[:50]}
+
+
+def _path_settings(data: dict) -> list[dict[str, Any]]:
+    """Einstellungen mit absolutem Pfad: Name, Anzahl, wie viele hier fehlen. Netzpfade (\\\\server) werden nie
+    angefasst — ein Zugriff aus einem fremden Backup könnte Anmeldedaten an einen fremden Rechner schicken."""
+    found: dict[str, dict[str, Any]] = {}
+
+    def walk(node, key: str) -> None:
+        if isinstance(node, dict):
+            for k, v in node.items():
+                walk(v, f"{key}.{k}" if key else str(k))
+        elif isinstance(node, list):
+            for item in node:
+                walk(item, f"{key}[]")
+        elif isinstance(node, str) and _ABS_PATH.match(node):
+            item = found.setdefault(key, {"key": key, "count": 0, "missing": 0, "unchecked": 0})
+            item["count"] += 1
+            if node.startswith("\\\\"):
+                item["unchecked"] += 1
+            elif not Path(node).exists():
+                item["missing"] += 1
+
+    walk(data, "")
+    return sorted(found.values(), key=lambda i: i["key"])
 
 
 def _leaf_keys(node: dict, prefix: str = "") -> list[str]:

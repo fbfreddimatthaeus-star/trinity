@@ -23,6 +23,8 @@ Die ZIP-Datei enthält genau einen Ordner je Bereich und die Datei `manifest.jso
 
 Ausgelassen werden in allen Bereichen die Ordner `.obsidian`, `.trash`, `.git`, `__pycache__`, alle anderen versteckten Ordner und Dateien (Name beginnt mit `.`) außer `.archiv` (Ziele-Archiv), Dateien mit der Endung `.tmp`, `.part` oder `.pyc`, Verknüpfungen (Symlinks, Junctions) und Dateien über 50 MB. Übersprungene Dateien stehen mit Grund im Manifest unter `skipped`.
 
+**Abgeleitete Daten** (Zieldatei 44.4, seit 2026-11-21): der Suchindex des Gedächtnisses (`vault/rag_index/`) wird aus dem Vault neu erzeugt. Er wird standardmäßig nicht gesichert und steht dann als ein Eintrag `{"path": "vault/rag_index", "reason": "abgeleitet (Suchindex), wird neu erzeugt", "files": N}` unter `skipped`. Mit dem Häkchen „Abgeleitete Daten mitsichern“ (WS `backup_create` mit `derived: true`) kommt er ins Archiv, jede seiner Dateien trägt dann im Manifest `"derived": true`.
+
 ## manifest.json
 
 ```json
@@ -31,12 +33,13 @@ Ausgelassen werden in allen Bereichen die Ordner `.obsidian`, `.trash`, `.git`, 
   "format_version": 1,
   "created": "2026-11-17T10:00:00+00:00",
   "areas": ["vault", "memory", "settings", "extensions", "config"],
-  "files": [{"path": "vault/identity.md", "sha256": "…", "size": 1234}],
+  "files": [{"path": "vault/identity.md", "sha256": "…", "size": 1234},
+            {"path": "vault/rag_index/own/chroma.sqlite3", "sha256": "…", "size": 4096, "derived": true}],
   "skipped": [{"path": "vault/video.mp4", "reason": "zu groß"}]
 }
 ```
 
-`files` listet jede Datei im Archiv mit ihrer SHA-256-Prüfsumme und Größe. Pfade sind relativ, mit `/` getrennt, und beginnen immer mit einem der Bereiche.
+`files` listet jede Datei im Archiv mit ihrer SHA-256-Prüfsumme und Größe. Pfade sind relativ, mit `/` getrennt, und beginnen immer mit einem der Bereiche. `derived` ist ein zusätzliches Feld; ältere Trinity-Versionen lesen das Manifest weiter (das Format bleibt Version 1).
 
 ## Was nie im Backup landet
 
@@ -67,14 +70,25 @@ Schlägt das bei einem neuen Backup fehl, wird es gelöscht.
 - Einstellungen: zurückgespielt werden nur die Schalter, die auch das Settings-Panel setzen darf (`PANEL_SETTINGS` in `backend/main.py`), und nur mit gültigem Wert, also dieselbe Prüfung wie bei `settings_update`. Ungültige Werte (z. B. ein Programmpfad als Browser) bleiben, wie sie sind, und stehen in der Antwort unter `settings_rejected`. Alles andere bleibt unverändert: Datenschleuse, Freigaben, Anbieter, Keys, Wallet, Dashboard, freie Pfade wie `shell.quick_access` oder Modellpfade.
 - Schalter, die etwas einschalten (Mikrofon, Web-Recherche, Cloud, Fernzugriff, Erweiterungen …), kommen nur als „aus“ zurück. Steht ein Schalter im Archiv auf „an“, bleibt er unverändert und steht unter `settings_rejected`: einschalten machst du im Panel selbst. Ausnahme sind reine Darstellungs-Schalter (`layout.*`, `ui.*`, `appearance.*`, Zwei-Stufen-Antwort, Streaming). Die Update-Adresse (`update.url`) kommt nie aus einem Archiv.
 - Das Gesprächsprotokoll wird nie zurückgespielt.
-- Nach dem Wiederherstellen Trinity neu starten.
+- Abgeleitete Daten (`vault/rag_index/…`) werden nie zurückgespielt, auch nicht aus älteren Backups ohne Markierung: der Pfad entscheidet. Die Antwort nennt ihre Anzahl unter `derived_skipped`. Der Index entsteht danach neu aus dem Vault; so kommen keine gelöschten Fakten über einen alten Index zurück.
+- **Nachprüfung** (`check_after`): danach rechnet Trinity für jede zurückgespielte Datei die Prüfsumme nach und vergleicht sie mit dem Manifest. Fehlt eine Datei oder weicht sie ab, steht sie unter `check_after.problems`.
+- Nach dem Wiederherstellen Trinity neu starten, dann im Privacy-Panel **Funktion prüfen** (derselbe Funktionstest wie am Ende des Setups).
 
 ## Auf eine andere Installation umziehen
 
 1. Auf dem alten Rechner ein Backup erstellen.
 2. Die ZIP-Datei auf dem neuen Rechner in `outputs/backups/` im Trinity-Ordner kopieren.
-3. Privacy-Panel öffnen: das Backup steht in der Liste. **Prüfen**, dann **Wiederherstellen**.
+3. Privacy-Panel öffnen: das Backup steht in der Liste. **Prüfen**, dann **Vor Migration prüfen**, dann **Wiederherstellen**.
 4. Keys und Dashboard-PIN auf dem neuen Rechner neu eintragen.
+5. Trinity neu starten und **Funktion prüfen**.
+
+**Vor Migration prüfen** (WS `backup_plan`, ändert nichts) zeigt:
+
+- je Bereich die Anzahl der Dateien, wie viele davon abgeleitet sind und ob er zurückkommt,
+- was nie mitkommt (Keys und Tokens, PIN, Freigaben, Programmpfade, Pfade in den Einstellungen, abgeleitete Daten, Gesprächsprotokoll),
+- wie viele Einstellungen zurückkommen und wie viele wie auf diesem Rechner bleiben,
+- welche Einstellungen einen absoluten Pfad enthalten und ob er hier existiert. Gezeigt wird nur der Name der Einstellung, nie der Pfad selbst. Netzpfade (`\server\…`) werden nicht geprüft, damit ein fremdes Backup den Rechner nicht dazu bringt, sich bei einem fremden Server anzumelden.
+- ob Ollama läuft, ob die Modelle aus dem Backup (`local_llm.*_model`) hier installiert sind, und ob der Gedächtnis-Ordner da ist.
 
 Programmpfade kommen nie aus einem Archiv zurück: `apps.json` wird nur exportiert (die Antwort nennt es unter `not_restored`), und aus den Einstellungen kommen keine freien Pfade. Trag eigene Apps auf dem neuen Rechner neu ein.
 
