@@ -17,6 +17,8 @@ Ollama-Embeddings im eigenen Vektorspeicher (vector_store.py) durchsuchbar gemac
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import re
 import threading
@@ -40,6 +42,11 @@ QUERY_INSTRUCTION = ("Instruct: Given a question about an earlier conversation w
                      "the passage of that conversation which answers it\nQuery: ")
 _DATE_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})")
 _EXCHANGE_RE = re.compile(r"\*\*User:\*\*\s*(.*?)\s*(?:\*\*Trinity:\*\*\s*(.*?))?(?=\n\*\*User:\*\*|\Z)", re.S)
+
+
+def chunk_hash(text: str) -> str:
+    """Schlüssel eines Abschnitts für den Ausschluss (Zieldatei 36.5): nur der Hash, nie der Text."""
+    return hashlib.sha256(str(text).encode("utf-8")).hexdigest()[:16]
 
 
 def _signature(path: Path) -> str:
@@ -111,6 +118,38 @@ class MemoryRecall:
                 out += [p for p in sorted(base.rglob("*.md")) if not p.name.startswith("HEUTE")]
         return out
 
+    def _excluded(self) -> set[str]:
+        """Hashes der Abschnitte, die einen gelöschten Fakt enthalten (Memory Explorer, Zieldatei 36.5)."""
+        from backend.services.memory_service import FACT_EXCLUDED_FILE
+
+        try:
+            data = json.loads((self.vault_path / FACT_EXCLUDED_FILE).read_text(encoding="utf-8"))
+            return set((data.get("chunks") or {}).keys()) if isinstance(data, dict) else set()
+        except (OSError, ValueError, AttributeError):
+            return set()
+
+    def chunks_with(self, fact: str) -> list[dict[str, str]]:
+        """Abschnitte im Index, die den Fakt enthalten: wörtlich oder mit allen bedeutungstragenden Wortstämmen
+        (mindestens zwei). [{hash, file}]; ohne Index leer. Die Gesprächsdateien selbst bleiben unverändert.
+        shortcut: Ausschluss über den Hash des Abschnitts, frühere Sitzungen sind Archive; ändert sich eine Datei,
+        entstehen neue Abschnitte — dann je Datei statt je Abschnitt ausschließen."""
+        from backend.services.sleep_review import _norm, _stems
+
+        if not self.enabled or not fact or not (self.vault_path / "rag_index" / "own").is_dir():
+            return []
+        wanted_norm, wanted_stems = _norm(fact), _stems(fact)
+        try:
+            with self._lock:
+                rows = self._store().get(include=["documents", "metadatas"])
+        except Exception as exc:  # noqa: BLE001 — Regel 4
+            logger.warning("Index nicht nach dem gelöschten Fakt durchsucht: %s", exc)
+            return []
+        out = []
+        for doc, meta in zip(rows["documents"], rows["metadatas"]):
+            if (wanted_norm and wanted_norm in _norm(doc)) or (len(wanted_stems) >= 2 and wanted_stems <= _stems(doc)):
+                out.append({"hash": chunk_hash(doc), "file": str(meta.get("file", ""))})
+        return out
+
     # ------------------------------------------------------------------
     def refresh(self) -> dict[str, int]:
         """Nur geänderte Dateien neu einbetten; gelöschte entfernen. Nie eine Exception."""
@@ -120,6 +159,7 @@ class MemoryRecall:
         try:
             with self._lock:
                 store = self._store()
+                excluded = self._excluded()
                 known = {}
                 for meta in store.get(include=["metadatas"])["metadatas"]:
                     known.setdefault(meta.get("file", ""), meta.get("signature", ""))
@@ -134,6 +174,7 @@ class MemoryRecall:
                     if known.get(rel) == signature:
                         continue
                     chunks = chunk_note(rel, path.read_text(encoding="utf-8", errors="replace"))
+                    chunks = [c for c in chunks if chunk_hash(c["text"]) not in excluded]
                     store.delete(where={"file": rel})
                     if chunks:
                         vectors = self.embedder.encode([c["text"] for c in chunks])
@@ -192,14 +233,15 @@ class MemoryRecall:
                 store = self._store()
                 if store.count() == 0:
                     return []
+                excluded = self._excluded()
                 vector = self.embedder.encode([f"{QUERY_INSTRUCTION}{query.strip()[:500]}"])
-                result = store.query(query_embeddings=vector, n_results=k)
+                result = store.query(query_embeddings=vector, n_results=k + min(len(excluded), 10))
         except Exception as exc:  # noqa: BLE001 — Regel 4
             logger.debug("Langzeit-Suche fehlgeschlagen: %s", exc)
             return []
         hits = []
         for doc, meta, dist in zip(result["documents"][0], result["metadatas"][0], result["distances"][0]):
             score = 1.0 - float(dist)
-            if score >= self.min_score:
+            if score >= self.min_score and chunk_hash(doc) not in excluded:
                 hits.append({"text": doc, "date": meta.get("date", ""), "file": meta.get("file", ""), "score": score})
-        return hits
+        return hits[:k]

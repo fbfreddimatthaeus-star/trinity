@@ -1787,7 +1787,8 @@ class TrinityCore:
     def _local_answer(self, text: str, task_type: str, on_chunk=None) -> dict:
         """Der lokale Weg mit vollem Gedächtnis-Kontext (identity, Fakten, Sitzung, Skills)."""
         context = self.memory.get_context(current_message=text, model_router=self.router,
-                                          file_texts=self._file_talk_texts(), hide_file_talk=asks_about_the_user(text))
+                                          file_texts=self._file_talk_texts(), hide_file_talk=asks_about_the_user(text),
+                                          confidential_ok=True)
         system_prompt = context["combined"] or SYSTEM_PROMPT_DEFAULT
         # Learn Mode (2026-09-23): passt die Frage zu einem gelernten Skill (oder
         # ist einer im Skills-Panel aktiviert), kommt dessen Wissen als eigener
@@ -1814,6 +1815,8 @@ class TrinityCore:
         kwargs = {"task_type": task_type}
         if on_chunk is not None:
             kwargs["on_chunk"] = on_chunk
+        if context.get("confidential") and cfg_get(self.settings, "data_gate.conversation_memory", False):
+            kwargs["local_only"] = True   # 36.6: ein vertraulicher Fakt im Kontext geht nie zu einem Cloud-Rückfall
         with interactive_turn():  # 2.3: Timeouts dieser (vom Nutzer gestellten) Anfrage sichtbar machen
             return self.router.ask(system_prompt, [{"role": "user", "content": text}], **kwargs)
 
@@ -3188,7 +3191,7 @@ class TrinityCore:
         # Umzugsplan — die Wortwechsel zu den alten Dateien standen in [AKTIV], die Anweisung „nur dieser Datei“ half nicht
         context = self.memory.get_context(current_message=text, model_router=self.router,
                                           skip_texts=frozenset(self._earlier_file_talk),
-                                          file_texts=self._file_talk_texts())
+                                          file_texts=self._file_talk_texts(), confidential_ok=True)   # local_only
         system_prompt = (context["combined"] or SYSTEM_PROMPT_DEFAULT) + "\n\n" + block
         system_prompt += VOICE_STYLE_INSTRUCTION + honesty_instruction() + self._style_reminder()
         reply_lang = self._reply_language(text)

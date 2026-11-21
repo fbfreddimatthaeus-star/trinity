@@ -137,6 +137,19 @@ describe("Panels — Sicherheits- und Stil-Disziplin", () => {
     // gesucht wird auf Enter oder Knopf, nicht bei jedem Tastendruck
     assert.ok(!/addEventListener\("input"/.test(memory));
   });
+
+  it("Memory Explorer (36.4/36.5): Status, Bestätigung, Datenklasse, Verwendung und alte Fassungen", () => {
+    const src = panelSources["renderer/panels.js"];
+    const row = src.slice(src.indexOf("function memoryFactRow"), src.indexOf("function memoryNoteRow"));
+    assert.match(row, /action: "confirm_fact", text: fact\.text/);
+    assert.match(row, /action: "set_fact_meta", text: fact\.text/);
+    for (const field of ['"status"', '"data_class"', "valid_until:", "use: on"]) assert.ok(row.includes(field), field);
+    // „Zurück“ auf eine alte Fassung ist eine Korrektur, kein eigener Weg am Backend vorbei
+    const back = row.slice(row.indexOf('text: "Zurück"'));
+    assert.match(back, /action: "edit_fact", old: fact\.text, new: v\.text/);
+    assert.match(row, /"unbestätigt"/, "unbestätigt bleibt sichtbar (36.4)");
+    assert.ok(!/innerHTML/.test(row), "Fakten nur als Text");
+  });
 });
 
 describe("Panels — WebSocket-Vertrag { type: \"feature_name\", ... }", () => {

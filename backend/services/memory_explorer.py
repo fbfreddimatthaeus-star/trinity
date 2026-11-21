@@ -10,6 +10,9 @@
   Vektor-Index der Langzeit-Erinnerung. Eine Korrektur der Nacht, deren Rücknahme einen gelöschten oder geänderten
   Fakt zurückbrächte, lässt sich danach nicht mehr zurücknehmen.
 - Prüfhinweise: doppelte Fakten, mögliche Widersprüche (gemeinsame Wortstämme), vielleicht veraltete Einträge.
+- Metadaten je Fakt (36.4, 2026-11-21): Status FAKT/EINSCHÄTZUNG/SPEKULATION, Bestätigung, Datenklasse, Gültigkeit,
+  „nicht automatisch verwenden“ und alte Fassungen (Zurück auf eine alte Fassung = Korrektur). Ein gelöschter Fakt
+  fällt auch aus dem Suchindex: Abschnitte alter Gespräche, die ihn enthalten, werden dauerhaft übersprungen (36.5).
 """
 
 from __future__ import annotations
@@ -23,7 +26,8 @@ from pathlib import Path
 from backend.services import day_cycle, self_optimize
 from backend.services.backup import _is_link
 from backend.services.memory_recall import SOURCES
-from backend.services.memory_service import fact_key
+from backend.services.memory_service import (DATA_CLASSES, FACT_STATUSES, _expired, complete_fact_record,
+                                             fact_key)
 from backend.services.sleep_review import _facts, _norm, _stems
 
 logger = logging.getLogger("trinity.memory_explorer")
@@ -173,13 +177,17 @@ def facts(memory) -> list[dict]:
     stems = [_stems(f) for f in lines]
     out = []
     for i, fact in enumerate(lines):
-        origin = origins.get(fact_key(fact)) or {}
+        meta = complete_fact_record(origins.get(fact_key(fact)), fact_key(fact))
         related = [lines[j] for j in range(len(lines))
                    if j != i and norms[j] != norms[i] and _related(stems[i], stems[j])][:3]
         flags = (["doppelt"] if norms.count(norms[i]) > 1 else []) + (["möglicher Widerspruch"] if related else []) \
-            + (["vielleicht veraltet"] if _stale(fact, origin.get("time", "")) else [])
-        out.append({"text": fact, "source": FACT_SOURCES.get(origin.get("source"), "unbekannt (vor dem 18.11.2026)"),
-                    "time": str(origin.get("time") or ""), "flags": flags, "related": related})
+            + (["vielleicht veraltet"] if _stale(fact, meta["time"]) else []) \
+            + (["abgelaufen"] if _expired(meta["valid_until"]) else [])
+        out.append({"text": fact, "source": FACT_SOURCES.get(meta["source"], "unbekannt (vor dem 18.11.2026)"),
+                    "time": str(meta["time"] or ""), "flags": flags, "related": related,
+                    **{k: meta[k] for k in ("id", "status", "confirmed", "confirmed_by", "data_class", "context",
+                                            "valid_until", "use")},
+                    "history": memory.fact_history(meta["id"])})
     return out
 
 
@@ -211,7 +219,7 @@ def explore(memory, query: str = "", category: str = "") -> dict:
     fact_list = [f for f in facts(memory) if not query or query in f["text"].lower()]
     return {"ok": True, "categories": categories, "notes": notes[:LIST_LIMIT], "total": len(notes),
             "facts": fact_list, "facts_file": memory.facts_file, "query": query, "category": category,
-            "other_copies": list(OTHER_COPIES)}
+            "other_copies": list(OTHER_COPIES), "statuses": list(FACT_STATUSES), "data_classes": list(DATA_CLASSES)}
 
 
 def read_note(memory, rel) -> dict:
@@ -224,24 +232,35 @@ def read_note(memory, rel) -> dict:
             "text": text[:MAX_NOTE_CHARS], "truncated": len(text) > MAX_NOTE_CHARS}
 
 
-def _change_fact_line(memory, old: str, new: str | None) -> bool:
+def _change_fact_line(memory, old: str, new: str | None) -> list[str] | None:
     """Genau die erste Zeile `- old` ersetzen (new) oder entfernen (None); alle anderen Zeilen bleiben, wo sie sind.
-    Die Herkunft des alten Fakts fällt weg, wenn kein gleicher Fakt mehr übrig ist."""
+    Die Metadaten wandern zum neuen Text; ist kein gleicher Fakt mehr übrig, fallen sie weg, und die Abschnitte des
+    Suchindex mit dem alten Text werden übersprungen. Rückgabe: Dateien mit Abschnitten, die ihn noch wörtlich
+    enthalten (Kopien), None wenn sich nichts geändert hat."""
     with memory.facts_lock:
         lines = memory._read(memory.facts_file).splitlines()
         index = next((i for i, line in enumerate(lines) if line.startswith("- ") and line[2:].strip() == old), None)
         if not old or index is None:
-            return False
+            return None
         if new is None:
             del lines[index]
         else:
             lines[index] = f"- {new}"
         memory._write(memory.facts_file, "\n".join(lines).rstrip() + "\n")
+        old_remains = _norm(old) in {_norm(f) for f in _facts("\n".join(lines))}
         if new is not None:
-            memory.note_fact_origin(new, "edit")
-        if _norm(old) not in {_norm(f) for f in _facts("\n".join(lines))}:
-            memory.note_fact_origin(old, None)
-        return True
+            memory.move_fact_meta(old, new, old_remains)
+        elif not old_remains:
+            memory.forget_fact(old)
+    if old_remains or (new is not None and _norm(new) == _norm(old)):
+        return []
+    try:
+        hits = memory.long_term.chunks_with(old) if memory.long_term is not None else []
+        memory.exclude_chunks([h["hash"] for h in hits])
+    except Exception as exc:  # noqa: BLE001 — der Fakt ist geändert, der Index darf das nicht verhindern (Regel 4)
+        logger.warning("Suchindex nicht angepasst: %s", exc)
+        hits = []
+    return sorted({h["file"] for h in hits})
 
 
 def _close_sleep_changes(fact: str) -> None:
@@ -262,30 +281,39 @@ def _close_sleep_changes(fact: str) -> None:
 
 
 def change(memory, data: dict) -> dict:
-    """Ein Auftrag aus dem Panel: edit_fact, delete_fact, delete_note, delete_category."""
+    """Ein Auftrag aus dem Panel: edit_fact, confirm_fact, set_fact_meta, delete_fact, delete_note, delete_category."""
     action = data.get("action")
     if action == "edit_fact":
         old = str(data.get("old") or "")
         new = " ".join(str(data.get("new") or "").split())
         if not new or len(new) > MAX_FACT:
             return {"ok": False, "action": action, "error": f"Ein Fakt braucht Text, höchstens {MAX_FACT} Zeichen."}
-        if not _change_fact_line(memory, old, new):
+        if _change_fact_line(memory, old, new) is None:
             return {"ok": False, "action": action, "error": "Der Fakt hat sich inzwischen geändert. Bitte neu laden."}
         _close_sleep_changes(old)
         self_optimize.log_event("memory_explorer", action=action)
         return {"ok": True, "action": action, "message": "Fakt korrigiert."}
+    if action in ("confirm_fact", "set_fact_meta"):
+        fields = {"confirmed": True} if action == "confirm_fact" else \
+            {k: data[k] for k in ("status", "data_class", "valid_until", "use") if k in data}
+        if not fields or memory.update_fact_meta(str(data.get("text") or ""), **fields) is None:
+            return {"ok": False, "action": action, "error": "Nicht geändert: Fakt nicht gefunden oder Wert ungültig."}
+        self_optimize.log_event("memory_explorer", action=action)
+        return {"ok": True, "action": action, "message": "Fakt bestätigt." if action == "confirm_fact"
+                else "Angaben zum Fakt gespeichert."}
     if action not in ("delete_fact", "delete_note", "delete_category"):
         return {"ok": False, "action": action, "error": "Unbekannter Auftrag."}
     if data.get("confirm") is not True:
         return {"ok": False, "action": action, "error": "Löschen nur nach Bestätigung."}
     if action == "delete_fact":
         fact = str(data.get("text") or "")
-        if not _change_fact_line(memory, fact, None):
+        copies = _change_fact_line(memory, fact, None)
+        if copies is None:
             return {"ok": False, "action": action, "error": "Der Fakt hat sich inzwischen geändert. Bitte neu laden."}
         _close_sleep_changes(fact)
         self_optimize.log_event("memory_explorer", action=action, count=1)
         return {"ok": True, "action": action, "deleted": 1, "message": "Fakt gelöscht.",
-                "other_copies": list(OTHER_COPIES)}
+                "copies": copies, "other_copies": list(OTHER_COPIES)}
     vault = memory.vault_path
     if action == "delete_note":
         rels = [data.get("path")]

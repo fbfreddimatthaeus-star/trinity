@@ -25,7 +25,8 @@ import logging
 import re
 import shutil
 import threading
-from datetime import datetime
+import uuid
+from datetime import date, datetime
 from pathlib import Path
 
 from backend.services.config import get as cfg_get
@@ -39,6 +40,14 @@ VAULT_TEMPLATE_DIR = PROJECT_ROOT / "config" / "vault_template"
 VAULT_SUBDIRS = ("Fakten", "Sessions", "Projekte", "Entscheidungen", "FAQs", "research")
 # Memory Explorer (27.2): Herkunft je Fakt — nur Schlüssel (Hash), Quelle und Zeitpunkt, nie der Fakt-Text (Regel 8)
 FACT_ORIGINS_FILE = "Fakten/trinity-herkunft.json"
+# Zieldatei 36.4/36.5 (2026-11-21): alte Fassungen korrigierter Fakten als Markdown (Regel 8), gelöschte Fakten und
+# Gesprächsabschnitte als Liste von Hashes (kein Text), damit sie nicht von selbst wiederkommen
+FACT_HISTORY_FILE = "Fakten/trinity-verlauf.md"
+FACT_EXCLUDED_FILE = "Fakten/trinity-ausgeschlossen.json"
+FACT_STATUSES = ("FAKT", "EINSCHÄTZUNG", "SPEKULATION")          # Zieldatei 8.1
+DATA_CLASSES = ("öffentlich", "unkritisch", "persönlich", "vertraulich", "geheim")   # Zieldatei 4.5
+USER_SOURCES = ("remember", "edit", "setup")                       # der Nutzer hat es selbst gesagt oder bestätigt
+_HISTORY_RE = re.compile(r"^- (\S+) · id (\w+) · vorher: (.*)$")
 
 
 def fact_key(fact: str) -> str:
@@ -46,6 +55,62 @@ def fact_key(fact: str) -> str:
     from backend.services.sleep_review import _norm
 
     return hashlib.sha256(_norm(fact).encode("utf-8")).hexdigest()[:16]
+
+
+# Vorgaben für einen Fakt ohne vollständige Metadaten (Zieldatei 36.4): Herkunft unbekannt, EINSCHÄTZUNG, unbestätigt
+_RECORD_DEFAULTS = {"source": "unbekannt", "time": "", "id": "", "created": "", "changed": "",
+                    "status": "EINSCHÄTZUNG", "confirmed": False, "confirmed_by": "", "confirmed_at": "",
+                    "context": "personal", "data_class": "persönlich", "valid_until": "", "use": True}
+
+
+def _now() -> str:
+    return datetime.now().isoformat(timespec="seconds")
+
+
+def _is_date(value) -> bool:
+    try:
+        return len(str(value)) == 10 and bool(date.fromisoformat(str(value)))
+    except ValueError:
+        return False
+
+
+def _expired(valid_until) -> bool:
+    return _is_date(valid_until) and date.fromisoformat(valid_until) < date.today()
+
+
+def _norm_fact(fact: str) -> str:
+    from backend.services.sleep_review import _norm
+
+    return _norm(fact)
+
+
+def _fact_lines(text: str) -> list[str]:
+    from backend.services.sleep_review import _facts
+
+    return _facts(text)
+
+
+def complete_fact_record(record: dict | None, key: str = "") -> dict:
+    """Metadaten eines Fakts mit allen Feldern. Ohne Status gilt: vom Nutzer selbst (remember, edit, setup) = FAKT und
+    bestätigt, sonst EINSCHÄTZUNG — eine Vermutung wird nie stillschweigend zum Fakt (36.4). Fehlt die ID, ist sie aus
+    dem Schlüssel abgeleitet (stabil ohne Schreiben), bei neuen Fakten zufällig."""
+    record = dict(record) if isinstance(record, dict) else {}
+    out = dict(_RECORD_DEFAULTS) | record
+    if "status" not in record and out["source"] in USER_SOURCES:
+        out.update(status="FAKT", confirmed=True, confirmed_by=out["source"], confirmed_at=out["time"])
+    if out["status"] not in FACT_STATUSES:
+        out["status"] = "EINSCHÄTZUNG"
+    if out["data_class"] not in DATA_CLASSES:
+        out["data_class"] = "persönlich"
+    out["id"] = str(out["id"] or (key[:12] if key else uuid.uuid4().hex[:12]))
+    out["use"] = out["use"] is not False
+    out["confirmed"] = out["confirmed"] is True
+    return out
+
+
+def new_fact_record(source: str) -> dict:
+    now = _now()
+    return complete_fact_record({"source": source, "time": now, "created": now, "changed": now})
 
 VERLAUF_HEADER = "## Verlauf"
 # Live-Test 2026-10-27 (84 Züge, echt): die Zusammenfassung blieb die ganze Sitzung 250–550 Zeichen lang, weil jede
@@ -314,24 +379,35 @@ class MemoryService:
     def facts(self) -> str:
         return self._read(self.facts_file).strip()
 
-    def append_fact(self, fact: str, source: str = "remember") -> None:
+    def append_fact(self, fact: str, source: str = "remember") -> bool:
         """Hängt einen neuen Fakt an die Fakten-Datei an (für den
         `remember`-Intent des Orchestrators — deterministisch, kein LLM
         nötig). `source` (remember, auto, setup, edit) landet mit Zeitpunkt
-        in der Herkunft, die der Memory Explorer zeigt (27.2)."""
+        in der Herkunft, die der Memory Explorer zeigt (27.2). Ein gelöschter
+        Fakt kommt nicht automatisch wieder (45.2); sagt der Nutzer ihn selbst
+        noch einmal, gilt er wieder. False: nicht gespeichert."""
         with self.facts_lock:
+            if source == "auto" and self.is_excluded_fact(fact):
+                logger.info("Automatische Fakt-Extraktion: vom Nutzer gelöscht, nicht wieder gespeichert")
+                return False
             existing = self._read(self.facts_file)
             new_content = (existing.rstrip() + f"\n- {fact}\n") if existing.strip() else f"# Fakten\n\n- {fact}\n"
             self._write(self.facts_file, new_content)
             self.note_fact_origin(fact, source)
+            if source in USER_SOURCES:
+                self._set_excluded("facts", [fact_key(fact)], False)
+            return True
 
     def fact_origins(self) -> dict:
-        """Herkunft je Fakt-Schlüssel ({source, time}); kaputte oder fremde Einträge gelten als unbekannt."""
+        """Herkunft je Fakt-Schlüssel ({source, time, id, …}); kaputte oder fremde Einträge gelten als unbekannt."""
         try:
             data = json.loads(self._read(FACT_ORIGINS_FILE) or "{}")
         except ValueError:
             return {}
         return {k: v for k, v in data.items() if isinstance(v, dict)} if isinstance(data, dict) else {}
+
+    def _save_origins(self, origins: dict) -> None:
+        self._write(FACT_ORIGINS_FILE, json.dumps(origins, ensure_ascii=False, indent=1) + "\n")
 
     def note_fact_origin(self, fact: str, source: str | None) -> None:
         """Herkunft eines Fakts setzen, `None` entfernt sie. Nie eine Exception: der Fakt zählt mehr (Regel 4)."""
@@ -341,10 +417,187 @@ class MemoryService:
                 if source is None:
                     origins.pop(fact_key(fact), None)
                 else:
-                    origins[fact_key(fact)] = {"source": source, "time": datetime.now().isoformat(timespec="seconds")}
-                self._write(FACT_ORIGINS_FILE, json.dumps(origins, ensure_ascii=False, indent=1) + "\n")
+                    origins[fact_key(fact)] = new_fact_record(source)
+                self._save_origins(origins)
         except Exception as exc:  # noqa: BLE001
             logger.warning("Herkunft des Fakts nicht gespeichert: %s", exc)
+
+    # --- Metadaten je Fakt (Zieldatei 36.4–36.6, 2026-11-21) -----------------
+    def fact_meta(self, fact: str) -> dict:
+        """Vollständige Metadaten eines Fakts; ohne Eintrag (vor dem 18.11.2026 gespeichert) die vorsichtigen
+        Vorgaben: Herkunft unbekannt, EINSCHÄTZUNG, unbestätigt — nie eine erfundene Quelle (36.4)."""
+        return complete_fact_record(self.fact_origins().get(fact_key(fact)), fact_key(fact))
+
+    def update_fact_meta(self, fact: str, **fields) -> dict | None:
+        """Felder eines vorhandenen Fakts setzen (Status, Datenklasse, Gültigkeit, Verwendung, Bestätigung durch den
+        Nutzer). Unbekannte Felder oder Werte werden abgelehnt: None."""
+        allowed = {"status": FACT_STATUSES, "data_class": DATA_CLASSES}
+        for name, value in fields.items():
+            if name not in ("status", "data_class", "valid_until", "use", "confirmed"):
+                return None
+            if name in allowed and value not in allowed[name]:
+                return None
+            if name == "valid_until" and value and not _is_date(value):
+                return None
+        with self.facts_lock:
+            if _norm_fact(fact) not in {_norm_fact(f) for f in _fact_lines(self._read(self.facts_file))}:
+                return None
+            key = fact_key(fact)
+            origins = self.fact_origins()
+            record = complete_fact_record(origins.get(key), key)
+            now = _now()
+            if fields.pop("confirmed", None) is True or fields.get("status") == "FAKT":
+                record.update(confirmed=True, confirmed_by="explorer", confirmed_at=now, status="FAKT")
+            elif fields.get("status"):
+                record.update(confirmed=False, confirmed_by="", confirmed_at="")
+            record.update({k: (v is True if k == "use" else str(v or "")) for k, v in fields.items()}, changed=now)
+            origins[key] = record
+            self._save_origins(origins)
+            return record
+
+    def move_fact_meta(self, old: str, new: str, old_remains: bool) -> None:
+        """Bearbeiten im Memory Explorer: ID, Anlagezeitpunkt und Einstellungen wandern zum neuen Text, die alte
+        Fassung kommt in den Verlauf (Markdown im Vault). Der Nutzer hat den neuen Text selbst geschrieben: FAKT.
+        `old_remains`: der alte Text steht noch in einer anderen Zeile, dann bekommt der neue eigene Metadaten."""
+        try:
+            with self.facts_lock:
+                old_key, new_key = fact_key(old), fact_key(new)
+                origins = self.fact_origins()
+                record = complete_fact_record(origins.get(old_key), old_key)
+                if old_remains and old_key != new_key:
+                    record = complete_fact_record(None) | {k: record[k] for k in ("context", "data_class")}
+                else:
+                    origins.pop(old_key, None)
+                now = _now()
+                record.update(source="edit", time=now, changed=now, status="FAKT", confirmed=True,
+                              confirmed_by="edit", confirmed_at=now)
+                origins[new_key] = record
+                self._save_origins(origins)
+                if old.strip() != new.strip():
+                    self._history_add(record["id"], old.strip())
+                if old_key != new_key:   # die korrigierte Fassung kommt nicht automatisch wieder (45.2)
+                    self._set_excluded("facts", [new_key], False)
+                    if not old_remains:
+                        self._set_excluded("facts", [old_key], True)
+        except Exception as exc:  # noqa: BLE001 — Regel 4
+            logger.warning("Metadaten des Fakts nicht übertragen: %s", exc)
+
+    def forget_fact(self, fact: str) -> None:
+        """Gelöschter Fakt: Metadaten und alle alten Fassungen weg, Hash in die Ausschlussliste (nie der Text)."""
+        try:
+            with self.facts_lock:
+                key = fact_key(fact)
+                origins = self.fact_origins()
+                record = origins.pop(key, None)
+                if record is not None:
+                    self._save_origins(origins)
+                self._history_purge(complete_fact_record(record, key)["id"])
+                self._set_excluded("facts", [fact_key(fact)], True)
+        except Exception as exc:  # noqa: BLE001 — Regel 4
+            logger.warning("Metadaten des gelöschten Fakts nicht entfernt: %s", exc)
+
+    def fact_history(self, fact_id: str) -> list[dict]:
+        """Alte Fassungen eines Fakts, neueste zuerst."""
+        out = []
+        for line in self._read(FACT_HISTORY_FILE).splitlines():
+            match = _HISTORY_RE.match(line)
+            if match and match.group(2) == fact_id:
+                out.append({"time": match.group(1), "text": match.group(3)})
+        return out[::-1]
+
+    def _history_add(self, fact_id: str, old: str) -> None:
+        text = self._read(FACT_HISTORY_FILE)
+        if not text.strip():
+            text = ("# Verlauf der Fakten\n\nAlte Fassungen korrigierter Fakten (Memory Explorer). Wird ein Fakt "
+                    "gelöscht, verschwinden auch seine alten Fassungen hier.\n")
+        self._write(FACT_HISTORY_FILE, text.rstrip() + f"\n- {_now()} · id {fact_id} · vorher: {old}\n")
+
+    def _history_purge(self, fact_id: str) -> None:
+        text = self._read(FACT_HISTORY_FILE)
+        if not text:
+            return
+        kept = [line for line in text.splitlines()
+                if not ((m := _HISTORY_RE.match(line)) and m.group(2) == fact_id)]
+        self._write(FACT_HISTORY_FILE, "\n".join(kept).rstrip() + "\n")
+
+    def excluded(self) -> dict:
+        """{"facts": {hash: zeit}, "chunks": {hash: zeit}} — gelöschte Inhalte, die nicht von selbst wiederkommen."""
+        try:
+            data = json.loads(self._read(FACT_EXCLUDED_FILE) or "{}")
+        except ValueError:
+            data = {}
+        data = data if isinstance(data, dict) else {}
+        return {name: dict(data.get(name) or {}) if isinstance(data.get(name), dict) else {}
+                for name in ("facts", "chunks")}
+
+    def is_excluded_fact(self, fact: str) -> bool:
+        return fact_key(fact) in self.excluded()["facts"]
+
+    def _set_excluded(self, kind: str, keys: list[str], on: bool) -> None:
+        if not keys:
+            return
+        with self.facts_lock:
+            data = self.excluded()
+            if not on and not any(k in data[kind] for k in keys):
+                return
+            for key in keys:
+                if on:
+                    data[kind][key] = _now()
+                else:
+                    data[kind].pop(key, None)
+            self._write(FACT_EXCLUDED_FILE, json.dumps(data, ensure_ascii=False, indent=1) + "\n")
+
+    def exclude_chunks(self, keys: list[str]) -> None:
+        """Abschnitte des Suchindex, die einen gelöschten Fakt enthalten — die Suche überspringt sie dauerhaft."""
+        self._set_excluded("chunks", keys, True)
+
+    def usable_facts(self, context_id: str = "personal", confidential_ok: bool = False) -> tuple[str, bool]:
+        """Fakten für den Kontext-Aufbau (36.6): ohne die, die der Nutzer von der automatischen Verwendung
+        ausgenommen hat, die zu einem anderen Kontext gehören, abgelaufen oder als geheim markiert sind; vertrauliche
+        nur mit `confidential_ok` (der Aufrufer sorgt dann dafür, dass sie lokal bleiben). Ohne solche Fälle der
+        unveränderte Text. Zweiter Wert: steht ein vertraulicher Fakt darin."""
+        text = self.facts()
+        origins = self.fact_origins()
+        if not text or (not origins and context_id == "personal"):
+            return text, False
+        lines, confidential, dropped = [], False, False
+        for line in text.splitlines():
+            if line.startswith("- "):   # ohne Eintrag die Vorgaben: persönlich, Kontext personal
+                record = complete_fact_record(origins.get(fact_key(line[2:].strip())))
+                if not record["use"] or record["context"] != context_id or record["data_class"] == "geheim" \
+                        or (record["data_class"] == "vertraulich" and not confidential_ok) \
+                        or _expired(record["valid_until"]):
+                    dropped = True
+                    continue
+                confidential = confidential or record["data_class"] == "vertraulich"
+            lines.append(line)
+        return ("\n".join(lines).strip() if dropped else text), confidential
+
+    def ensure_fact_meta(self) -> dict:
+        """Einmalige Migration (Nutzer-Entscheidung 2026-11-21): jeder Fakt ohne Eintrag bekommt eine feste ID und die
+        vorsichtigen Vorgaben (Herkunft unbekannt, EINSCHÄTZUNG, unbestätigt). Die Fakten-Datei bleibt unverändert.
+        Ist die Herkunftsdatei unlesbar, wird nichts geschrieben."""
+        with self.facts_lock:
+            raw = self._read(FACT_ORIGINS_FILE)
+            try:
+                data = json.loads(raw or "{}")
+            except ValueError:
+                return {"ok": False, "error": "Herkunftsdatei unlesbar, nichts geändert", "added": 0}
+            if not isinstance(data, dict):
+                return {"ok": False, "error": "Herkunftsdatei unlesbar, nichts geändert", "added": 0}
+            origins = self.fact_origins()
+            added = completed = 0
+            for fact in _fact_lines(self._read(self.facts_file)):
+                key = fact_key(fact)
+                if key not in origins:
+                    origins[key] = complete_fact_record(None, key)
+                    added += 1
+                elif any(name not in origins[key] for name in _RECORD_DEFAULTS):
+                    origins[key] = complete_fact_record(origins[key], key)
+                    completed += 1
+            if added or completed:
+                self._save_origins(origins)
+            return {"ok": True, "added": added, "completed": completed, "total": len(origins)}
 
     def save_research(self, topic: str, content: str, source_urls: list[str] | None = None) -> str | None:
         """WebResearchAgent Feature 4 ("save_to_vault"): schreibt eine
@@ -429,7 +682,8 @@ class MemoryService:
             if is_known_fact(answer, existing):
                 logger.info("Automatische Fakt-Extraktion: schon bekannt, nicht gespeichert: %s", answer)
                 return None
-            self.append_fact(answer, source="auto")
+            if not self.append_fact(answer, source="auto"):
+                return None
             self.pending_fact_notice = answer
             logger.info("Automatisch neuen Fakt gespeichert: %s", answer)
             return answer
@@ -739,13 +993,16 @@ class MemoryService:
 
     # ------------------------------------------------------------------
     def get_context(self, current_message: str = "", model_router=None, skip_texts=frozenset(),
-                    file_texts=frozenset(), hide_file_talk: bool = False) -> dict:
+                    file_texts=frozenset(), hide_file_talk: bool = False, context_id: str = "personal",
+                    confidential_ok: bool = False) -> dict:
         """`skip_texts`: Nachrichten aus HEUTE.md mit genau diesem Text bleiben draußen (Fragen zu einer neuen Datei
         ohne die Wortwechsel zu früheren Dateien, Tagestest 2026-10-30). `file_texts`: Nachrichten, die zu
         Wortwechseln über Dateien gehören — sie stehen in [AKTIV] als solche beschriftet (_file_talk_flags), mit
-        `hide_file_talk` (Fragen nach dem Nutzer selbst, asks_about_the_user) fehlen sie ganz."""
+        `hide_file_talk` (Fragen nach dem Nutzer selbst, asks_about_the_user) fehlen sie ganz. Fakten nur für
+        `context_id` und ohne die ausgenommenen (usable_facts, 36.6); vertrauliche nur mit `confidential_ok`,
+        `confidential` im Ergebnis: einer steht darin, der Aufrufer fragt dann nur lokal."""
         identity = self.identity()
-        raw_facts = self.facts()
+        raw_facts, confidential = self.usable_facts(context_id, confidential_ok)
         # GATE "Kontext-Relevanz" — best-effort Auswahl, siehe
         # _select_relevant_facts(). identity.md ist davon nie betroffen.
         facts = self._select_relevant_facts(raw_facts, current_message, model_router)
@@ -815,6 +1072,7 @@ class MemoryService:
             "active_messages": active,
             "combined": combined,
             "estimated_tokens": estimated_tokens,
+            "confidential": confidential and bool(facts),
         }
 
 def _cap_summary(text: str, limit: int = SUMMARY_MAX_CHARS) -> str:

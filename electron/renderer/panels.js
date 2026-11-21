@@ -699,16 +699,51 @@
           h("button", { class: "sp-btn", type: "button", text: "Abbrechen", on: { click: () => show() } })]));
         input.focus();
       };
+      // 2026-11-21 (Zieldatei 36.4/36.5): Status, Bestätigung, Datenklasse, Gültigkeit, Verwendung, alte Fassungen
+      const setMeta = (fields) => ctx.send({ type: "memory_change", action: "set_fact_meta", text: fact.text, ...fields });
+      const pick = (label, options, value, field) => {
+        const sel = h("select", { class: "sp-select", attrs: { "aria-label": label } }, options.map((o) => h("option", { value: o, text: o })));
+        sel.value = value;
+        sel.addEventListener("change", () => setMeta({ [field]: sel.value }));
+        return sel;
+      };
+      const details = () => {
+        const until = h("input", { class: "sp-input", type: "date", value: fact.valid_until || "", attrs: { "aria-label": "Gültig bis" } });
+        until.addEventListener("change", () => setMeta({ valid_until: until.value }));
+        const use = switchInput(fact.use !== false, (on) => setMeta({ use: on }), "Automatisch in Antworten verwenden");
+        const history = fact.history || [];
+        return h("div", { class: "sp-list", attrs: { "data-fact-details": "" } }, [
+          h("div", { class: "sp-row sp-small" }, [
+            pick("Status", memoryRefs.statuses, fact.status, "status"),
+            pick("Datenklasse", memoryRefs.dataClasses, fact.data_class, "data_class"),
+            h("span", { text: "gültig bis" }), until,
+            use.el, h("span", { text: "automatisch verwenden" }),
+          ]),
+          history.length ? h("ul", { class: "sp-list" }, history.map((v) => h("li", { class: "sp-row between sp-small" }, [
+            h("span", { class: "sp-grow sp-muted", text: `${formatDate(v.time)}: ${v.text}` }),
+            h("button", { class: "sp-btn", type: "button", text: "Zurück",
+              on: { click: () => ctx.send({ type: "memory_change", action: "edit_fact", old: fact.text, new: v.text }) } }),
+          ]))) : h("div", { class: "sp-small sp-muted", text: "Keine älteren Fassungen." }),
+        ]);
+      };
       const show = () => {
         clear(row);
+        const meta = [fact.status || "EINSCHÄTZUNG", fact.confirmed ? "bestätigt" : "unbestätigt", fact.data_class || "persönlich",
+          fact.valid_until ? `gültig bis ${fact.valid_until}` : "", fact.use === false ? "nicht automatisch verwendet" : ""].filter(Boolean).join(" · ");
+        const more = h("div");
         row.append(
           h("div", { class: "sp-row between" }, [
             h("span", { class: "sp-grow", text: fact.text, title: related.length ? `Ähnlich: ${related.join(" · ")}` : "" }),
+            fact.confirmed ? null : h("button", { class: "sp-btn", type: "button", text: "Bestätigen",
+              on: { click: () => ctx.send({ type: "memory_change", action: "confirm_fact", text: fact.text }) } }),
+            h("button", { class: "sp-btn", type: "button", text: "Details", attrs: { "aria-expanded": "false" },
+              on: { click: (e) => { const open = !more.firstChild; clear(more); if (open) more.append(details()); e.currentTarget.setAttribute("aria-expanded", String(open)); } } }),
             h("button", { class: "sp-btn", type: "button", text: "Bearbeiten", on: { click: edit } }),
             h("button", { class: "sp-btn danger", type: "button", text: "Löschen",
               on: { click: () => memoryConfirmDelete(`Den Fakt „${fact.text}“`, ctx, { action: "delete_fact", text: fact.text }) } }),
           ]),
-          h("div", { class: "sp-row sp-small sp-muted" }, [h("span", { text: `${fact.source}${fact.time ? ` · ${formatDate(fact.time)}` : ""}` }), ...memoryFlags(fact.flags)])
+          h("div", { class: "sp-row sp-small sp-muted" }, [h("span", { text: `${fact.source}${fact.time ? ` · ${formatDate(fact.time)}` : ""} · ${meta}` }), ...memoryFlags(fact.flags)]),
+          more
         );
       };
       show();
@@ -731,6 +766,8 @@
       const r = memoryRefs;
       if (!data.ok) return status(r.explorerStatus, data.error, "warn");
       r.copies = data.other_copies || [];
+      r.statuses = data.statuses || ["FAKT", "EINSCHÄTZUNG", "SPEKULATION"];
+      r.dataClasses = data.data_classes || ["öffentlich", "unkritisch", "persönlich", "vertraulich", "geheim"];
       clear(r.category);
       r.category.appendChild(h("option", { value: "", text: "Alle Kategorien" }));
       for (const c of data.categories || []) r.category.appendChild(h("option", { value: c.name, text: `${c.name} (${c.notes}) · ${c.kind}`, title: c.origin }));
@@ -815,7 +852,8 @@
         if (data.type === "memory_entries") return renderMemoryEntries(data, ctx);
         if (data.type === "memory_note") return renderMemoryNote(data);
         if (data.type === "memory_result") {
-          status(r.explorerStatus, data.ok ? `${data.message}${data.other_copies ? " Kopien können noch in Protokollen, Berichten und Backups liegen." : ""}` : data.error, data.ok ? "" : "warn");
+          const found = (data.copies || []).length ? ` Wörtlich noch in: ${data.copies.join(", ")} (dort bleibt der Text, die Suche überspringt ihn).` : "";
+          status(r.explorerStatus, data.ok ? `${data.message}${found}${data.other_copies ? " Kopien können noch in Protokollen, Berichten und Backups liegen." : ""}` : data.error, data.ok ? "" : "warn");
           if (data.ok) clear(r.reader);
           memoryExplore(ctx);
           ctx.send({ type: "memory_get" });

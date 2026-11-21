@@ -31,6 +31,20 @@
 - **Schritt 1, Abgleich (35–45), Dokumentation:**
   - Neu: `docs/architecture/personal-ki-abgleich.md`. Kein Code.
   - Befund: 36, 38, 39, 44 als PROTOTYP mit Lücken, 37 nur privat/beruflich, 40–43 und der Wissensgraph fehlen.
+- **Schritt 3, Fakten mit Metadaten, Verlauf und Löschen bis in den Suchindex (36.4–36.6), PROTOTYP:**
+  - Reihenfolge getauscht: Schritt 3 vor Schritt 2, weil Schritt 2 Installer, Registry und Verknüpfungen anfasst und Schritt 3 schon halb gebaut war.
+  - Jeder Fakt hat in `Fakten/trinity-herkunft.json` (nur Hashes und Felder, nie Text) eine feste ID, Herkunft, Zeiten, Status FAKT/EINSCHÄTZUNG/SPEKULATION, Bestätigung, Kontext, Datenklasse, Gültigkeit und Nutzung.
+  - Was Trinity selbst ableitet, bleibt EINSCHÄTZUNG, bis du es bestätigst. Was du sagst oder änderst, ist FAKT.
+  - Ändern ist nachvollziehbar und umkehrbar: alte Fassung in `Fakten/trinity-verlauf.md`, „Zurück“ im Panel Gedächtnis.
+  - Löschen entfernt Eintrag und Verlauf. Der Hash kommt nach `Fakten/trinity-ausgeschlossen.json`. Trinity leitet den Fakt nicht still neu ab, nur dein „merk dir“ hebt das auf.
+  - Abschnitte im Suchindex, die den gelöschten Fakt enthalten, fallen heraus. Session-Dateien bleiben unverändert und werden als Kopien genannt.
+  - Abruf nach Kontext und Datenklasse: geheim nie, vertraulich nur in der lokalen Antwort (mit `data_gate.conversation_memory` erzwingt Trinity dann lokal), abgelaufene und abgeschaltete Fakten nie.
+  - Panel Gedächtnis: Bestätigen, Details (Status, Datenklasse, gültig bis, Nutzung), Verlauf.
+  - Migration der echten Fakten mit `tools/migrate_fact_meta.py`: Sicherung in `memory/sleep_backups/fakten-migration-…` (nicht in Git), 11 Einträge neu, alle „Herkunft unbekannt, EINSCHÄTZUNG, unbestätigt“, keine erfundenen Zeiten. Ein zweiter Lauf ergänzt nichts.
+  - Gefundener Fehler: zwei Läufe in derselben Sekunde wollten denselben Sicherungsordner. Behoben (Mikrosekunden im Namen), Test ergänzt.
+  - Tests: `test_fact_meta.py` (10), Backend 3832 passed, 1 skipped; Electron 675/675; Dateiscan 0 Funde. Hashes von `settings.json`, `interactions.json` und der Fakten-Datei unverändert.
+  - Annahme: Fakten ohne Eintrag gelten als „persönlich, Kontext personal“. Im Kontext „work“ erscheinen sie nicht.
+  - Offen: Kopien in Session-Dateien und Schlaf-Sicherungen löscht Trinity nicht selbst. Sie werden nur genannt.
 - **Nächster Schritt:** Schritt 2, Update und Rückkehr mit einem Test-Setup in einem Testordner.
 
 ## Stand 2026-11-21, siebter Auftrag (Rest der Zieldatei)
