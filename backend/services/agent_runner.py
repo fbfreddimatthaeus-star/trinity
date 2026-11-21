@@ -10,13 +10,21 @@ mit seinem Vertrag: lokal als `model.local` (Stufe Lesen), in die Cloud nur durc
 - Werkzeuge und Gedächtnis nutzt ein Lauf noch nicht: der Agent bekommt nur seinen Auftrag, keinen Vault-Inhalt.
 - Grenzen aus dem Vertrag: Laufzeit (Zeitlimit der Modellaufrufe), Wiederholungen, Kosten je Tag.
 - Zeitplan: `tick()` läuft jede Minute. Ein verpasster Termin (Rechner aus) wird nicht nachgeholt.
+- Feste Abnahme (Schritt 23, 28.4): nach jeder Antwort prüft Trinity die Regeln aus dem Vertrag
+  (`agent_registry.accept`: Länge, Wörter, JSON). Nicht bestanden heißt: der Lauf ist fehlgeschlagen.
+- Laufprotokoll (Schritt 23, 28.5): je Agent die letzten MAX_RUNS Läufe in `memory/agent_runs.json` (Zeit, Version,
+  Modell, Dauer, Versuche, Kosten, Freigaben, Abnahme). Nie der Ergebnistext, der bleibt nur im Speicher (Regel 8).
 """
 from __future__ import annotations
 
+import copy
+import json
+import os
 import threading
 import time
 from collections.abc import Callable
 from datetime import datetime, timedelta
+from pathlib import Path
 
 from backend.services import agent_registry as ar
 from backend.services import policy_engine as pe
@@ -27,10 +35,25 @@ TASK_TYPE = "agent"
 CATCH_UP_MINUTES = 5        # so lange nach dem Termin startet der Zeitplan noch (Minuten-Takt, kurzer Schlaf)
 RESULT_LIMIT = 4000
 YES = ("ja", "yes")
+RUNS_PATH = pe.PROJECT_ROOT / "memory" / "agent_runs.json"
+MAX_RUNS = 20               # Läufe je Agent im Laufprotokoll
+MAX_AGENTS = 50             # Agenten im Laufprotokoll (die zuletzt gelaufenen)
 
 
 def _yes(answer) -> bool:
     return str(answer or "").strip().lower().rstrip(".!") in YES
+
+
+def _load_log() -> dict[str, list[dict]]:
+    """Laufprotokoll von der Platte. Fehlt es oder ist es kaputt, beginnt es leer."""
+    try:
+        data = json.loads(Path(RUNS_PATH).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    log = {str(k): [e for e in v if isinstance(e, dict)][:MAX_RUNS] for k, v in data.items() if isinstance(v, list)}
+    return {k: v for k, v in log.items() if v}
 
 
 class AgentRunner:
@@ -44,9 +67,16 @@ class AgentRunner:
         self._on_change = on_change or (lambda: None)
         self._lock = threading.Lock()
         self._last: dict[str, dict] = {}
-        # shortcut: Tageskosten je Agent nur im Speicher, nach einem Neustart wieder 0 — dauerhaft erst mit Wallet je Agent
+        # shortcut: Tageskosten nach Neustart nur aus den letzten MAX_RUNS Läufen, genau erst mit Wallet je Agent
         self._spent: dict[tuple[str, str], float] = {}
         self._fired: dict[str, str] = {}             # Agent → zuletzt gestarteter Termin ("YYYY-MM-DD HH:MM")
+        self._history = _load_log()                  # Laufprotokoll je Agent, neuester Lauf zuerst
+        day = datetime.now().date().isoformat()
+        for agent_id, entries in self._history.items():
+            cost = sum(e["cost_eur"] for e in entries if str(e.get("at", "")).startswith(day)
+                       and isinstance(e.get("cost_eur"), (int, float)))
+            if cost:
+                self._spent[(day, agent_id)] = float(cost)
         task_manager.add_listener(self._on_task)
 
     # --- Start --------------------------------------------------------------------------------------------
@@ -90,7 +120,7 @@ class AgentRunner:
                 return None, f"„{agent['name']}“ läuft schon."
             task_id = self.tasks.start_thread_task(
                 TASK_TYPE, lambda tid: self._run(agent, task, tid), f"Agent „{agent['name']}“ ({origin})",
-                announce=False, meta={"agent_id": agent["id"], "origin": origin},
+                announce=False, meta={"agent_id": agent["id"], "origin": origin, "version": agent.get("version", 1)},
                 estimated_seconds=60, retries=agent["retries"])
         self._log("agent_run_started", agent=agent["id"], origin=origin, task_id=task_id)
         return task_id, f"„{agent['name']}“ läuft — das Ergebnis steht auf der Karte und unter Aufgaben."
@@ -103,6 +133,9 @@ class AgentRunner:
                            ("Antwortformat", "output_format"), ("Abnahme", "acceptance")):
             if agent.get(key):
                 parts.append(f"{label}: {agent[key]}")
+        rules = ar.describe_checks(agent.get("checks"))
+        if rules:
+            parts.append(f"Feste Abnahme (prüft Trinity): {rules}")
         parts.append("Antworte in der Sprache des Auftrags. Erfinde nichts. Fehlt dir etwas, sag es.")
         return "\n".join(parts)
 
@@ -117,12 +150,13 @@ class AgentRunner:
         deadline = time.monotonic() + agent["limits"]["runtime_min"] * 60
         system = self.system_prompt(agent)
         messages = [{"role": "user", "content": task}]
-        refused, errors = [], []
+        refused, errors, approvals = [], [], []
         for model in agent["models"]:
             tasks.checkpoint(task_id)
             remaining = deadline - time.monotonic()
             if remaining < 1:
-                return {"task_status": "failed", "error": "Laufzeit aus dem Vertrag erreicht.", "retryable": False}
+                return {"task_status": "failed", "error": "Laufzeit aus dem Vertrag erreicht.", "retryable": False,
+                        "approvals": approvals}
             local = model.startswith("ollama/")
             decision = self.decide(agent, model, task_id)
             granted: list[str] = []
@@ -130,6 +164,7 @@ class AgentRunner:
                 level = pe.LEVEL_LABELS[ar.model_probe(model)["level"]]
                 answer = tasks.ask_user(f"„{agent['name']}“ möchte {model} nutzen (Stufe {level}). Freigeben? "
                                         "Antworte mit ja oder nein.", task_id)
+                approvals.append({"model": model, "granted": _yes(answer)})
                 if not _yes(answer):
                     refused.append(f"{model}: keine Freigabe")
                     continue
@@ -162,14 +197,21 @@ class AgentRunner:
                 kind = str(getattr(exc, "kind", "") or type(exc).__name__)
                 (refused if kind == "blocked" else errors).append(f"{model}: {kind}")
                 continue
-            if str(text or "").strip():
-                return {"text": str(text).strip()[:RESULT_LIMIT], "model": model}
+            full = str(text or "").strip()
+            if full:
+                verdict = ar.accept(agent.get("checks"), full)
+                result = {"text": full[:RESULT_LIMIT], "model": model, "acceptance": verdict["result"],
+                          "failures": verdict["failures"], "approvals": approvals}
+                if verdict["result"] == "failed":        # kein Rückfall aufs nächste Modell, Wiederholung wie sonst
+                    result.update(task_status="failed",
+                                  error=("Abnahme nicht bestanden: " + "; ".join(verdict["failures"]))[:400])
+                return result
             errors.append(f"{model}: leere Antwort")
         tasks.checkpoint(task_id)                   # ein Abbruch endet als abgebrochen, nicht als Fehler
         if errors:
-            return {"task_status": "failed", "error": "; ".join(errors + refused)[:400]}
+            return {"task_status": "failed", "error": "; ".join(errors + refused)[:400], "approvals": approvals}
         return {"task_status": "failed", "error": ("Kein Modell erlaubt — " + "; ".join(refused))[:400],
-                "retryable": False}
+                "retryable": False, "approvals": approvals}
 
     # --- Ergebnis, Kosten -----------------------------------------------------------------------------------
     def _on_task(self, event: str, status) -> None:
@@ -177,19 +219,51 @@ class AgentRunner:
         if event != "finished" or status.task_type != TASK_TYPE or not agent_id:
             return
         result = status.result if isinstance(status.result, dict) else {}
-        rate = float(cfg_get(self._current(), "budget.usd_to_eur_rate", 0.92) or 0.92)
+        settings = self._current()
+        rate = float(cfg_get(settings, "budget.usd_to_eur_rate", 0.92) or 0.92)
         day = datetime.now().date().isoformat()
+        cost = float(status.cost_usd or 0) * rate
+        meta = status.meta or {}
+        at = (status.finished_at or datetime.now()).isoformat(timespec="seconds")
+        model = str(result.get("model") or "")
+        acceptance = str(result.get("acceptance") or "none")
+        failures = [str(f)[:120] for f in result.get("failures") or []][:5]
+        entry = {                                    # Laufprotokoll (28.5): nie der Ergebnistext (Regel 8)
+            "at": at, "status": status.status, "origin": meta.get("origin", ""), "task_id": status.task_id,
+            "version": meta.get("version", 1), "model": model, "seconds": round(status.seconds(), 1),
+            "cost_eur": round(cost, 4), "attempts": getattr(status, "attempt", 1),
+            "max_attempts": getattr(status, "max_attempts", 1), "approvals": list(result.get("approvals") or []),
+            "acceptance": acceptance, "failures": failures, "error": status.error[:200],
+        }
         with self._lock:
             self._spent = {k: v for k, v in self._spent.items() if k[0] == day}
-            self._spent[(day, agent_id)] = self._spent.get((day, agent_id), 0.0) + float(status.cost_usd or 0) * rate
+            self._spent[(day, agent_id)] = self._spent.get((day, agent_id), 0.0) + cost
             self._last[agent_id] = {
-                "status": status.status, "at": (status.finished_at or datetime.now()).isoformat(timespec="seconds"),
-                "model": str(result.get("model") or ""), "text": str(result.get("text") or "")[:RESULT_LIMIT],
-                "error": status.error[:300], "task_id": status.task_id, "origin": status.meta.get("origin", ""),
+                "status": status.status, "at": at, "model": model, "text": str(result.get("text") or "")[:RESULT_LIMIT],
+                "error": status.error[:300], "task_id": status.task_id, "origin": meta.get("origin", ""),
+                "acceptance": acceptance, "failures": failures,
             }
+            self._history[agent_id] = ([entry] + self._history.get(agent_id, []))[:MAX_RUNS]
+            if len(self._history) > MAX_AGENTS:
+                newest = sorted(self._history, key=lambda k: str((self._history[k] or [{}])[0].get("at", "")),
+                                reverse=True)
+                self._history = {k: self._history[k] for k in newest[:MAX_AGENTS]}
+            if cfg_get(settings, "agents.run_log_enabled", True):
+                self._save_log()
         self._log("agent_run_finished", agent=agent_id, outcome=status.status, task_id=status.task_id,
-                  model=str(result.get("model") or ""), seconds=round(status.seconds(), 1))
+                  model=model, seconds=round(status.seconds(), 1), acceptance=acceptance)
         self._on_change()
+
+    def _save_log(self) -> None:
+        """Unter self._lock, atomar (tmp + replace). Ein Schreibfehler kostet nur das Protokoll, nie den Lauf."""
+        path = Path(RUNS_PATH)
+        tmp = path.with_suffix(".tmp")
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp.write_text(json.dumps(self._history, ensure_ascii=False, indent=1), encoding="utf-8")
+            os.replace(tmp, path)
+        except OSError as exc:
+            self._log("agent_run_log_failed", error=type(exc).__name__)
 
     def spent_today(self, agent_id: str) -> float:
         with self._lock:
@@ -198,6 +272,10 @@ class AgentRunner:
     def runs(self) -> dict[str, dict]:
         with self._lock:
             return {k: dict(v) for k, v in self._last.items()}
+
+    def run_log(self) -> dict[str, list[dict]]:
+        with self._lock:
+            return copy.deepcopy(self._history)
 
     # --- Zeitplan -------------------------------------------------------------------------------------------
     def tick(self, now: datetime | None = None) -> list[str]:

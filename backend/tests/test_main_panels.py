@@ -444,4 +444,6 @@ def test_agents_panel_runs_a_custom_agent_on_button_press():
     assert run["status"] == "completed" and run["text"] == "Drei Punkte." and run["origin"] == "Knopfdruck"
     assert core.local.ask.call_args.args[0] == "qwen2.5:7b"
     assert ask(core, {"type": "agents_get"})[0]["runs"]["leser"]["model"] == "ollama/qwen2.5:7b"
+    log = ask(core, {"type": "agents_get"})[0]["run_log"]["leser"][0]        # Schritt 23 (28.5)
+    assert log["status"] == "completed" and log["acceptance"] == "none" and "text" not in log
     assert ask(core, {"type": "agent_op", "op": "run", "id": "code"})[0]["ok"] is False

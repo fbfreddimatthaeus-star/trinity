@@ -43,6 +43,7 @@ from backend import run_supervised
 from backend.agents import self_dev_orchestrator
 from backend.agents import code_agent
 from backend.services import (
+    agent_runner,
     audio_mute,
     budget_guard,
     builder_service,
@@ -96,6 +97,7 @@ _REDIRECTED_FILES = (
     (provider_tests, "STATE_PATH", "provider_tests.json"),        # 2026-11-14: letzter Verbindungstest (Anhang E.3)
     (notice_store, "STATE_PATH", "notices.json"),                 # 2026-11-14: Meldungs-Verlauf (Anhang E.7)
     (policy_engine, "AUDIT_PATH", "audit.jsonl"),                 # 2026-11-18: Audit-Protokoll (ADR 0003, 18.5)
+    (agent_runner, "RUNS_PATH", "agent_runs.json"),              # 2026-11-21: Laufprotokoll der Agenten (28.5)
 )
 
 
@@ -104,6 +106,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 _GUARDED_FILES = (
     "logs/interactions.json", "logs/tokens.json", "config/settings.json",
     "memory/optimize_queue.json", "memory/builder_graph.json", "memory/wallet_ledger.json", "memory/day_cycle.json",
+    "memory/agent_runs.json",
 )
 # Worker-Threads, die nach dem Rückgabewert einer Funktion noch schreiben.
 # 2026-10-31: "task-" (TaskManager-Worker) und "presence-" (Abschluss-Meldungen der Presence-Schicht) schreiben

@@ -899,7 +899,8 @@ class TrinityCore:
         # Schritt 20 (27.3, 28.1): eigene Agenten auf Knopfdruck und nach Zeitplan, als Aufgabe im TaskManager.
         self.agent_runner = agent_runner.AgentRunner(
             lambda: self.settings, self.task_manager, self.local, self.cloud, log_fn=self_optimize.log_event,
-            on_change=lambda: self.broadcast({"type": "agent_runs", "runs": self.agent_runner.runs()}))
+            on_change=lambda: self.broadcast({"type": "agent_runs", "runs": self.agent_runner.runs(),
+                                              "run_log": self.agent_runner.run_log()}))
         self.workflows = workflows.WorkflowService(
             settings, self.task_manager,
             research_fn=lambda topic, progress: self.web_research_agent.find_and_summarize(
@@ -5672,8 +5673,8 @@ class TrinityCore:
         from backend.services import agent_registry
 
         info = await self._in_executor(agent_registry.public, self.settings)
-        await self._reply(ws, {"type": "agents_info", **info, "runs": self.agent_runner.runs(), "ok": ok,
-                               "message": message})
+        await self._reply(ws, {"type": "agents_info", **info, "runs": self.agent_runner.runs(),
+                               "run_log": self.agent_runner.run_log(), "ok": ok, "message": message})
 
     async def _save_agents(self, ws, patch: dict | None, message: str) -> None:
         ok = patch is not None and await self._in_executor(update_settings, patch)
@@ -5708,7 +5709,7 @@ class TrinityCore:
             _task_id, message = await self._in_executor(self.agent_runner.start, agent_id,
                                                         str(data.get("input") or ""))
             await self._reply(ws, {"type": "agent_run", "id": agent_id, "ok": bool(_task_id), "message": message,
-                                   "runs": self.agent_runner.runs()})
+                                   "runs": self.agent_runner.runs(), "run_log": self.agent_runner.run_log()})
             return
         if op == "export":
             await self._reply(ws, {"type": "agent_export", "id": agent_id,

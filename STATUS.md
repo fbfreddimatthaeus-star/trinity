@@ -33,7 +33,22 @@
   - Die Prüfung vergleicht nur Namen (Typ, Recht, Aktion, Werkzeug, Stufe). Ob sich ein Verhalten geändert hat, sieht sie nicht.
   - Builds vor Schritt 22 haben keine dritte Signatur. Für sie heißt es „nicht geprüft“.
   - Die Meldung kommt einmal je Build und Programmstart. Nach einem Neustart meldet Trinity denselben Build noch einmal.
-- **Nächster Schritt:** Schritt 23, Laufprotokoll und Abnahme für Agenten (28.4, 28.5).
+- **Schritt 23, Laufprotokoll und feste Abnahme für Agenten (28.4, 28.5), PROTOTYP:**
+  - Feste Abnahme: Der Vertrag eines eigenen Agenten kann Regeln enthalten, die Trinity nach jedem Lauf selbst prüft (`checks`, `agent_registry.accept`). Möglich sind Mindest- und Höchstlänge, Wörter, die vorkommen müssen oder nicht vorkommen dürfen, und gültiges JSON.
+  - Besteht eine Antwort nicht, endet der Lauf als „fehlgeschlagen“ und nennt den Grund („Abnahme nicht bestanden: „Fazit“ fehlt“). Die Antwort bleibt auf der Karte sichtbar. Der Agent bekommt die Regeln in seinem Auftrag mit.
+  - Laufprotokoll: je Agent die letzten 20 Läufe in `memory/agent_runs.json`. Darin stehen Zeit, Herkunft, Vertragsversion, Modell, Dauer, Versuche, Kosten, Freigaben, Abnahme und Fehler. Der Ergebnistext steht nie darin (Regel 8). Schalter: `agents.run_log_enabled` (Standard an).
+  - Nach einem Neustart zählt Trinity die Tageskosten eines Agenten aus dem Laufprotokoll weiter. Vorher begann sie bei 0.
+  - Panel Agenten: Abschnitt „Feste Abnahme“ im Formular. Die Karte zeigt die Regeln, ob die Abnahme bestanden ist, und das Laufprotokoll zum Aufklappen.
+  - Sicherheitskern geändert mit deiner Freigabe „Agenten“: `agent_registry.py`, `agent_runner.py`.
+  - Tests: `test_agent_runner.py` (+19), `test_main_panels.py` (erweitert), `panels.test.js` (+1).
+  - Prüfung: Backend 3815 bestanden (1 übersprungen), Electron 673 von 673, Dateiscan 0 Funde, Hashes vorher und nachher gleich, `logs/audit.jsonl` und `memory/agent_runs.json` nicht angelegt.
+- **Annahmen (Schritt 23):**
+  - Die feste Abnahme prüft nur die Form einer Antwort, nicht ob sie stimmt. Feste Referenzaufgaben und ein Alarm, wenn ein Agent schlechter wird, fehlen weiter. Deshalb bleibt 28.4 je Agent PROTOTYP.
+  - Eine nicht bestandene Abnahme wechselt nicht zum nächsten Modell des Vertrags. Mit `retries` versucht der Agent es noch einmal, aber nur, wenn sich der Fehlertext ändert (Regel aus Schritt 17).
+  - Die Tageskosten nach einem Neustart kommen nur aus den letzten 20 Läufen. Läuft ein Agent öfter am Tag, zählt Trinity zu wenig. Genau wird es erst mit einem Wallet je Agent.
+  - Das Protokoll hält höchstens 50 Agenten, die zuletzt gelaufenen.
+  - Agenten, die vor Schritt 23 gespeichert wurden, haben keine Regeln. Ihr Vertrag bleibt unverändert, ihre Läufe zeigen „keine Abnahme“.
+- **Nächster Schritt:** Schritt 24, Schlüsselzugriffe im Audit-Protokoll (30.3).
 
 ## Stand 2026-11-18, sechster Auftrag (die letzten offenen Punkte)
 

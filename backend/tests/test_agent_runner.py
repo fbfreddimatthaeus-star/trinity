@@ -14,6 +14,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from backend.services import agent_registry as ar
+from backend.services import agent_runner
 from backend.services import policy_engine as pe
 from backend.services.agent_runner import AgentRunner
 from backend.services.cloud_llm_service import CloudLLMService
@@ -152,6 +153,8 @@ def test_approval_only_after_yes_and_only_for_this_call():
     local.ask.assert_not_called()
     manager.answer_task(task_id, "Ja.")
     assert finish(manager, task_id).status == "completed"
+    assert wait_for(lambda: "leser" in run.run_log())                       # Schritt 23: Freigabe im Laufprotokoll
+    assert run.run_log()["leser"][0]["approvals"] == [{"model": LOCAL, "granted": True}]
     entry = [e for e in audit_lines() if e.get("action") == "model.local"][-1]
     assert entry["approval"] == "erteilt" and entry["decision"] == "allow"
     # die Freigabe überdauert den Lauf nie: dieselbe Frage fragt wieder
@@ -167,6 +170,8 @@ def test_anything_but_yes_is_no_approval(answer):
     status = finish(manager, task_id)
     assert status.status == "failed" and "keine Freigabe" in status.error
     local.ask.assert_not_called()
+    assert wait_for(lambda: "leser" in run.run_log())
+    assert run.run_log()["leser"][0]["approvals"] == [{"model": LOCAL, "granted": False}]
 
 
 def test_a_grant_lifts_only_the_contract_approval_of_this_agent():
@@ -201,7 +206,7 @@ def test_the_cost_limit_stops_the_next_start():
     assert run.spent_today("leser") == pytest.approx(0.92)
     task_id, message = run.start("leser")
     assert task_id is None and "Kosten" in message
-    free, _ = runner(settings())[0].start("leser")                  # Grenze 0 ohne Kosten: läuft
+    free, _ = runner(settings(agent(id="frei")))[0].start("frei")   # Grenze 0 ohne Kosten: läuft
     assert free
 
 
@@ -264,3 +269,122 @@ def test_tick_skips_paused_agents_and_logs_a_refused_start():
     run.tasks.halt()
     assert run.tick(MONDAY) == []
     assert events == [("agent_run_skipped", {"agent": "leser", "reason": "Trinity ist angehalten."})]
+
+
+# --- Schritt 23 (28.4, 28.5): feste Abnahme und Laufprotokoll ------------------------------------------------------
+
+
+def finished(cost_usd=0.0, version=1, task_id="t0", at=None):
+    return SimpleNamespace(task_type="agent", meta={"agent_id": "leser", "origin": "Zeitplan", "version": version},
+                           result={"text": "geheim", "model": LOCAL}, cost_usd=cost_usd, status="completed",
+                           finished_at=at, error="", task_id=task_id, seconds=lambda: 1.0)
+
+
+def test_checks_are_validated_at_the_trust_boundary():
+    assert ar.validate(agent())[0]["checks"] is None
+    assert ar.validate(agent(checks={"min_chars": 0, "must_contain": ["  "], "json": "ja"}))[0]["checks"] is None
+    checks = ar.validate(agent(checks={"min_chars": "12.7", "max_chars": 10**9, "json": True,
+                                       "must_contain": ["Fazit", "Fazit", *[f"w{n}" for n in range(20)]],
+                                       "must_not_contain": "keine Liste"}))[0]["checks"]
+    assert checks == {"min_chars": 12, "max_chars": ar.MAX_CHARS, "json": True,
+                      "must_contain": ["Fazit", *[f"w{n}" for n in range(9)]]}
+    assert ar.validate(agent(checks={"min_chars": float("inf"), "max_chars": "nan"}))[0]["checks"] is None
+    assert ar.validate(agent(checks={"min_chars": 50, "max_chars": 10})) == (
+        None, "Die Mindestlänge liegt über der Höchstlänge.")
+
+
+def test_an_agent_saved_before_step_23_stays_unchanged():
+    stored = {k: v for k, v in ar.validate(agent())[0].items() if k != "checks"}
+    stored.update(id="leser", status="active", version=2, history=[])
+    assert ar.save({"agents": {"enabled": True, "custom": [stored]}}, dict(stored)) == (None, "Nichts geändert.")
+
+
+@pytest.mark.parametrize("checks, text, result, failures", [
+    (None, "egal", "none", []),
+    ({"json": True}, '```json\n{"a": 1}\n```', "passed", []),
+    ({"json": True}, "[1, 2]", "passed", []),
+    ({"json": True}, '{"a": 1', "failed", ["kein gültiges JSON"]),
+    ({"must_contain": ["fazit"]}, "FAZIT: gut", "passed", []),
+    ({"must_contain": ["guter Plan"]}, "ein  guter\nPlan", "passed", []),
+    ({"must_not_contain": ["Natürlich"]}, "natürlich!", "failed", ["enthält „Natürlich“"]),
+    ({"min_chars": 5, "max_chars": 8}, "1234", "failed", ["kürzer als 5 Zeichen"]),
+    ({"min_chars": 5, "max_chars": 8}, "123456789", "failed", ["länger als 8 Zeichen"]),
+    ({"min_chars": 10, "must_contain": ["Fazit"], "json": True}, "kurz", "failed",
+     ["kürzer als 10 Zeichen", "„Fazit“ fehlt", "kein gültiges JSON"]),
+])
+def test_acceptance_checks_only_the_form(checks, text, result, failures):
+    assert ar.accept(checks, text) == {"result": result, "failures": failures}
+
+
+def test_the_fixed_acceptance_is_described_for_the_prompt():
+    assert ar.describe_checks(None) == ""
+    assert ar.describe_checks({"min_chars": 5, "must_contain": ["a", "b"], "json": True}) == \
+        "mindestens 5 Zeichen; muss enthalten: „a“, „b“; nur gültiges JSON"
+
+
+def test_a_passed_acceptance_completes_the_run():
+    run, manager, _local = runner(settings(agent(checks={"must_contain": ["alles gut"], "max_chars": 100})))
+    assert finish(manager, run.start("leser")[0]).status == "completed"
+    assert wait_for(lambda: "leser" in run.run_log())
+    assert run.runs()["leser"]["acceptance"] == "passed" and run.run_log()["leser"][0]["acceptance"] == "passed"
+
+
+def test_a_failed_acceptance_fails_the_run_and_lands_in_the_run_log():
+    run, manager, local = runner(settings(agent(checks={"must_contain": ["Fazit"]})))
+    status = finish(manager, run.start("leser")[0])
+    assert status.status == "failed" and "Abnahme nicht bestanden: „Fazit“ fehlt" in status.error
+    local.ask.assert_called_once()                       # kein Rückfall aufs nächste Modell (retries 0)
+    assert "Feste Abnahme (prüft Trinity): muss enthalten: „Fazit“" in local.ask.call_args.args[1]
+    assert wait_for(lambda: "leser" in run.run_log())
+    assert run.runs()["leser"]["text"] == "Kurz gesagt: alles gut."            # sichtbar, was nicht bestand
+    entry = run.run_log()["leser"][0]
+    assert entry["acceptance"] == "failed" and entry["failures"] == ["„Fazit“ fehlt"] and entry["version"] == 1
+    assert entry["status"] == "failed" and entry["attempts"] == 1 and entry["max_attempts"] == 1
+    saved = agent_runner.RUNS_PATH.read_text(encoding="utf-8")
+    assert "Kurz gesagt" not in saved and json.loads(saved)["leser"][0]["task_id"] == status.task_id
+
+
+def test_the_run_log_survives_a_restart_with_todays_costs():
+    run, _manager, _local = runner(settings(agent(limits={"cost_eur_per_day": 5})))
+    run._on_task("finished", finished(cost_usd=1.0, version=3))
+    assert "geheim" not in agent_runner.RUNS_PATH.read_text(encoding="utf-8")       # nie der Ergebnistext
+    data = json.loads(agent_runner.RUNS_PATH.read_text(encoding="utf-8"))
+    data["leser"].append({**data["leser"][0], "at": "2020-01-01T08:00:00", "cost_eur": 50.0})   # ein alter Tag
+    agent_runner.RUNS_PATH.write_text(json.dumps(data), encoding="utf-8")
+    again, _m, _l = runner(settings())
+    assert again.spent_today("leser") == pytest.approx(0.92)
+    assert [e["version"] for e in again.run_log()["leser"]] == [3, 3]
+    agent_runner.RUNS_PATH.write_text("{kaputt", encoding="utf-8")
+    assert runner(settings())[0].run_log() == {}
+
+
+def test_the_run_log_can_be_switched_off():
+    config = settings()
+    config["agents"]["run_log_enabled"] = False
+    run, _manager, _local = runner(config)
+    run._on_task("finished", finished())
+    assert "leser" in run.run_log() and not agent_runner.RUNS_PATH.exists()
+
+
+def test_the_run_log_counts_automatic_attempts():
+    manager = TaskManager({"tasks": {"retry_delay_seconds": 0.01}}, log_fn=lambda *a, **k: None)
+    local = SimpleNamespace(ask=MagicMock(side_effect=["", "Jetzt gut."]))
+    run, manager, _local = runner(settings(agent(retries=1)), local=local, manager=manager)
+    assert finish(manager, run.start("leser")[0]).status == "completed"
+    assert wait_for(lambda: "leser" in run.run_log())
+    entry = run.run_log()["leser"][0]
+    assert entry["attempts"] == 2 and entry["max_attempts"] == 2 and entry["model"] == LOCAL
+
+
+def test_the_run_log_keeps_only_the_newest_runs_and_agents(monkeypatch):
+    monkeypatch.setattr(agent_runner, "MAX_RUNS", 2)
+    monkeypatch.setattr(agent_runner, "MAX_AGENTS", 1)
+    run, _manager, _local = runner(settings())
+    for n in range(3):
+        run._on_task("finished", finished(task_id=f"t{n}", at=datetime(2026, 11, 20, 8, n)))
+    assert [e["task_id"] for e in run.run_log()["leser"]] == ["t2", "t1"]
+    other = finished(task_id="neu", at=datetime(2026, 11, 21, 8, 0))
+    other.meta["agent_id"] = "andere"
+    run._on_task("finished", other)
+    assert list(run.run_log()) == ["andere"]
+    assert list(json.loads(agent_runner.RUNS_PATH.read_text(encoding="utf-8"))) == ["andere"]

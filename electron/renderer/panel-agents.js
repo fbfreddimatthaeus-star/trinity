@@ -6,6 +6,8 @@
 // (Stufe Verwalten). Eingebaute Agenten sind nur lesbar. Darunter das Audit-Protokoll (ADR 0003).
 // Schritt 20: eigene, aktive Agenten laufen auf „Starten“ oder nach ihrem Zeitplan; das letzte Ergebnis steht
 // auf der Karte (agent_run / agent_runs), der Lauf selbst unter Aufgaben.
+// Schritt 23 (28.4, 28.5): feste Abnahme im Vertrag (Länge, Wörter, JSON), die Trinity nach jedem Lauf prüft, und
+// je Agent ein Laufprotokoll (Zeit, Version, Modell, Dauer, Versuche, Kosten, Freigaben, Abnahme), ohne Ergebnistext.
 (() => {
   const P = window.TrinityPanels;
   if (!P) return;
@@ -14,11 +16,13 @@
   const DECISION = { allow: ["erlaubt", "on"], ask: ["fragt dich", "warn"], deny: ["verboten", ""] };
   const DAYS = [["mon", "Mo"], ["tue", "Di"], ["wed", "Mi"], ["thu", "Do"], ["fri", "Fr"], ["sat", "Sa"], ["sun", "So"]];
   const OUTCOME = { completed: ["erledigt", "on"], failed: ["fehlgeschlagen", "warn"], cancelled: ["abgebrochen", ""] };
+  const ACCEPT = { passed: ["Abnahme bestanden", "on"], failed: ["Abnahme nicht bestanden", "warn"] };
   let view = null;
   let agents = [];
   let catalog = { levels: [], tools: [], memory_areas: [], models: [] };
   let editing = null;
   let runs = {};
+  let runLog = {};
 
   const labelOf = (list, id) => (list.find((x) => x.id === id) || {}).label || id;
   const line = (title, values) => (values && values.length
@@ -35,19 +39,43 @@
     return h("div", { class: "sp-muted sp-small", text: `Zeitplan: ${s.time} · ${days}` });
   }
 
+  function rules(c) {
+    if (!c) return [];
+    return [c.min_chars ? `mindestens ${c.min_chars} Zeichen` : "", c.max_chars ? `höchstens ${c.max_chars} Zeichen` : "",
+      ...(c.must_contain || []).map((w) => `enthält „${w}“`), ...(c.must_not_contain || []).map((w) => `ohne „${w}“`),
+      c.json ? "gültiges JSON" : ""].filter(Boolean);
+  }
+
+  const when = (at) => String(at || "").slice(5, 16).replace("T", " ");
+
+  function entryLine(e) {
+    const parts = [when(e.at), e.origin, `v${e.version ?? 1}`, e.model || "kein Modell", `${e.seconds ?? 0} s`,
+      `Versuch ${e.attempts ?? 1}/${e.max_attempts ?? 1}`, `${Number(e.cost_eur || 0).toFixed(2)} €`,
+      (OUTCOME[e.status] || [e.status])[0], (ACCEPT[e.acceptance] || [""])[0]];
+    if ((e.approvals || []).length) parts.push(`Freigaben: ${e.approvals.map((a) => `${a.model} ${a.granted ? "erteilt" : "abgelehnt"}`).join(", ")}`);
+    return h("li", { class: "sp-small sp-mono", title: [...(e.failures || []), e.error].filter(Boolean).join("; "), text: parts.filter(Boolean).join(" · ") });
+  }
+
   function showRun(id) {
     const box = view?.list.querySelector(`[data-run-for="${CSS.escape(String(id))}"]`);
-    const run = runs[id];
+    const log = runLog[id] || [];
+    const run = runs[id] || log[0];
     if (!box || !run) return;
     const [label, tone] = OUTCOME[run.status] || [run.status, ""];
+    const accepted = ACCEPT[run.acceptance];
     clear(box);
-    box.append(
+    box.append(...[
       h("div", { class: "sp-row between sp-small" }, [
-        h("span", { class: "sp-mono", text: `Letzter Lauf ${String(run.at || "").slice(5, 16).replace("T", " ")} · ${run.origin || ""} · ${run.model || "kein Modell"}` }),
-        P.badge(label, tone)]),
+        h("span", { class: "sp-mono", text: `Letzter Lauf ${when(run.at)} · ${run.origin || ""} · ${run.model || "kein Modell"}` }),
+        h("span", {}, [P.badge(label, tone), accepted ? P.badge(accepted[0], accepted[1]) : null])]),
       run.text ? h("textarea", { class: "sp-input sp-small", value: run.text, attrs: { rows: "4", readonly: "", "aria-label": "Ergebnis" } }) : null,
       run.error ? h("div", { class: "sp-muted sp-small", text: run.error }) : null,
-    );
+      log.length ? h("details", {}, [h("summary", { class: "sp-small", text: `Laufprotokoll (${log.length})` }), h("ul", { class: "sp-list" }, log.map(entryLine))]) : null,
+    ].filter(Boolean));
+  }
+
+  function showRuns() {
+    for (const id of new Set([...Object.keys(runs), ...Object.keys(runLog)])) showRun(id);
   }
 
   function runner(agent, ctx) {
@@ -78,7 +106,7 @@
       line("Stufen", (agent.levels || []).map((l) => labelOf(catalog.levels, l))),
       line("Fragt vorher bei", (agent.approvals || []).map((l) => labelOf(catalog.levels, l))),
       line("Modelle", agent.models), line("Werkzeuge", (agent.tools || []).map((t) => labelOf(catalog.tools, t))),
-      line("Gedächtnis", memory), schedule(agent),
+      line("Gedächtnis", memory), schedule(agent), line("Feste Abnahme", rules(agent.checks)),
       runner(agent, ctx),
       h("div", { attrs: { "data-run-for": agent.id } }),
       h("div", { class: "sp-row" }, actions),
@@ -120,6 +148,10 @@
       time: h("input", { class: "sp-input", type: "time", value: a.schedule?.time || "", attrs: { "aria-label": "Uhrzeit (leer: kein Zeitplan)" } }),
       days: h("div", { class: "sp-row" }, checks(DAYS.map(([id, label]) => ({ id, label })), a.schedule?.days || [])),
       input: text(a.input_format, "Eingabeformat"), output: text(a.output_format, "Ausgabeformat"), acceptance: text(a.acceptance, "Abnahmekriterien"),
+      minChars: num(a.checks?.min_chars ?? "", "Mindestens Zeichen (leer: egal)"), maxChars: num(a.checks?.max_chars ?? "", "Höchstens Zeichen (leer: egal)"),
+      mustContain: text((a.checks?.must_contain || []).join(", "), "Muss enthalten (Komma-getrennt)", 900),
+      mustNot: text((a.checks?.must_not_contain || []).join(", "), "Darf nicht enthalten (Komma-getrennt)", 900),
+      json: h("div", {}, checks([{ id: "json", label: "Antwort ist gültiges JSON" }], a.checks?.json ? ["json"] : [])),
     };
     view.form.fields = f;
     clear(view.form);
@@ -132,6 +164,8 @@
       h("details", {}, [h("summary", { class: "sp-small", text: "Gedächtnisbereiche" }), ...f.memory]),
       h("div", { class: "sp-row" }, [h("span", { class: "sp-small", text: "€/Tag" }), f.cost, h("span", { class: "sp-small", text: "Minuten" }), f.runtime, h("span", { class: "sp-small", text: "Wiederholungen" }), f.retries]),
       f.input, f.output, f.acceptance,
+      h("div", { class: "sp-small", text: "Feste Abnahme (prüft Trinity nach jedem Lauf)" }), h("div", { class: "sp-row" }, [f.minChars, f.maxChars]),
+      f.mustContain, f.mustNot, f.json,
       h("div", { class: "sp-small", text: "Zeitplan (Uhrzeit; kein Tag gewählt heißt jeden Tag)" }), f.time, f.days,
       h("div", { class: "sp-row" }, [btn("Speichern", () => save(), true), btn("Abbrechen", () => { editing = null; clear(view.form); })]),
     );
@@ -142,12 +176,14 @@
     if (!f) return;
     const memory = {};
     for (const label of f.memory) { const sel = label.querySelector("select"); if (sel.value) memory[sel.dataset.area] = sel.value; }
+    const csv = (v) => v.split(",").map((m) => m.trim()).filter(Boolean);
     view.ctx.send({ type: "agent_save", agent: {
       id: editing ? editing.id : "", name: f.name.value, role: f.role.value, goal: f.goal.value,
       models: f.models.value.split(",").map((m) => m.trim()).filter(Boolean),
       levels: picked(f.levels), approvals: picked(f.approvals), tools: picked(f.tools), memory_areas: memory,
       limits: { cost_eur_per_day: Number(f.cost.value), runtime_min: Number(f.runtime.value) }, retries: Number(f.retries.value),
       input_format: f.input.value, output_format: f.output.value, acceptance: f.acceptance.value,
+      checks: { min_chars: Number(f.minChars.value), max_chars: Number(f.maxChars.value), must_contain: csv(f.mustContain.value), must_not_contain: csv(f.mustNot.value), json: picked(f.json).includes("json") },
       schedule: f.time.value ? { time: f.time.value, days: picked(f.days) } : null,
     } });
   }
@@ -156,7 +192,7 @@
     if (!view) return;
     clear(view.list);
     for (const agent of agents) view.list.appendChild(card(agent, ctx));
-    for (const id of Object.keys(runs)) showRun(id);
+    showRuns();
     if (!agents.length) view.list.appendChild(h("li", { class: "sp-empty", text: "Keine Agenten." }));
   }
 
@@ -189,7 +225,7 @@
       view.exported.hidden = true;
       ctx.body.append(
         P.section("Agenten", [view.status, view.list,
-          h("div", { class: "sp-muted sp-small", text: "Eigene, aktive Agenten laufen auf „Starten“ oder nach ihrem Zeitplan, mit den Modellen aus ihrem Vertrag. Werkzeuge und Gedächtnis nutzt ein Lauf noch nicht. Was er darf, entscheidet die Policy Engine — „Testen“ zeigt es." })]),
+          h("div", { class: "sp-muted sp-small", text: "Eigene, aktive Agenten laufen auf „Starten“ oder nach ihrem Zeitplan, mit den Modellen aus ihrem Vertrag. Werkzeuge und Gedächtnis nutzt ein Lauf noch nicht. Nach jedem Lauf prüft Trinity die feste Abnahme. Das Laufprotokoll steht auf der Karte, ohne Ergebnistext. Was er darf, entscheidet die Policy Engine — „Testen“ zeigt es." })]),
         P.section("Neu oder bearbeiten", [h("div", { class: "sp-row" }, [btn("Neuer Agent", () => openForm(null), true)]), view.form]),
         P.section("Import und Export", [raw, btn("Importieren", () => ctx.send({ type: "agent_op", op: "import", raw: raw.value })), view.exported]),
         P.section("Audit-Protokoll", [view.audit, h("div", { class: "sp-muted sp-small", text: "Jede Entscheidung der Policy Engine, ohne Inhalte. Nur Anhängen, keine Rotation." })]),
@@ -205,6 +241,7 @@
       if (data.type === "agents_info") {
         agents = Array.isArray(data.agents) ? data.agents : [];
         if (data.runs) runs = data.runs;
+        if (data.run_log) runLog = data.run_log;
         if (data.catalog) catalog = data.catalog;
         render(ctx);
         if (view) {
@@ -221,8 +258,9 @@
         }
       } else if (data.type === "agent_run" || data.type === "agent_runs") {
         if (data.runs) runs = data.runs;
+        if (data.run_log) runLog = data.run_log;
         if (data.type === "agent_run" && view) view.status.textContent = data.message || "";
-        for (const id of Object.keys(runs)) showRun(id);
+        showRuns();
       } else if (data.type === "agent_export" && view) {
         view.exported.hidden = false;
         view.exported.value = data.json || "";

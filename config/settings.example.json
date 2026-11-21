@@ -175,6 +175,7 @@
   "agents": {
     "enabled": true,
     "runs_enabled": true,
+    "run_log_enabled": true,
     "custom": []
   },
   "backup": {

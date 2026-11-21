@@ -451,4 +451,13 @@ describe("Agentenverwaltung (27.3, 28.1, 2026-11-18)", () => {
     assert.match(src, /data-run-for/);
     assert.doesNotMatch(src, /Prototyp: eigene Agenten laufen noch nicht/);
   });
+
+  it("Schritt 23: feste Abnahme im Formular, Laufprotokoll auf der Karte, nie „null“ als Text", () => {
+    assert.match(src, /checks: \{ min_chars: Number\(f\.minChars\.value\), max_chars: Number\(f\.maxChars\.value\)/);
+    assert.match(src, /json: picked\(f\.json\)\.includes\("json"\)/);
+    assert.match(src, /if \(data\.run_log\) runLog = data\.run_log;/);
+    assert.match(src, /Laufprotokoll \(\$\{log\.length\}\)/);
+    assert.match(src, /box\.append\(\.\.\.\[/);
+    assert.doesNotMatch(src, /for \(const id of Object\.keys\(runs\)\) showRun\(id\);/);
+  });
 });

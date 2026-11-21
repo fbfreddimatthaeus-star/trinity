@@ -48,6 +48,8 @@ memory/audio_mute.json
 memory/provider_tests.json
 memory/notices.json
 memory/update_pending.json
+# 2026-11-21: Laufprotokoll der Agenten (Schritt 23, 28.5) — Laufzeit-Zustand
+memory/agent_runs.json
 memory/*.tmp
 memory/versions/*
 !memory/versions/.gitkeep

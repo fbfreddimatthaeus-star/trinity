@@ -10,6 +10,8 @@ darf, entscheidet die Policy Engine (`policy_engine.decide` mit dem Vertrag) —
   seine eigenen Berechtigungen nie erweitern (28.1).
 - Eigene Agenten laufen auf Knopfdruck oder nach ihrem Zeitplan (`agent_runner`, Schritt 20). Ihr Vertrag gilt
   für jede Anfrage, die als dieser Agent an die Policy Engine geht; "Testen" zeigt, was sie erlaubt.
+- Feste Abnahme (`checks`, Schritt 23, 28.4): Regeln zu Länge, Wörtern und JSON, die Trinity nach jedem Lauf selbst
+  prüft (`accept`). Sie prüfen die Form einer Antwort, nicht ob sie stimmt.
 """
 from __future__ import annotations
 
@@ -219,8 +221,12 @@ def validate(data) -> tuple[dict | None, str]:
         "retries": int(number(data.get("retries"), 0, 5, 1)),
         "input_format": _text(data.get("input_format")), "output_format": _text(data.get("output_format")),
         "acceptance": _text(data.get("acceptance")),
+        "checks": _checks(data.get("checks")),
         "schedule": _schedule(data.get("schedule")),
     }
+    checks = contract["checks"] or {}
+    if checks.get("min_chars", 0) > checks.get("max_chars", MAX_CHARS):
+        return None, "Die Mindestlänge liegt über der Höchstlänge."
     if "file_write" in contract["tools"] and "data_change" not in levels:
         return None, "Dateien ändern braucht die Stufe „Daten ändern“."
     return contract, ""
@@ -232,6 +238,72 @@ def _schedule(value) -> dict | None:
         return None
     days = value.get("days") if isinstance(value.get("days"), list) else []
     return {"time": str(value["time"]).strip(), "days": [d for d in DAYS if d in days] or list(DAYS)}
+
+
+MAX_CHARS = 100000
+_FENCE = re.compile(r"^```(?:json)?\s*\n(.*)\n```$", re.S)     # JSON darf in genau einem Code-Block stehen
+
+
+def _checks(value) -> dict | None:
+    """Feste Abnahme (Schritt 23, 28.4): nur bekannte Regeln mit gültigen Werten. Keine Regel heißt None."""
+    if not isinstance(value, dict):
+        return None
+    checks: dict = {}
+    for key in ("min_chars", "max_chars"):
+        try:
+            number = int(float(value.get(key)))
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if number > 0:
+            checks[key] = min(number, MAX_CHARS)
+    for key in ("must_contain", "must_not_contain"):
+        raw = value.get(key)
+        words = [w for w in dict.fromkeys(_text(w, 80) for w in raw) if w][:10] if isinstance(raw, list) else []
+        if words:
+            checks[key] = words
+    if value.get("json") is True:
+        checks["json"] = True
+    return checks or None
+
+
+def accept(checks: dict | None, text: str) -> dict:
+    """Prüft eine Antwort gegen die feste Abnahme → {"result": "none" | "passed" | "failed", "failures": [...]}.
+    Wörter ohne Groß-/Kleinschreibung und mit zusammengefasstem Leerraum. Nur die Form, nicht die Wahrheit."""
+    if not checks:
+        return {"result": "none", "failures": []}
+    text = str(text or "").strip()
+    flat = " ".join(text.split()).casefold()
+    failures = []
+    if checks.get("min_chars") and len(text) < checks["min_chars"]:
+        failures.append(f"kürzer als {checks['min_chars']} Zeichen")
+    if checks.get("max_chars") and len(text) > checks["max_chars"]:
+        failures.append(f"länger als {checks['max_chars']} Zeichen")
+    failures += [f"„{w}“ fehlt" for w in checks.get("must_contain") or [] if w.casefold() not in flat]
+    failures += [f"enthält „{w}“" for w in checks.get("must_not_contain") or [] if w.casefold() in flat]
+    if checks.get("json"):
+        fenced = _FENCE.match(text)
+        try:
+            json.loads(fenced.group(1) if fenced else text)
+        except (ValueError, RecursionError):
+            failures.append("kein gültiges JSON")
+    return {"result": "failed" if failures else "passed", "failures": failures}
+
+
+def describe_checks(checks: dict | None) -> str:
+    """Die feste Abnahme in einem Satz, für den Systemprompt des Agenten."""
+    checks = checks or {}
+    parts = []
+    if checks.get("min_chars"):
+        parts.append(f"mindestens {checks['min_chars']} Zeichen")
+    if checks.get("max_chars"):
+        parts.append(f"höchstens {checks['max_chars']} Zeichen")
+    if checks.get("must_contain"):
+        parts.append("muss enthalten: " + ", ".join(f"„{w}“" for w in checks["must_contain"]))
+    if checks.get("must_not_contain"):
+        parts.append("darf nicht enthalten: " + ", ".join(f"„{w}“" for w in checks["must_not_contain"]))
+    if checks.get("json"):
+        parts.append("nur gültiges JSON")
+    return "; ".join(parts)
 
 
 def _admin(actor: str, action: str, agent_id: str):
