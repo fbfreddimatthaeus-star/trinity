@@ -49,6 +49,14 @@ def chunk_hash(text: str) -> str:
     return hashlib.sha256(str(text).encode("utf-8")).hexdigest()[:16]
 
 
+def fact_in_text(fact: str, text: str) -> bool:
+    """Steht der Fakt im Text: wörtlich oder mit allen bedeutungstragenden Wortstämmen (mindestens zwei)."""
+    from backend.services.sleep_review import _norm, _stems
+
+    wanted_norm, wanted_stems = _norm(fact), _stems(fact)
+    return bool((wanted_norm and wanted_norm in _norm(text)) or (len(wanted_stems) >= 2 and wanted_stems <= _stems(text)))
+
+
 def _signature(path: Path) -> str:
     stat = path.stat()
     return f"{stat.st_mtime_ns}:{stat.st_size}"
@@ -133,11 +141,8 @@ class MemoryRecall:
         (mindestens zwei). [{hash, file}]; ohne Index leer. Die Gesprächsdateien selbst bleiben unverändert.
         shortcut: Ausschluss über den Hash des Abschnitts, frühere Sitzungen sind Archive; ändert sich eine Datei,
         entstehen neue Abschnitte — dann je Datei statt je Abschnitt ausschließen."""
-        from backend.services.sleep_review import _norm, _stems
-
         if not self.enabled or not fact or not (self.vault_path / "rag_index" / "own").is_dir():
             return []
-        wanted_norm, wanted_stems = _norm(fact), _stems(fact)
         try:
             with self._lock:
                 rows = self._store().get(include=["documents", "metadatas"])
@@ -146,7 +151,7 @@ class MemoryRecall:
             return []
         out = []
         for doc, meta in zip(rows["documents"], rows["metadatas"]):
-            if (wanted_norm and wanted_norm in _norm(doc)) or (len(wanted_stems) >= 2 and wanted_stems <= _stems(doc)):
+            if fact_in_text(fact, doc):
                 out.append({"hash": chunk_hash(doc), "file": str(meta.get("file", ""))})
         return out
 

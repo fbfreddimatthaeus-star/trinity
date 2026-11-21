@@ -171,6 +171,36 @@ def test_the_context_respects_data_class_use_validity_and_context(tmp_path):
     assert memory.usable_facts("work", confidential_ok=True) == ("# Fakten", False)
 
 
+def test_long_term_recall_follows_the_same_fact_rules(tmp_path):
+    """Sicherheitsbefund 2026-11-21: ein Abschnitt aus einer früheren Sitzung, der einen geheimen oder vertraulichen
+    Fakt enthält, kam über den Rückblick ungeprüft in den Kontext."""
+    from backend.services.memory_recall import fact_in_text
+
+    camper = "Der Stellplatz für den Camper kostet 180 Euro."
+    vault = make_vault(tmp_path)
+    (vault / "Fakten" / "trinity-fakten.md").write_text(f"# Fakten\n\n- {FERRY}\n- {camper}\n", encoding="utf-8")
+    memory = MemoryService({"memory": {"vault_path": str(vault)}})
+    memory.long_term = MemoryRecall(LOW, vault, embedder=FakeEmbedder())
+    memory.long_term.refresh()
+    ferry_q = "Was hatten wir letzte Woche über die Nachtfähre nach Norwegen gesagt?"
+    camper_q = "Was hatten wir letzte Woche über den Stellplatz für den Camper gesagt?"
+    assert fact_in_text(FERRY, "Nutzer: Welche Fähre?\nTrinity: Die Nachtfähre ab Kiel.") is True
+    assert "Nachtfähre" in memory.get_context(ferry_q)["combined"]                       # ohne Markierung: da
+
+    memory.update_fact_meta(FERRY, data_class="geheim")
+    memory.update_fact_meta(camper, data_class="vertraulich")
+    for ok in (False, True):
+        assert "Nachtfähre" not in memory.get_context(ferry_q, confidential_ok=ok)["combined"]
+    plain = memory.get_context(camper_q)
+    assert "180 Euro" not in plain["combined"] and plain["confidential"] is False
+    text, confidential = memory._recall(camper_q, [], "personal", True)
+    assert "180 Euro" in text and confidential is True                                  # nur lokal
+    assert memory.get_context(camper_q, confidential_ok=True)["confidential"] is True
+
+    memory.update_fact_meta(camper, data_class="persönlich")
+    assert "180 Euro" not in memory.get_context(camper_q, context_id="work")["combined"]  # anderer Kontext
+
+
 def test_the_core_keeps_a_confidential_context_local():
     from backend.tests.test_main import make_core
 

@@ -108,6 +108,14 @@ def complete_fact_record(record: dict | None, key: str = "") -> dict:
     return out
 
 
+def _fact_verdict(record: dict, context_id: str, confidential_ok: bool) -> str:
+    """drop | confidential | ok — darf ein Fakt (vollständiger Eintrag) in den Kontext-Aufbau (36.6)."""
+    if not record["use"] or record["context"] != context_id or record["data_class"] == "geheim" \
+            or (record["data_class"] == "vertraulich" and not confidential_ok) or _expired(record["valid_until"]):
+        return "drop"
+    return "confidential" if record["data_class"] == "vertraulich" else "ok"
+
+
 def new_fact_record(source: str) -> dict:
     now = _now()
     return complete_fact_record({"source": source, "time": now, "created": now, "changed": now})
@@ -563,15 +571,39 @@ class MemoryService:
         lines, confidential, dropped = [], False, False
         for line in text.splitlines():
             if line.startswith("- "):   # ohne Eintrag die Vorgaben: persönlich, Kontext personal
-                record = complete_fact_record(origins.get(fact_key(line[2:].strip())))
-                if not record["use"] or record["context"] != context_id or record["data_class"] == "geheim" \
-                        or (record["data_class"] == "vertraulich" and not confidential_ok) \
-                        or _expired(record["valid_until"]):
+                verdict = _fact_verdict(complete_fact_record(origins.get(fact_key(line[2:].strip()))),
+                                        context_id, confidential_ok)
+                if verdict == "drop":
                     dropped = True
                     continue
-                confidential = confidential or record["data_class"] == "vertraulich"
+                confidential = confidential or verdict == "confidential"
             lines.append(line)
         return ("\n".join(lines).strip() if dropped else text), confidential
+
+    def _gate_recall_hits(self, hits: list[dict], context_id: str, confidential_ok: bool) -> tuple[list[dict], bool]:
+        """Langzeit-Treffer nach denselben Regeln wie usable_facts (Sicherheitsbefund 2026-11-21): ein Abschnitt aus
+        einer früheren Sitzung, der einen ausgenommenen Fakt enthält (geheim, vertraulich ohne Freigabe, nicht zur
+        Verwendung, anderer Kontext, abgelaufen), fällt weg; enthält er einen vertraulichen, ist das Ergebnis
+        vertraulich. Abgleich wie beim Löschen (memory_recall.fact_in_text)."""
+        origins = self.fact_origins()
+        if not hits or (not origins and context_id == "personal"):
+            return hits, False
+        from backend.services.memory_recall import fact_in_text
+
+        flagged = []
+        for line in self.facts().splitlines():
+            if line.startswith("- "):
+                fact = line[2:].strip()
+                verdict = _fact_verdict(complete_fact_record(origins.get(fact_key(fact))), context_id, confidential_ok)
+                if verdict != "ok":
+                    flagged.append((fact, verdict))
+        kept, confidential = [], False
+        for hit in hits:
+            found = {verdict for fact, verdict in flagged if fact_in_text(fact, hit["text"])}
+            if "drop" not in found:
+                kept.append(hit)
+                confidential = confidential or "confidential" in found
+        return kept, confidential
 
     def ensure_fact_meta(self) -> dict:
         """Einmalige Migration (Nutzer-Entscheidung 2026-11-21): jeder Fakt ohne Eintrag bekommt eine feste ID und die
@@ -935,19 +967,21 @@ class MemoryService:
             f"\n\n**{'User' if m['role'] == 'user' else 'Trinity'}:** {m['text']}" for m in messages) + "\n"
         self._write(TRANSCRIPT_PATH, content)
 
-    def _recall(self, current_message: str, older: list[dict]) -> str:
-        """Rückblick auf heute; findet der nichts und fragt der Nutzer nach früher, die Langzeit-Erinnerung."""
+    def _recall(self, current_message: str, older: list[dict], context_id: str = "personal",
+                confidential_ok: bool = False) -> tuple[str, bool]:
+        """Rückblick auf heute; findet der nichts und fragt der Nutzer nach früher, die Langzeit-Erinnerung (nur
+        Abschnitte, die die Fakt-Regeln einhalten, _gate_recall_hits). Zweiter Wert: ein vertraulicher steht darin."""
         today = self._recall_today(current_message, older)
         text = current_message or ""
         if today or self.long_term is None or _OPENING_ASK_RE.search(text):
-            return today
+            return today, False
         if not (_LONG_BACK_RE.search(text) or _LOOK_BACK_RE.search(text)):
-            return ""
-        hits = self.long_term.search(text)
+            return "", False
+        hits, confidential = self._gate_recall_hits(self.long_term.search(text), context_id, confidential_ok)
         if not hits:
-            return ""
+            return "", False
         return "\n".join([LONG_RECALL_HEADER] + [f"({h['date'] or 'ohne Datum'}) {h['text'][:MAX_LONG_RECALL_CHARS]}"
-                                                 for h in hits])
+                                                 for h in hits]), confidential
 
     def _recall_today(self, current_message: str, older: list[dict]) -> str:
         """Bei Rückfragen („Was hatten wir vorhin über X gesagt?“) die passendsten früheren Wortwechsel, wörtlich."""
@@ -1015,7 +1049,7 @@ class MemoryService:
             messages, flags = [m for m, file_talk in zip(messages, flags) if not file_talk], []
         file_ids = {id(m) for m, file_talk in zip(messages, flags) if file_talk}
         active = messages[-8:]
-        recall = self._recall(current_message, messages[:-8])
+        recall, recall_confidential = self._recall(current_message, messages[:-8], context_id, confidential_ok)
 
         def _build(active_subset: list[dict]) -> str:
             # Live-Test 2026-10-27 (echt): ohne klare Überschriften zählte das Modell Trinitys eigene Aussagen aus
@@ -1072,7 +1106,7 @@ class MemoryService:
             "active_messages": active,
             "combined": combined,
             "estimated_tokens": estimated_tokens,
-            "confidential": confidential and bool(facts),
+            "confidential": (confidential and bool(facts)) or recall_confidential,
         }
 
 def _cap_summary(text: str, limit: int = SUMMARY_MAX_CHARS) -> str:

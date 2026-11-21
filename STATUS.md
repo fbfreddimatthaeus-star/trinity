@@ -45,6 +45,10 @@
   - Tests: `test_fact_meta.py` (10), Backend 3832 passed, 1 skipped; Electron 675/675; Dateiscan 0 Funde. Hashes von `settings.json`, `interactions.json` und der Fakten-Datei unverändert.
   - Annahme: Fakten ohne Eintrag gelten als „persönlich, Kontext personal“. Im Kontext „work“ erscheinen sie nicht.
   - Offen: Kopien in Session-Dateien und Schlaf-Sicherungen löscht Trinity nicht selbst. Sie werden nur genannt.
+- **Security-Fix zu Schritt 3 (Review 2026-11-21):** Der Langzeit-Abruf aus früheren Sitzungen umging die Prüfung nach Datenklasse, Nutzung, Kontext und Gültigkeit. Ein geheimer Fakt, der in einem alten Wortwechsel stand, kam so doch in den Kontext.
+  - Jetzt gilt für jeden Treffer dieselbe Regel wie für die Fakten (`_fact_verdict`). Der Abgleich ist derselbe wie beim Löschen (`memory_recall.fact_in_text`).
+  - Ein Treffer mit ausgenommenem Fakt fällt weg. Ein Treffer mit vertraulichem Fakt kommt nur mit Freigabe und macht die Antwort vertraulich, also lokal.
+  - Test `test_long_term_recall_follows_the_same_fact_rules`, ohne den Fix rot. 831 Tests in den 19 betroffenen Dateien grün; Electron 675/675; Dateiscan 0 Funde; Hashes unverändert. Den vollen Lauf habe ich wegen knappem Arbeitsspeicher (3,4 GB frei) nicht wiederholt.
 - **Nächster Schritt:** Schritt 2, Update und Rückkehr mit einem Test-Setup in einem Testordner.
 
 ## Stand 2026-11-21, siebter Auftrag (Rest der Zieldatei)
