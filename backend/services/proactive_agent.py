@@ -58,6 +58,9 @@ KINDS = {
     "budget": ("Budget", "Tagesbudget hat die Warnschwelle überschritten", "Kosten-Protokoll (Budget-Guard)", 12),
     "fakt": ("Neue Fakten", "Aus dem Gespräch wurde ein Fakt gemerkt", "Gespräch dieser Sitzung", 24),
     "ziel": ("Ziele", "Die Goal Engine hat einen nächsten Schritt vorgeschlagen", "Ziele im Vault", 72),
+    # Zieldatei 42 (2026-11-21): Prüfdatum einer Entscheidungs-Akte erreicht
+    "entscheidung": ("Entscheidungen", "Ein Rückblick auf eine Entscheidung ist fällig", "Entscheidungs-Akten im Vault",
+                     72),
     "vorschlag": ("Verbesserungsvorschläge", "Ein Verbesserungsvorschlag wartet", "Selbstoptimierungs-Warteschlange", 72),
     "beobachtung": ("Beobachtungszeit", "48 Stunden Beobachtungszeit sind um", "Zustand der Selbstentwicklung", 72),
     "wochenfrage": ("Wöchentliche Frage", "Die wöchentliche Frage zur Selbstentwicklung ist fällig",
@@ -69,17 +72,19 @@ KINDS = {
 HISTORY = {
     "fakt": "Ein neuer Fakt wurde gemerkt (Inhalt nur im Gedächtnis).",
     "ziel": "Zu einem Ziel gibt es einen nächsten Schritt (Inhalt im Ziele-Panel).",
+    "entscheidung": "Ein Rückblick auf eine Entscheidung ist fällig (Inhalt in Entscheidungen/).",
     "vorschlag": "Ein Verbesserungsvorschlag wartet (Inhalt in der Selbstentwicklung).",
 }
 
 
 class ProactiveAgent:
-    def __init__(self, settings: dict, budget_guard, memory_service=None, goal_agent=None):
+    def __init__(self, settings: dict, budget_guard, memory_service=None, goal_agent=None, decision_records=None):
         self.enabled = cfg_get(settings, "proactive.enabled", True)
         self.budget_guard = budget_guard
         self.memory_service = memory_service
         # 2026-09-25 — Goal Engine: ein offener Ziel-Vorschlag wird einmal erwähnt.
         self.goal_agent = goal_agent
+        self.decision_records = decision_records    # Zieldatei 42: fälliger Rückblick auf eine Entscheidung
         self._idle_notice_sent_for: str | None = None
         muted = cfg_get(settings, "proactive.muted", []) or []
         self.muted = {str(k) for k in muted if str(k) in KINDS} if isinstance(muted, list) else set()
@@ -128,6 +133,15 @@ class ProactiveAgent:
                 goal_notice = None
             if goal_notice:
                 return self._hit("ziel", goal_notice)
+
+        if self._open("entscheidung") and self.decision_records is not None:
+            try:
+                decision_notice = self.decision_records.due_notice()
+            except Exception as exc:  # noqa: BLE001 — Regel 4
+                logger.debug("Entscheidungs-Hinweis nicht verfügbar: %s", exc)
+                decision_notice = None
+            if decision_notice:
+                return self._hit("entscheidung", decision_notice)
 
         suggestion = self_optimize.get_pending_suggestion() if self._open("vorschlag") else None
         if suggestion is not None:

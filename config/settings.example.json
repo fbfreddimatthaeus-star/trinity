@@ -271,6 +271,11 @@
       "lookback_days": 14
     }
   },
+  "decision_records": {
+    "enabled": true,
+    "review_days": 90,
+    "llm_timeout_seconds": 120
+  },
   "goal_engine": {
     "enabled": true,
     "review_interval_hours": 24,

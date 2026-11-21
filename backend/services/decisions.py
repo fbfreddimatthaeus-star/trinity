@@ -529,6 +529,98 @@ class ActionProposal(BaseModel):
         }
 
 
+class DecisionOption(BaseModel):
+    """Eine Option der Entscheidungs-Akte (Zieldatei 42.2) — alle Felder sind Einschätzungen des Modells."""
+
+    name: str
+    pros_short: list[str] = Field(default_factory=list)
+    cons_short: list[str] = Field(default_factory=list)
+    pros_long: list[str] = Field(default_factory=list)
+    cons_long: list[str] = Field(default_factory=list)
+    costs_risks: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize(cls, data: Any) -> Any:
+        data = _null_to_empty(data)
+        if isinstance(data, str):
+            data = {"name": data}
+        if isinstance(data, dict):
+            data = dict(data)
+            data["name"] = str(data.get("name") or data.get("title") or "").strip()[:160]
+            for key in ("pros_short", "cons_short", "pros_long", "cons_long", "costs_risks"):
+                data[key] = _string_list(data.get(key), limit=6)
+        return data
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, value: str) -> str:
+        if not value:
+            raise ValueError("Option ohne Namen")
+        return value
+
+
+class DecisionDraft(BaseModel):
+    """Entwurf einer Entscheidungs-Akte (Zieldatei 42, Trinity Personal, Schritt 7). Das Modell liefert NUR
+    Einschätzungen: keine Fakten und Quellen, keine Gewichtung und nie die Wahl des Nutzers — die stehen nicht im
+    Schema (42.2/42.3, 8.1)."""
+
+    goal: str = ""
+    options: list[DecisionOption] = Field(default_factory=list)
+    criteria: list[str] = Field(default_factory=list)
+    assumptions: list[str] = Field(default_factory=list)
+    missing_info: list[str] = Field(default_factory=list)
+    dependencies: list[str] = Field(default_factory=list)
+    uncertainties: list[str] = Field(default_factory=list)
+    counterarguments: list[str] = Field(default_factory=list)
+    leaning: str = ""
+    deciding_criteria: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize(cls, data: Any) -> Any:
+        data = _null_to_empty(data)
+        if isinstance(data, dict):
+            data = dict(data)
+            options = data.get("options")
+            valid = []
+            for item in options if isinstance(options, list) else []:
+                try:
+                    valid.append(DecisionOption.model_validate(item))
+                except ValidationError:
+                    continue
+            data["options"] = valid[:6]
+            for key in ("criteria", "assumptions", "missing_info", "dependencies", "uncertainties",
+                        "counterarguments", "deciding_criteria"):
+                data[key] = _string_list(data.get(key), limit=8)
+            for key in ("goal", "leaning"):
+                data[key] = str(data.get(key) or "").strip()[:400]
+        return data
+
+    @staticmethod
+    def llm_json_schema() -> dict:
+        texts = {"type": "array", "items": {"type": "string"}}
+        option = {
+            "type": "object",
+            "properties": {"name": {"type": "string"}, "pros_short": texts, "cons_short": texts, "pros_long": texts,
+                           "cons_long": texts, "costs_risks": texts},
+            "required": ["name", "pros_short", "cons_short", "pros_long", "cons_long", "costs_risks"],
+        }
+        return {
+            "type": "object",
+            "properties": {
+                "goal": {"type": "string"},
+                "options": {"type": "array", "items": option},
+                "criteria": texts, "assumptions": texts, "missing_info": texts, "dependencies": texts,
+                "uncertainties": texts, "counterarguments": texts,
+                "leaning": {"type": "string"},
+                "deciding_criteria": texts,
+            },
+            "required": ["goal", "options", "criteria", "assumptions", "missing_info", "dependencies",
+                         "uncertainties", "counterarguments", "leaning", "deciding_criteria"],
+        }
+
+
 # ----------------------------------------------------------------------
 # DecisionEngine — "kleines lokales Modell für interne Entscheidungen"
 # ----------------------------------------------------------------------

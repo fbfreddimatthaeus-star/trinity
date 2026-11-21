@@ -169,7 +169,40 @@
     - Electron 683/683, die Panel-Prüfung ist ein Quelltext-Test.
     - Volle Backend-Suite: 3880 bestanden, 1 übersprungen.
     - Dateiscan 0 Funde. Hashes von `settings.json`, `interactions.json` und der Fakten-Datei unverändert.
-- **Nächster Schritt:** Schritt 7, Entscheidungs-Akte (42): Akte in `Entscheidungen/` nach dem Schema aus 42, auf Befehl geschrieben, Prüfdatum als Erinnerung.
+- **Schritt 7, Entscheidungs-Akte (42), PROTOTYP:**
+  - Neu: `backend/services/decision_record.py`. Auf Befehl legt Trinity eine Akte in `Entscheidungen/` an, zum Beispiel mit „Neue Entscheidung: Soll ich …?“ oder „Entscheidungsakte zu …“. Die Akte ist eine Markdown-Datei nach dem Schema aus 42.2.
+  - Entwurf: Das lokale Modell schreibt ihn, task_type `decision`, nur lokal. Er hält:
+    - Optionen mit kurz- und langfristigen Vor- und Nachteilen
+    - dieselben Kriterien für alle Optionen
+    - Annahmen, fehlende Informationen, Abhängigkeiten, Unsicherheiten und Gegenargumente
+
+    Das Schema dafür steht in `decisions.py` (`DecisionOption`, `DecisionDraft`). Jeder Modellabschnitt trägt die Marke „EINSCHÄTZUNG (Trinity)“.
+  - Feste Regeln:
+    - „Fakten und Quellen“ und „Rahmenbedingungen“ füllt nur der Nutzer.
+    - Gewichte setzt nur der Nutzer, sonst gilt „gleich gewichtet“ als Annahme.
+    - Eine Tendenz erscheint nur zusammen mit den entscheidenden Kriterien.
+    - Die Wahl kommt nur aus dem Satz des Nutzers („Meine Entscheidung ist: …“), nie aus der Modellausgabe.
+    - Keine Option heißt objektiv richtig. Bei Rechts-, Steuer-, Finanz- oder Medizinfragen steht ein Hinweis auf Fachberatung.
+  - Befehle: anlegen, entscheiden (mit Prüfdatum wie „prüfen in 3 Monaten“ oder „am 01.03.2027“, Standard `decision_records.review_days` = 90), Ergebnis eintragen, Liste, Vergleich.
+    - Der Vergleich (42.4) stellt Entscheidung und Ergebnis nebeneinander und zieht keine Schlüsse über die Person.
+  - Überholt: Ändert der Nutzer in Obsidian Annahmen, Rahmenbedingungen oder Fakten, markiert Trinity die frühere Einschätzung als möglicherweise überholt. Dafür dient die Prüfsumme `annahmen_hash`.
+  - Erinnerung: Neue Hinweis-Art `entscheidung` im ProactiveAgent. Ist das Prüfdatum erreicht, erinnert Trinity einmal und nach 7 Tagen erneut. Im Hinweis-Verlauf steht nur ein fester Satz ohne Inhalt (Regel 8).
+  - Kontext:
+    - Akten gibt es nur im Kontext Personal.
+    - Eine Akte gehört zum aktiven Lebensbereich (37).
+    - Andere Bereiche sehen sie in Liste und Erinnerung nicht. Die Erinnerung nennt dort nur den Bereichsnamen.
+  - Abschaltbar mit `decision_records.enabled`.
+  - Grenzen und Annahmen:
+    - Das Modell sieht nur die Frage, keine Fakten und keine Sitzung.
+    - Ein Monat zählt als 30 Tage.
+    - Es gibt kein eigenes Panel. Die Akten erscheinen im Gedächtnis-Explorer unter `Entscheidungen/`.
+    - „Denk gründlich nach“ legt keine Akte an. Eine Akte entsteht nur auf ausdrücklichen Befehl.
+  - Tests:
+    - `backend/tests/test_decision_record_42.py` mit 44 Tests ist grün.
+    - Electron 683/683.
+    - Volle Backend-Suite: 3924 bestanden, 1 übersprungen.
+    - Dateiscan 0 Funde. Hashes von `settings.json`, `interactions.json` und der Fakten-Datei unverändert.
+- **Nächster Schritt:** Schritt 8, Ziele (39): Projekt- und Routine-Typ, Fälligkeiten, Annahmen, Risiken, Abhängigkeiten, Blocker, Archiv.
 
 ## Stand 2026-11-21, siebter Auftrag (Rest der Zieldatei)
 

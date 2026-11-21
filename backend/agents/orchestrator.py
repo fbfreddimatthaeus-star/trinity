@@ -74,6 +74,7 @@ from datetime import datetime
 from backend.services.prompt_guard import asks_for_system_prompt
 from backend.agents.fugu_coordinator import parse_deep_command
 from backend.agents.goal_agent import parse_goal_command
+from backend.services.decision_record import parse_decision_command
 from backend.agents.learn_agent import duration_label, parse_learn_command
 from backend.agents.web_research_agent import extract_url
 from backend.services import language, self_optimize, user_messages
@@ -500,6 +501,10 @@ def classify_intent(text: str) -> str:
     # vor den Stichwörtern — "zeig mir meine Ziele" enthielte sonst "zeig mir".
     if parse_goal_command(text) is not None:
         return "goal"
+    # Zieldatei 42 (2026-11-21): „Neue Entscheidung: …“, „Meine Entscheidung ist: …“ — feste Muster. „Soll ich X oder
+    # Y?“ bleibt ein Gespräch (task_type decision).
+    if parse_decision_command(text) is not None:
+        return "decision_record"
     # Zieldatei 4.6 (2026-11-10): „Zahle 2 USDC an 0x… für …“, „Wie viel ist im Wallet?“ — feste Muster, kein Modell
     if parse_wallet_command(text) is not None or parse_buy_command(text) is not None:
         return "wallet"
@@ -889,6 +894,7 @@ class Orchestrator:
         self.goal_agent = goal_agent
         self.payments = None        # 2026-11-10 (Zieldatei 4.6): TrinityCore setzt den Zahlungsdienst (Ziel-Budget im Chat)
         self.cycle = None           # 2026-11-10 (Zieldatei 11.6): TrinityCore setzt den Tageszyklus
+        self.decision_records = None  # 2026-11-21 (Zieldatei 42): TrinityCore setzt die Entscheidungs-Akten
         self.fugu = fugu_coordinator
         self.weather_service = weather_service       # 2026-10-29: Open-Meteo
         # 2026-10-29: Builder Projection System (Display) — ohne die Dienste gibt es handle_project nicht
@@ -1026,6 +1032,19 @@ class Orchestrator:
                 self.payments.offer_budget(goal["slug"], budget, goal.get("title", topic))
                 msg += f" Das Budget von {budget} € gilt erst, wenn du es bestätigst — die Knöpfe stehen im Chat."
         return {"chat": msg, "speech": msg}
+
+    def handle_decision_record(self, text: str) -> dict:
+        """Zieldatei 42 (2026-11-21): Entscheidungs-Akte anlegen, Wahl und Ergebnis notieren, auflisten, vergleichen."""
+        records = self.decision_records
+        if records is None:
+            msg = "Entscheidungs-Akten sind auf dieser Instanz nicht eingerichtet."
+            return {"chat": msg, "speech": msg}
+        try:
+            return records.handle_command(parse_decision_command(text) or {"action": "list"})
+        except Exception as exc:  # noqa: BLE001 — Regel 4
+            logger.error("Entscheidungs-Akte fehlgeschlagen: %s", type(exc).__name__)
+            msg = "Bei der Entscheidungs-Akte ist gerade etwas schiefgegangen."
+            return {"chat": msg, "speech": msg}
 
     def handle_sleep(self, text: str) -> dict:
         """Zieldatei 11.6: auf Befehl schlafen bzw. den Bericht der letzten Nacht nennen."""

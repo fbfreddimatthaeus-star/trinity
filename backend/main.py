@@ -82,6 +82,7 @@ from backend.services.logger import setup_logging
 from backend.services.memory_service import MemoryService, asks_about_the_user
 from backend.services.model_router import ModelRouter, interactive_turn
 from backend.services.presence_service import PresenceService, halt_command
+from backend.services.decision_record import DecisionRecords
 from backend.services.proactive_agent import ProactiveAgent
 from backend.services.projection_service import ProjectionService
 from backend.services.projection_service import problem_text as projection_problem
@@ -929,8 +930,12 @@ class TrinityCore:
         # 2026-09-23 — Trinity Connect (Aufgabe 3): Geräte/Apps auf Port 8766.
         # Hier nur konstruiert; Server-Start + Master-Token in main_async().
         self.connect = TrinityConnectService(settings, on_message=self.handle_connect_message, broadcast_fn=self.broadcast)
+        # Zieldatei 42 (2026-11-21): Entscheidungs-Akten in Entscheidungen/ — nur lokal, nur im Kontext Personal
+        self.decision_records = DecisionRecords(settings, self.memory, self.router, context_fn=lambda: self.context)
+        self.orchestrator.decision_records = self.decision_records
         self.proactive_agent = ProactiveAgent(
             settings, self.budget_guard, memory_service=self.memory, goal_agent=self.goal_agent,
+            decision_records=self.decision_records,
         )
 
         # Selbstentwicklung (Zieldatei Block 5) — self_dev.enabled=false
@@ -2679,7 +2684,7 @@ class TrinityCore:
     # Befehle mit eigener Rückmeldung — dort gibt es nichts nachzuzeigen (project/stage/image_gen projizieren selbst)
     AUTO_PROJECT_SKIP_INTENTS = frozenset({
         "project", "stage", "image_gen", "builder", "windows", "self_dev", "challenge", "remember", "goal", "learn",
-        "deep", "task_control",
+        "deep", "task_control", "decision_record",
     })
     _IMAGE_NAME_RE = re.compile(r"\.(?:png|jpe?g|webp|gif)$", re.IGNORECASE)
 
