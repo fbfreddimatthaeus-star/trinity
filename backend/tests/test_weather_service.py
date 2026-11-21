@@ -131,7 +131,7 @@ def test_the_briefing_names_weather_goals_costs_and_the_missing_gmail(monkeypatc
     weather = MagicMock(enabled=True, location="Bamberg")
     weather.answer.return_value = "Gerade in Bamberg: 9 Grad, leichter Regen."
     goals = MagicMock(enabled=True)
-    goals.list_goals.return_value = [{"status": "active", "title": "Spanisch üben", "milestones": [
+    goals.visible_goals.return_value = [{"status": "active", "title": "Spanisch üben", "milestones": [
         {"title": "Kalender anlegen", "done": True}, {"title": "Zehn Minuten am Tag", "done": False}]}]
     orch = Orchestrator(MagicMock(), MagicMock(), MagicMock(), goal_agent=goals, weather_service=weather)
     reply = orch.handle_briefing("Was steht heute an?")

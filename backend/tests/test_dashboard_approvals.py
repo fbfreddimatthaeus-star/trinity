@@ -24,7 +24,7 @@ def _core_with_pending(**dashboard):
     core.payments = MagicMock()
     core.payments.decide.return_value = "Gezahlt: 2,00 USDC."
     core.goal_agent = MagicMock(enabled=True)
-    core.goal_agent.list_goals.return_value = [
+    core.goal_agent.visible_goals.return_value = [
         {"title": "Umzug", "proposals": [{"id": "gp-1", "status": "pending", "title": "Makler anfragen"},
                                          {"id": "gp-0", "status": "approved", "title": "alt"}]}]
     core.goal_agent.decide.return_value = {"ok": True, "message": "Vorschlag genehmigt."}

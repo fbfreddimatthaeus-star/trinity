@@ -58,6 +58,8 @@ KINDS = {
     "budget": ("Budget", "Tagesbudget hat die Warnschwelle überschritten", "Kosten-Protokoll (Budget-Guard)", 12),
     "fakt": ("Neue Fakten", "Aus dem Gespräch wurde ein Fakt gemerkt", "Gespräch dieser Sitzung", 24),
     "ziel": ("Ziele", "Die Goal Engine hat einen nächsten Schritt vorgeschlagen", "Ziele im Vault", 72),
+    # Zieldatei 39 (2026-11-21): Frist eines aktiven Ziels, Teilziels oder einer Routine überschritten
+    "frist": ("Fristen", "Eine Frist bei einem Ziel ist überschritten", "Ziele im Vault", 72),
     # Zieldatei 42 (2026-11-21): Prüfdatum einer Entscheidungs-Akte erreicht
     "entscheidung": ("Entscheidungen", "Ein Rückblick auf eine Entscheidung ist fällig", "Entscheidungs-Akten im Vault",
                      72),
@@ -72,6 +74,7 @@ KINDS = {
 HISTORY = {
     "fakt": "Ein neuer Fakt wurde gemerkt (Inhalt nur im Gedächtnis).",
     "ziel": "Zu einem Ziel gibt es einen nächsten Schritt (Inhalt im Ziele-Panel).",
+    "frist": "Bei einem Ziel ist eine Frist überschritten (Inhalt im Ziele-Panel).",
     "entscheidung": "Ein Rückblick auf eine Entscheidung ist fällig (Inhalt in Entscheidungen/).",
     "vorschlag": "Ein Verbesserungsvorschlag wartet (Inhalt in der Selbstentwicklung).",
 }
@@ -133,6 +136,15 @@ class ProactiveAgent:
                 goal_notice = None
             if goal_notice:
                 return self._hit("ziel", goal_notice)
+
+        if self._open("frist") and self.goal_agent is not None:
+            try:
+                deadline = self.goal_agent.deadline_notice()
+            except Exception as exc:  # noqa: BLE001 — Regel 4
+                logger.debug("Fristen-Hinweis nicht verfügbar: %s", exc)
+                deadline = None
+            if deadline:
+                return self._hit("frist", deadline)
 
         if self._open("entscheidung") and self.decision_records is not None:
             try:

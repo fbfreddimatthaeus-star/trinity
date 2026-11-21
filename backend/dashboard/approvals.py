@@ -48,7 +48,7 @@ def pending(core) -> list[dict[str, Any]]:
     try:
         goal_agent = getattr(core, "goal_agent", None)
         if goal_agent is not None and goal_agent.enabled:
-            for goal in goal_agent.list_goals(include_closed=False):
+            for goal in goal_agent.visible_goals(include_closed=False):   # 39: nur der aktive Kontext
                 for proposal in goal.get("proposals", []):
                     if proposal.get("status") == "pending":
                         items.append({"kind": "goal", "id": str(proposal.get("id")),

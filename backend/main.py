@@ -69,7 +69,7 @@ from backend.services.data_gate import local_query_shortener
 from backend.services.config import get as cfg_get
 from backend.services.config import load_settings, migrate_secrets, settings_file_is_invalid, update_settings
 from backend.services.control_service import ControlService
-from backend.services.decisions import DecisionEngine, RoutingDecision
+from backend.services.decisions import PLAN_EXTRA_LISTS, DecisionEngine, RoutingDecision
 from backend.services.extensions import ExtensionManager
 from backend.services.fugu_router import FuguRouter
 from backend.services.game_mode_service import GameModeService
@@ -434,6 +434,8 @@ PANEL_WS_HANDLERS = {
     "goal_decide": "_ws_goal_decide",
     "goal_status": "_ws_goal_status",
     "goal_update": "_ws_goal_update",
+    "goal_archive": "_ws_goal_archive",              # Zieldatei 39.4
+    "goal_routine_done": "_ws_goal_routine_done",    # Zieldatei 39.2
     "goal_quiet_set": "_ws_goal_quiet_set",
     "fugu_status": "_ws_fugu_status",
     "fugu_train": "_ws_fugu_train",
@@ -863,6 +865,7 @@ class TrinityCore:
             settings, self.router, self.memory, decision_engine=self.decision_engine,
             telegram_service=self.telegram, learn_agent=self.learn_agent, web_search=self.learn_agent.web_search,
             broadcast_fn=self._goal_broadcast, speak_fn=self.say_when_idle,
+            context_fn=lambda: self.context,          # Zieldatei 39: Ziele gehören zu einem Kontext
         )
         self.fugu = FuguCoordinator(
             settings, self.router, self.local, fugu_router=self.fugu_router, colibri_service=self.colibri,
@@ -5610,8 +5613,38 @@ class TrinityCore:
         if "success_criteria" in data:
             raw = data.get("success_criteria")
             changes["success_criteria"] = [c for c in raw if isinstance(c, str)] if isinstance(raw, list) else None
+        # Zieldatei 39 (2026-11-21): Art, Frist, Wiederholung, Blocker, Planinhalte, Fazit, Teilziel-Fristen
+        if "kind" in data:
+            changes["kind"] = data.get("kind")
+        if "repeat_days" in data:
+            raw = data.get("repeat_days")
+            if raw in (None, ""):
+                changes["repeat_days"] = None
+            elif isinstance(raw, str) and raw.strip().isdigit():
+                changes["repeat_days"] = int(raw.strip())
+            else:
+                changes["repeat_days"] = raw                    # Typ prüft GoalAgent
+        if "due" in data:
+            changes["due"] = self._str_field(data, "due", 10)
+        for key in ("blockers", *PLAN_EXTRA_LISTS):
+            if key in data:
+                raw = data.get(key)
+                changes[key] = [c for c in raw if isinstance(c, str)] if isinstance(raw, list) else None
+        for key, limit in (("effort", 160), ("closing_note", 1000)):
+            if key in data:
+                changes[key] = self._str_field(data, key, limit)
+        if "milestones" in data:
+            changes["milestones"] = data.get("milestones")       # geprüft in GoalAgent._update_milestones
         result = await self._in_executor(self.goal_agent.update_goal, self._str_field(data, "slug"), changes)
         await self._goal_result(ws, "update", result)
+
+    async def _ws_goal_archive(self, ws, data) -> None:
+        result = await self._in_executor(self.goal_agent.archive_goal, self._str_field(data, "slug"))
+        await self._goal_result(ws, "archive", result)
+
+    async def _ws_goal_routine_done(self, ws, data) -> None:
+        result = await self._in_executor(self.goal_agent.routine_done, self._str_field(data, "slug"))
+        await self._goal_result(ws, "routine_done", result)
 
     async def _ws_goal_quiet_set(self, ws, data) -> None:
         hours = [data.get("start"), data.get("end")]
@@ -5833,6 +5866,7 @@ class TrinityCore:
             if context != "personal" and self.memory.area:      # 37.1: Lebensbereiche gibt es nur in Personal
                 self.memory.set_area("")
                 self.clear_attachments()
+            await self._in_executor(self.goal_agent._changed)  # 39: das Ziele-Panel zeigt nur den aktiven Kontext
         self.broadcast(self._context_message())
 
     # --- Lebensbereiche (Zieldatei 37, 2026-11-21) ---------------------------

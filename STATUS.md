@@ -202,7 +202,40 @@
     - Electron 683/683.
     - Volle Backend-Suite: 3924 bestanden, 1 übersprungen.
     - Dateiscan 0 Funde. Hashes von `settings.json`, `interactions.json` und der Fakten-Datei unverändert.
-- **Nächster Schritt:** Schritt 8, Ziele (39): Projekt- und Routine-Typ, Fälligkeiten, Annahmen, Risiken, Abhängigkeiten, Blocker, Archiv.
+- **Schritt 8, Ziele (39), PROTOTYP:**
+  - Neu in `backend/agents/goal_agent.py`:
+    - Art je Ziel: Langzeit-Ziel, Projekt oder Routine. Eine Routine hat eine Wiederholung in Tagen (1 bis 365). „Erledigt“ setzt die nächste Fälligkeit auf heute plus Wiederholung.
+    - Frist je Ziel und je Teilziel. Ein Teilziel kann auf ein anderes Teilziel desselben Ziels warten.
+    - Planinhalte: offene Fragen, Annahmen, Ressourcen und Abhängigkeiten, Risiken und Alternativen, Entscheidungspunkte, Blocker, Aufwand.
+    - Der Planer (`GoalPlan` in `decisions.py`) darf diese Felder vorschlagen. Alle sind optional.
+    - Abschluss: Ein erreichtes Ziel zeigt Ergebnisse, Entscheidungen und Offengebliebenes sowie das Fazit des Nutzers. Danach lässt es sich nach `Ziele/.archiv/` verschieben.
+    - Fristen-Erinnerung: Neue Hinweis-Art `frist` im ProactiveAgent. Eine überschrittene Frist meldet Trinity einmal und nach 7 Tagen erneut. Bei einem Teilziel nennt der Satz, worauf es noch wartet.
+  - Panel (`panel-goals.js`): Art, Frist, Wiederholung, Aufwand, Planlisten, Frist und Reihenfolge je Teilziel, „Routine erledigt“, Abschluss mit Fazit, „Archivieren“ mit Rückfrage.
+  - WebSocket: neue Befehle `goal_update`, `goal_routine_done` und `goal_archive`.
+  - Regeln:
+    - Annahmen, Risiken und Aufwand tragen die Marke „unbestätigt“.
+    - Trinity setzt keine Prioritäten (39.5 galt schon vorher).
+    - Eine Änderung wird ganz oder gar nicht gespeichert. Ein ungültiges Feld oder ein Kreis in der Teilziel-Reihenfolge ändert nichts.
+    - Der Abschluss kommt nur aus echten Zuständen (abgehakte Teilziele und Aufgaben, genehmigte oder abgelehnte Vorschläge) und dem Fazit des Nutzers. Das Modell schreibt ihn nicht.
+    - Im Hinweis-Verlauf steht nur ein fester Satz ohne Inhalt (Regel 8).
+    - Archivieren geht nur bei erreichten Zielen. Abbrechen archiviert wie bisher.
+  - Kontext:
+    - Ein Ziel gehört zum Kontext, in dem es angelegt wurde.
+    - Panel, Liste, Briefing, Freigaben im Dashboard, Vorschlags- und Fristen-Hinweis zeigen nur Ziele des aktiven Kontexts. Beim Wechsel schickt das Backend die Ziele neu.
+    - Ein Telegram-Knopf zu einem verborgenen Ziel entscheidet trotzdem, zeigt im HUD aber nichts an.
+  - Grenzen und Annahmen:
+    - Projekt und Routine gibt es nur im Panel, noch nicht per Chat-Befehl.
+    - Ziele trennen nur nach Kontext (privat/beruflich), nicht nach persönlichem Lebensbereich.
+    - Alte Ziele ohne Kontext zählen als privat.
+    - Eine Routine nutzt das Feld „Frist“ als nächste Fälligkeit.
+    - Die Höchstzahl aktiver Ziele und die Graph-Übersicht zählen weiter alle Ziele.
+  - Tests:
+    - Neu: `backend/tests/test_goals_39.py` mit 15 Tests, grün.
+    - Electron 684/684.
+    - Volle Backend-Suite: 3939 bestanden, 1 übersprungen.
+    - Dateiscan 0 Funde. Hashes von `settings.json`, `interactions.json` und der Fakten-Datei unverändert.
+  - Gefundener Fehler (eigener Entwurf): „Routine erledigt“ wäre bei einem kaputten Feld `reminded` in `meta.json` abgestürzt. Behoben und getestet.
+- **Nächster Schritt:** Schritt 9, Wissenszentrale (40): Import-Pipeline, Dokumentindex, Suche nach Dateiname und Datum, Rechte je Quelle.
 
 ## Stand 2026-11-21, siebter Auftrag (Rest der Zieldatei)
 

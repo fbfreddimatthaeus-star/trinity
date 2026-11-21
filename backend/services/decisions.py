@@ -405,6 +405,7 @@ _GOAL_TYPE_ALIASES = {
     "technical": "technical", "tech": "technical", "software": "technical",
 }
 ACTION_KINDS = ("research", "learn", "note", "task")
+PLAN_EXTRA_LISTS = ("open_questions", "assumptions", "risks", "resources", "decision_points")
 
 
 def normalize_goal_type(value: Any) -> str:
@@ -422,6 +423,13 @@ class GoalPlan(BaseModel):
     success_criteria: list[str] = Field(default_factory=list)
     horizon: str = ""
     milestones: list[str] = Field(default_factory=list)
+    # Zieldatei 39.3: nur, was der Nutzer genannt hat. Leer statt erfunden.
+    open_questions: list[str] = Field(default_factory=list)
+    assumptions: list[str] = Field(default_factory=list)
+    risks: list[str] = Field(default_factory=list)
+    resources: list[str] = Field(default_factory=list)
+    decision_points: list[str] = Field(default_factory=list)
+    effort: str = ""
 
     @model_validator(mode="before")
     @classmethod
@@ -430,6 +438,9 @@ class GoalPlan(BaseModel):
         if isinstance(data, dict):
             data = dict(data)
             data["success_criteria"] = _string_list(data.get("success_criteria"), limit=6)
+            for key in PLAN_EXTRA_LISTS:
+                data[key] = _string_list(data.get(key), limit=5, max_chars=160)
+            data["effort"] = str(data.get("effort") or "").strip()[:160]
             raw_milestones = data.get("milestones")
             if isinstance(raw_milestones, list):
                 # Manche Modelle liefern [{"title": ...}] statt ["..."].
@@ -462,6 +473,8 @@ class GoalPlan(BaseModel):
                 "success_criteria": {"type": "array", "items": {"type": "string"}},
                 "horizon": {"type": "string"},
                 "milestones": {"type": "array", "items": {"type": "string"}},
+                **{key: {"type": "array", "items": {"type": "string"}} for key in PLAN_EXTRA_LISTS},
+                "effort": {"type": "string"},
             },
             "required": ["title", "goal_type", "why", "success_criteria", "horizon", "milestones"],
         }

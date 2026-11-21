@@ -1719,7 +1719,7 @@ class Orchestrator:
         if agent is None or not getattr(agent, "enabled", False):
             return ""
         try:
-            goals = [g for g in agent.list_goals(include_closed=False) if g.get("status") == "active"]
+            goals = [g for g in agent.visible_goals(include_closed=False) if g.get("status") == "active"]  # 39: nur aktiver Kontext
         except Exception as exc:  # noqa: BLE001
             logger.warning("Briefing: Ziele nicht lesbar: %s", exc)
             return ""

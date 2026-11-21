@@ -9,6 +9,9 @@
 //   `goal_task`), Teilziel ergänzen (`goal_add_milestone`), jetzt prüfen
 //   (`goal_review`), pausieren/fortsetzen/erreicht/abbrechen (`goal_status`),
 //   Ordner im Vault öffnen (`open_vault_folder`).
+// - Zieldatei 39 (2026-11-21): Art (Ziel/Projekt/Routine), Frist, Wiederholung, Blocker, offene Fragen,
+//   Annahmen/Risiken („unbestätigt“), Teilziel-Fristen und „wartet auf“ unter „Bearbeiten“ (`goal_update`);
+//   Routine „Erledigt“ (`goal_routine_done`); erreichte Ziele mit Abschluss, Fazit und Archiv (`goal_archive`).
 // - `goal_proposal` (auch bei geschlossenem Panel): Karte im Verlauf mit
 //   Genehmigen/Ablehnen + Punkt am Rail-Button, solange etwas offen ist.
 // Alles per createElement/textContent (siehe panels.test.js), nie innerHTML.
@@ -24,6 +27,13 @@
   const PRIORITIES = [["high", "hoch"], ["normal", "normal"], ["low", "niedrig"]];
   const PRIORITY_KIND = { high: "warn", low: "off" };
   const HOURS = Array.from({ length: 24 }, (_, i) => [String(i), `${String(i).padStart(2, "0")}:00`]);
+  // Zieldatei 39 (2026-11-21): Art, Fristen, Planinhalte (nur Genanntes; Trinity-Eigenes ist „unbestätigt“), Abschluss.
+  const GOAL_KINDS = [["ziel", "Langzeit-Ziel"], ["projekt", "Projekt"], ["routine", "Routine"]];
+  const PLAN_FIELDS = [["open_questions", "Offene Fragen"], ["assumptions", "Annahmen (unbestätigt)"],
+    ["resources", "Ressourcen und Abhängigkeiten"], ["risks", "Risiken und Alternativen (unbestätigt)"],
+    ["decision_points", "Entscheidungspunkte"], ["blockers", "Blocker"]];
+  const dayDe = (iso) => (typeof iso === "string" && /^\d{4}-\d{2}-\d{2}/.test(iso) ? iso.slice(0, 10).split("-").reverse().join(".") : "");
+  const lines = (el) => el.value.split("\n").map((s) => s.trim()).filter(Boolean);
 
   let refs = null;
   let goals = [];
@@ -106,6 +116,50 @@
     ];
   }
 
+  // 39.3: was im Plan steht (Blocker, offene Fragen, Annahmen, …) — leere Abschnitte erscheinen nicht.
+  function planInfo(goal) {
+    const out = [];
+    for (const [key, label] of PLAN_FIELDS) {
+      const items = Array.isArray(goal[key]) ? goal[key] : [];
+      if (!items.length) continue;
+      out.push(h("div", { class: "sp-h" }, [h("span", { text: label })]),
+        h("ul", { class: "sp-list" }, items.map((t) => h("li", { class: "sp-small", text: String(t) }))));
+    }
+    if (goal.effort) out.push(h("div", { class: "sp-muted sp-small", text: `Aufwand (Schätzung, unbestätigt): ${goal.effort}` }));
+    return out;
+  }
+
+  // Teilziel mit Frist und „wartet auf“ (aus public_state: due, overdue, waiting_on).
+  function milestoneHint(m) {
+    const parts = [];
+    if (m.due) parts.push(`fällig ${dayDe(m.due)}${m.overdue ? " (überfällig)" : ""}`);
+    if (m.waiting_on) parts.push(`wartet auf: ${m.waiting_on}`);
+    // überfällig in voller Textfarbe statt gedämpft — hebt sich ab, ohne neue Farbe (Akzent nur für Bedeutung).
+    return parts.length ? h("div", { class: m.overdue ? "sp-small" : "sp-small sp-muted", text: parts.join(" · ") }) : null;
+  }
+
+  // 39.4: Abschluss eines erreichten Ziels — Ergebnisse, Entscheidungen, Offenes aus echten Zuständen, Fazit vom Nutzer.
+  function closingBox(goal, send) {
+    const closing = goal.closing && typeof goal.closing === "object" ? goal.closing : {};
+    const list = (label, items) => [h("div", { class: "sp-h" }, [h("span", { text: label })]),
+      Array.isArray(items) && items.length ? h("ul", { class: "sp-list" }, items.map((t) => h("li", { class: "sp-small", text: String(t) })))
+        : h("div", { class: "sp-empty", text: "keine" })];
+    const note = h("textarea", { class: "sp-input", value: closing.note || "",
+      attrs: { rows: "3", maxlength: "1000", "aria-label": `Fazit für ${goal.title}`, placeholder: "Was hat funktioniert, was würdest du anders machen?" } });
+    return h("div", { class: "goal-closing" }, [
+      h("div", { class: "sp-muted sp-small", text: goal.achieved_at ? `Erreicht am ${P.formatDate(goal.achieved_at)}` : "Erreicht" }),
+      ...list("Ergebnisse", closing.results), ...list("Entscheidungen", closing.decisions), ...list("Offen geblieben", closing.open),
+      h("div", { class: "sp-muted sp-small", text: "Fazit (optional):" }),
+      note,
+      h("div", { class: "sp-row" }, [
+        h("button", { class: "sp-btn", type: "button", text: "Fazit speichern",
+          on: { click: () => send({ type: "goal_update", slug: goal.slug, closing_note: note.value }) } }),
+        h("button", { class: "sp-btn primary", type: "button", text: "Archivieren", title: "Mit Abschluss nach Ziele/.archiv verschieben",
+          on: { click: () => { if (window.confirm(`„${goal.title}“ mit Abschluss archivieren? (Vault: Ziele/.archiv, rückholbar)`)) send({ type: "goal_archive", slug: goal.slug }, "Archiviere …"); } } }),
+      ]),
+    ]);
+  }
+
   function editBox(goal, send) {
     const priority = select(`Priorität für ${goal.title}`, PRIORITIES, goal.priority || "normal");
     const reviewOptions = [["", `Standard (${engine.default_review_label || "Einstellung"})`]]
@@ -115,16 +169,43 @@
       attrs: { maxlength: "80", placeholder: "z.B. bis Juni", "aria-label": `Zeitrahmen für ${goal.title}` } });
     const criteria = h("textarea", { class: "sp-input", value: (goal.success_criteria || []).join("\n"),
       attrs: { rows: "3", maxlength: "1700", "aria-label": `Messbares Ergebnis für ${goal.title}, eins je Zeile`, placeholder: "21,1 km am Stück\nunter 2:15 h" } });
+    // 39.2/39.3: Art, Frist, Wiederholung, Planinhalte (eins je Zeile), Aufwand, Teilziel-Fristen und -Abhängigkeiten.
+    const kind = select(`Art von ${goal.title}`, GOAL_KINDS, goal.kind || "ziel");
+    const due = h("input", { class: "sp-input", type: "date", value: dayDe(goal.due) ? goal.due.slice(0, 10) : "",
+      attrs: { "aria-label": `Frist für ${goal.title}` } });
+    const repeat = h("input", { class: "sp-input", type: "number", value: goal.repeat_days ? String(goal.repeat_days) : "",
+      attrs: { min: "1", max: "365", step: "1", placeholder: "Tage", "aria-label": `Wiederholung von ${goal.title} in Tagen` } });
+    const planBoxes = PLAN_FIELDS.map(([key, label]) => [key, label, h("textarea", { class: "sp-input",
+      value: (Array.isArray(goal[key]) ? goal[key] : []).join("\n"),
+      attrs: { rows: "2", maxlength: "1100", "aria-label": `${label} für ${goal.title}, eins je Zeile` } })]);
+    const effort = h("input", { class: "sp-input sp-grow", type: "text", value: goal.effort || "",
+      attrs: { maxlength: "160", placeholder: "z.B. 3 Stunden pro Woche", "aria-label": `Aufwand für ${goal.title}` } });
+    const milestoneRows = (goal.milestones || []).map((m) => {
+      const mDue = h("input", { class: "sp-input", type: "date", value: dayDe(m.due) ? m.due.slice(0, 10) : "",
+        attrs: { "aria-label": `Frist für Teilziel ${m.title}` } });
+      const after = select(`Teilziel ${m.title} wartet auf`, [["", "wartet auf nichts"]]
+        .concat((goal.milestones || []).filter((o) => o.id !== m.id).map((o) => [o.id, `wartet auf: ${o.title}`])), m.after || "");
+      return { id: m.id, title: m.title, due: mDue, after };
+    });
     const save = () => send({
       type: "goal_update", slug: goal.slug, priority: priority.value, review_hours: review.value,
-      horizon: horizon.value, success_criteria: criteria.value.split("\n").map((s) => s.trim()).filter(Boolean),
+      horizon: horizon.value, success_criteria: lines(criteria),
+      kind: kind.value, due: due.value, repeat_days: repeat.value.trim(), effort: effort.value,
+      ...Object.fromEntries(planBoxes.map(([key, , box]) => [key, lines(box)])),
+      milestones: milestoneRows.map((r) => ({ id: r.id, due: r.due.value, after: r.after.value })),
     });
     return h("details", { class: "goal-more" }, [
       h("summary", { text: "Bearbeiten" }),
       h("div", { class: "sp-row" }, [h("span", { class: "sp-muted", text: "Priorität" }), priority, h("span", { class: "sp-muted", text: "Erinnerung" }), review]),
+      h("div", { class: "sp-row" }, [h("span", { class: "sp-muted", text: "Art" }), kind, h("span", { class: "sp-muted", text: "Frist" }), due,
+        h("span", { class: "sp-muted", text: "Wiederholung (Routine)" }), repeat]),
       h("div", { class: "sp-row" }, [h("span", { class: "sp-muted", text: "Zeitrahmen" }), horizon]),
       h("div", { class: "sp-muted sp-small", text: "Messbares Ergebnis — eins je Zeile, höchstens 8:" }),
       criteria,
+      ...planBoxes.flatMap(([, label, box]) => [h("div", { class: "sp-muted sp-small", text: `${label} — eins je Zeile, höchstens 5:` }), box]),
+      h("div", { class: "sp-row" }, [h("span", { class: "sp-muted", text: "Aufwand" }), effort]),
+      milestoneRows.length ? h("div", { class: "sp-muted sp-small", text: "Teilziele: Frist und Reihenfolge" }) : null,
+      ...milestoneRows.map((r) => h("div", { class: "sp-row" }, [h("span", { class: "sp-small sp-grow", text: r.title }), r.due, r.after])),
       h("div", { class: "sp-row" }, [h("button", { class: "sp-btn primary", type: "button", text: "Speichern", on: { click: save } })]),
     ]);
   }
@@ -144,8 +225,8 @@
     bar.style.width = `${pct}%`;
     const send = (payload, text) => { P.status(line, text || "Speichere …"); ctx.send(payload); };
 
-    const milestones = (goal.milestones || []).map((m) => checkRow(ctx, m, (checked) =>
-      send({ type: "goal_milestone", slug: goal.slug, milestone_id: m.id, done: checked })));
+    const milestones = (goal.milestones || []).flatMap((m) => [checkRow(ctx, m, (checked) =>
+      send({ type: "goal_milestone", slug: goal.slug, milestone_id: m.id, done: checked })), milestoneHint(m)]).filter(Boolean);
     const tasks = (goal.tasks || []).map((t) => checkRow(ctx, t, (checked) =>
       send({ type: "goal_task", slug: goal.slug, task_id: t.id, done: checked })));
     const newMilestone = h("input", { class: "sp-input sp-grow", type: "text", attrs: { placeholder: "Teilziel ergänzen", "aria-label": "Teilziel ergänzen", maxlength: "160" } });
@@ -171,6 +252,9 @@
       goal.status === "paused" ? h("button", { class: "sp-btn", type: "button", text: "Auf geplant",
         title: "Zurück auf „geplant“: keine Prüfung und keine Erinnerung bis zum Start",
         on: { click: () => send({ type: "goal_status", slug: goal.slug, status: "planned" }) } }) : null,
+      active && goal.kind === "routine" ? h("button", { class: "sp-btn primary", type: "button", text: "Erledigt",
+        title: "Routine für diese Runde erledigt — nächste Fälligkeit rückt weiter",
+        on: { click: () => send({ type: "goal_routine_done", slug: goal.slug }) } }) : null,
       active ? h("button", { class: "sp-btn", type: "button", text: "Erreicht ✓",
         on: { click: () => { if (window.confirm(`„${goal.title}“ als erreicht markieren?`)) send({ type: "goal_status", slug: goal.slug, status: "achieved" }); } } }) : null,
       h("button", { class: "sp-btn", type: "button", text: "Ordner", title: "Ziel-Ordner im Vault öffnen",
@@ -187,6 +271,9 @@
       h("div", { class: "sp-row between" }, [
         h("div", { class: "sp-card-title", text: goal.title }),
         h("div", { class: "sp-row" }, [
+          goal.kind && goal.kind !== "ziel" ? P.badge(goal.kind_label || goal.kind, "cyan") : null,
+          goal.overdue ? P.badge("überfällig", "warn") : null,
+          Array.isArray(goal.blockers) && goal.blockers.length ? P.badge(`Blocker ${goal.blockers.length}`, "warn") : null,
           P.badge(goal.type_label || goal.goal_type, "cyan"),
           P.badge(`Priorität ${goal.priority_label || "normal"}`, PRIORITY_KIND[goal.priority] || ""),
           P.badge(goal.status_label || goal.status, STATUS_KIND[goal.status] || ""),
@@ -194,10 +281,13 @@
       ]),
       goal.why ? h("div", { class: "sp-muted sp-small", text: goal.why }) : null,
       h("div", { class: "sp-progress", attrs: { role: "progressbar", "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": pct } }, [bar]),
-      h("div", { class: "sp-muted sp-small", text: `${done} von ${(goal.milestones || []).length} Teilzielen · ${pct} %${goal.horizon ? ` · Horizont ${goal.horizon}` : ""}` }),
+      h("div", { class: "sp-muted sp-small", text: `${done} von ${(goal.milestones || []).length} Teilzielen · ${pct} %${goal.horizon ? ` · Horizont ${goal.horizon}` : ""}`
+        + `${dayDe(goal.due) ? ` · ${goal.kind === "routine" ? "fällig" : "Frist"} ${dayDe(goal.due)}` : ""}`
+        + `${goal.kind === "routine" && goal.repeat_days ? ` · alle ${goal.repeat_days} Tage${dayDe(goal.last_done) ? `, zuletzt ${dayDe(goal.last_done)}` : ""}` : ""}` }),
       reviewLine(goal),
       goal.pending ? proposalBox(ctx, goal, goal.pending) : null,
       ...outcomeAndActivity(goal),
+      ...planInfo(goal),
       h("div", { class: "sp-h" }, [h("span", { text: "Teilziele" })]),
       milestones.length ? h("div", { class: "sp-list" }, milestones) : h("div", { class: "sp-empty", text: "Noch keine Teilziele." }),
       active ? h("div", { class: "sp-row" }, [newMilestone, h("button", { class: "sp-btn", type: "button", text: "+", attrs: { "aria-label": "Teilziel hinzufügen" }, on: { click: addMilestone } })]) : null,
@@ -206,6 +296,7 @@
       recent.length ? h("ul", { class: "sp-list" }, recent) : null,
       goal.status === "active" ? budgetRow(ctx, goal, send) : null,
       ["active", "paused", "planned"].includes(goal.status) ? editBox(goal, send) : null,
+      goal.status === "achieved" ? closingBox(goal, send) : null,
       h("div", { class: "sp-row" }, actions),
       line,
     ]);

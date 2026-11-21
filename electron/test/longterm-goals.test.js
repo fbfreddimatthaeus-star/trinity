@@ -48,6 +48,24 @@ describe("Ziele-Panel", () => {
     assert.match(html, /\.msg\.goal-card\{/);
   });
 
+  it("Zieldatei 39: Art, Frist, Planinhalte, Teilziel-Reihenfolge, Routine erledigt, Abschluss und Archiv", () => {
+    const sent = new Set([...goals.matchAll(/send\(\{ type: "([a-z_]+)"/g)].map((m) => m[1]));
+    for (const type of ["goal_update", "goal_routine_done", "goal_archive"]) {
+      assert.ok(sent.has(type), `${type} fehlt`);
+      assert.match(backend, new RegExp(`"${type}":\\s*"_ws_`), `Backend-Handler für ${type} fehlt`);
+    }
+    for (const key of ["open_questions", "assumptions", "resources", "risks", "decision_points", "blockers"]) {
+      assert.match(goals, new RegExp(`\\["${key}", "`), `Planfeld ${key} fehlt`);
+    }
+    assert.match(goals, /Annahmen \(unbestätigt\)/);
+    assert.match(goals, /kind: kind\.value, due: due\.value, repeat_days: repeat\.value\.trim\(\), effort: effort\.value/);
+    assert.match(goals, /milestones: milestoneRows\.map\(\(r\) => \(\{ id: r\.id, due: r\.due\.value, after: r\.after\.value \}\)\)/);
+    assert.match(goals, /type: "date"/);
+    assert.match(goals, /goal\.status === "achieved" \? closingBox\(goal, send\) : null/);
+    assert.match(goals, /window\.confirm\(`„\$\{goal\.title\}“ mit Abschluss archivieren\?/);
+    assert.match(goals, /closing_note: note\.value/);
+  });
+
   it("nie innerHTML/eval", () => {
     assert.ok(!/\.innerHTML\s*=/.test(goals));
     assert.ok(!/\beval\s*\(/.test(goals));
