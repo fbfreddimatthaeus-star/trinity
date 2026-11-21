@@ -2681,3 +2681,79 @@ def test_a_failed_update_is_reported_at_startup_and_then_shown_in_the_panel(monk
     [info] = [m for m in sent_json(ws) if m.get("type") == "update_info"]
     assert info["last_update"] == {"ok": False, "message": "Das letzte Update wurde nicht abgeschlossen."}
     assert "update_failed" not in core._active_notices
+
+
+# Schritt 22 (27.6, Nutzer-Freigabe 2026-11-21): täglich prüfen, nur melden
+NEW_BUILD = {"type": "update_info", "available": True, "error": None,
+             "latest": {"build": "2026-11-22T09:00:00Z", "version": "Beta 22.11.2026 (eee)"}}
+
+
+def test_the_daily_check_reports_a_new_version_once_per_build_and_never_installs(monkeypatch):
+    from backend.services import updater
+
+    core = make_spy_core()
+    info = dict(NEW_BUILD)
+    monkeypatch.setattr(updater, "check", lambda settings: info)
+    monkeypatch.setattr(updater, "download", lambda *a, **kw: pytest.fail("nie selbst laden"))
+    monkeypatch.setattr(updater, "launch", lambda *a, **kw: pytest.fail("nie selbst installieren"))
+    assert core.auto_update_check() is True
+    [notice] = [m for m in sent(core) if m.get("code") == "update_available"]
+    assert "Beta 22.11.2026 (eee)" in notice["text"] and "nach deiner Bestätigung" in notice["text"]
+    assert "update_available" in core._active_notices
+    assert core.auto_update_check() is False                                     # derselbe Build: einmal reicht
+    info["latest"] = {"build": "2026-11-23T09:00:00Z", "version": "Beta 23.11.2026 (fff)"}
+    assert core.auto_update_check() is True
+
+
+@pytest.mark.parametrize("case", ["aus", "nichts-neu", "fehler"])
+def test_the_daily_check_stays_quiet_when_off_current_or_failing(monkeypatch, case):
+    from backend.services import updater
+
+    core = make_spy_core()
+    if case == "aus":
+        core.settings = {**core.settings, "update": {"auto_check": False}}
+        monkeypatch.setattr(updater, "check", lambda settings: pytest.fail("aus heißt: nicht prüfen"))
+    elif case == "nichts-neu":
+        monkeypatch.setattr(updater, "check", lambda settings: {**NEW_BUILD, "available": False})
+    else:
+        def broken(settings):
+            raise RuntimeError("kaputt")
+        monkeypatch.setattr(updater, "check", broken)
+    assert core.auto_update_check() is False
+    assert not [m for m in sent(core) if m.get("code") == "update_available"]
+
+
+def test_the_update_panel_names_agents_the_new_version_no_longer_knows_and_clears_the_notice(monkeypatch):
+    from backend.services import extensions, updater
+
+    core = make_spy_core()
+    core.settings = {**core.settings, "agents": {"custom": [
+        {"id": "r", "name": "Rechercheur", "tools": ["web_search", "telegram_send"], "levels": ["read"]}]}}
+    monkeypatch.setattr(extensions.ExtensionManager, "scan", lambda self: [])   # nie der echte Erweiterungs-Ordner
+    compat = {"agent_tools": ["web_search"], "agent_levels": ["read"]}
+    monkeypatch.setattr(updater, "check", lambda settings: {**NEW_BUILD, "compat": compat, "previous": {"build": "b0"},
+                                                           "previous_compat": None})
+    core.notice("update_available", "Trinity … ist verfügbar.", sticky=True, min_interval=0)
+    ws = ws_message(core, {"type": "update_check"})
+    [info] = [m for m in sent_json(ws) if m.get("type") == "update_info"]
+    assert info["incompatible"] == ["Agent „Rechercheur“ (telegram_send)"] and info["previous_incompatible"] == []
+    assert "update_available" not in core._active_notices
+
+
+def test_the_update_check_runs_two_minutes_after_the_start_and_then_daily():
+    import asyncio
+    from datetime import datetime, timedelta
+    from types import SimpleNamespace
+
+    async def run():
+        core = SimpleNamespace(auto_update_check=lambda: pytest.fail("nicht im Test"))
+        scheduler = main_module._start_update_check_scheduler(core)
+        try:
+            job = scheduler.get_job("update_check")
+            return job.trigger.interval, job.next_run_time
+        finally:
+            scheduler.shutdown(wait=False)
+
+    interval, first = asyncio.run(run())
+    assert interval == timedelta(hours=24)
+    assert timedelta(minutes=1) < first.replace(tzinfo=None) - datetime.now() <= timedelta(minutes=2)

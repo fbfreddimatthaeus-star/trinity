@@ -14,6 +14,7 @@ Nie dabei sind settings.json, Logs, Gedächtnis, Vault und Schlüssel des Nutzer
 Sprachmodelle holt der Einrichtungsassistent auf Knopfdruck.
 
 Aufruf: venv\\Scripts\\python.exe tools\\make_setup.py [--stage DIR] [--out DIR] [--iscc PATH] [--keep-stage] [--github]
+        [--channel beta] [--notes DATEI]
 """
 from __future__ import annotations
 
@@ -169,20 +170,52 @@ def keep_previous(manifest: Path, new_file: str) -> Path | None:
     return target
 
 
-def previous_build(manifest: Path, new_file: str) -> str | None:
+def previous_manifest(manifest: Path, new_file: str) -> dict | None:
     """Security-Review 2026-11-21: der Build, zu dem die neue latest.json zurückführt (updater bietet nur ihn an).
-    Die alte latest.json, wenn sie auf eine andere Setup-Datei zeigt, sonst die schon liegende previous.json."""
+    Die alte latest.json, wenn sie auf eine andere Setup-Datei zeigt, sonst die schon liegende previous.json.
+    Schritt 22: ihr Commit ist der Anfang der Änderungsnotizen."""
     for path in (manifest, manifest.with_name(manifest.name.replace("latest", "previous", 1))):
         try:
             old = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
         if isinstance(old, dict) and old.get("file") and (path != manifest or old.get("file") != new_file):
-            return old.get("build")
+            return old
     return None
 
 
-def write_manifest(setup: Path, version: str, built: str, commit: str, channel: str = "stable") -> Path:
+def _manifest_for(setup: Path, channel: str) -> Path:
+    return setup.with_name("latest.json" if channel == "stable" else "latest-beta.json")
+
+
+# Schritt 22 (27.6): aus „feat: Text (Produktreife, Schritt 20)“ wird „Text“; docs/test/chore sind keine Notiz
+_NOTE_RE = re.compile(r"^(?:feat|fix)(?:\([^)]{1,40}\))?!?:\s*(.+?)(?:\s*\([^()]*Schritt [^()]*\))?\s*$")
+_COMMIT_RE = re.compile(r"[0-9a-f]{4,40}")
+
+
+def release_notes(since: str | None, until: str | None, notes_file: Path | None = None,
+                  run=subprocess.run) -> list[str]:
+    """Schritt 22 (27.6): Änderungsnotizen für die latest.json. Aus --notes DATEI (eine Notiz je Zeile), sonst aus den
+    feat:/fix:-Commits seit dem Commit der alten latest.json. Ohne beides keine Notizen; ein Bau scheitert daran nie."""
+    from backend.services import updater
+
+    try:
+        if notes_file:
+            lines = notes_file.read_text(encoding="utf-8").splitlines()
+        elif _COMMIT_RE.fullmatch(str(since or "")) and _COMMIT_RE.fullmatch(str(until or "")):
+            log = run(["git", "log", "--no-merges", "--format=%s", f"{since}..{until}"], cwd=ROOT, capture_output=True,
+                      text=True, encoding="utf-8", check=True, timeout=60).stdout
+            lines = [m.group(1) for m in map(_NOTE_RE.match, log.splitlines()) if m]
+        else:
+            return []
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        print(f"   Änderungsnotizen übersprungen: {exc}")
+        return []
+    return [line.strip()[:updater.MAX_NOTE_CHARS] for line in lines if line.strip()][:updater.MAX_NOTES]
+
+
+def write_manifest(setup: Path, version: str, built: str, commit: str, channel: str = "stable",
+                   notes: list[str] | None = None) -> Path:
     """latest.json (Kanal beta: latest-beta.json) neben die Setup-Datei (backend/services/updater.py liest sie von der
     Update-Adresse). Die alte wird vorher zur previous.json."""
     import hashlib
@@ -197,15 +230,21 @@ def write_manifest(setup: Path, version: str, built: str, commit: str, channel: 
 
     from backend.services import updater
 
-    manifest = setup.with_name("latest.json" if channel == "stable" else "latest-beta.json")
+    manifest = _manifest_for(setup, channel)
+    old = previous_manifest(manifest, setup.name)
     data = {"version": version, "build": built, "commit": commit, "file": setup.name, "sha256": digest.hexdigest(),
-            "size": setup.stat().st_size, "channel": channel, "previous_build": previous_build(manifest, setup.name)}
+            "size": setup.stat().st_size, "channel": channel, "previous_build": old.get("build") if old else None,
+            "notes": [str(n)[:updater.MAX_NOTE_CHARS] for n in (notes or [])][:updater.MAX_NOTES],
+            "compat": updater.compat_data()}
     key = load_pem_private_key(SIGNING_KEY.read_bytes(), password=None)
     data["signature"] = base64.b64encode(key.sign(updater.canonical(data))).decode("ascii")
     # Security-Review 2026-11-21: zweite Signatur über Kanal und Vorgänger, die erste lesen ältere Installationen weiter
     data["link_signature"] = base64.b64encode(key.sign(updater.canonical(data, updater.LINK_FIELDS))).decode("ascii")
     updater.verify_signature(data)           # passt der private Schlüssel zum öffentlichen im Programm?
+    # Schritt 22 (27.6): dritte Signatur über Änderungsnotizen und Kompatibilität
+    data["info_signature"] = base64.b64encode(key.sign(updater.canonical(data, updater.INFO_FIELDS))).decode("ascii")
     updater.verify_signature(data, field="link_signature", fields=updater.LINK_FIELDS)
+    updater.verify_signature(data, field="info_signature", fields=updater.INFO_FIELDS)
     keep_previous(manifest, setup.name)
     manifest.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     return manifest
@@ -218,7 +257,8 @@ def find_iscc(explicit: Path | None) -> Path:
     raise SystemExit("Inno Setup 6 (ISCC.exe) nicht gefunden — https://jrsoftware.org/isdl.php oder --iscc angeben.")
 
 
-def build(stage: Path, out: Path, iscc: Path, log=print, github: bool = False, channel: str = "stable") -> Path:
+def build(stage: Path, out: Path, iscc: Path, log=print, github: bool = False, channel: str = "stable",
+          notes_file: Path | None = None) -> Path:
     if not SIGNING_KEY.exists():
         raise SystemExit(f"Signaturschlüssel fehlt ({SIGNING_KEY}) — ohne ihn prüfen Installationen keine Updates.")
     for need in (ROOT / "venv" / "Lib" / "site-packages", ROOT / "electron" / "node_modules" / "electron" / "dist"):
@@ -253,7 +293,9 @@ def build(stage: Path, out: Path, iscc: Path, log=print, github: bool = False, c
                  f"/DVersionInfo={numeric}"]
     subprocess.run([*iscc_args, f"/DOutputDir={out}", str(ISS)], check=True)
     result = out / f"{name}.exe"
-    write_manifest(result, version, built, commit, channel)
+    old = previous_manifest(_manifest_for(result, channel), result.name)
+    write_manifest(result, version, built, commit, channel,
+                   notes=release_notes(old.get("commit") if old else None, commit, notes_file))
     log(f"Fertig: {result} ({result.stat().st_size / 1e9:.2f} GB)")
     log("   Hochladen: Setup-Datei, latest*.json und previous*.json. Die alte Setup-Datei bleibt für die Vorversion liegen.")
     if github:   # GitHub nimmt je Release-Datei höchstens 2 GiB: dasselbe Setup in Teilen, ohne latest.json (Updater lädt eine Datei)
@@ -273,8 +315,10 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--github", action="store_true", help="zusätzlich in Teilen unter 2 GiB nach out/github")
     parser.add_argument("--channel", choices=("stable", "beta"), default="stable",
                         help="Update-Kanal: beta schreibt latest-beta.json statt latest.json")
+    parser.add_argument("--notes", type=Path,
+                        help="Änderungsnotizen, eine je Zeile (sonst aus den feat:/fix:-Commits seit dem letzten Build)")
     args = parser.parse_args(argv)
-    build(args.stage, args.out, find_iscc(args.iscc), github=args.github, channel=args.channel)
+    build(args.stage, args.out, find_iscc(args.iscc), github=args.github, channel=args.channel, notes_file=args.notes)
     if not args.keep_stage:
         shutil.rmtree(_long(args.stage.resolve()), ignore_errors=True)
     return 0

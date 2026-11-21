@@ -13,7 +13,7 @@ from backend.services import error_codes
 ROOT = Path(__file__).resolve().parents[2]
 NOTICE_CALL = re.compile(r'\bnotice\(\s*f?"([a-z_{}]+)"')
 # Bestätigungen und Hinweise ohne Störung bekommen bewusst keinen Code
-NO_CODE = {"ollama_back", "microphone_back", "calibrated", "calibrating", "wake_hint", "update_installed"}
+NO_CODE = {"ollama_back", "microphone_back", "calibrated", "calibrating", "wake_hint", "update_installed", "update_available"}
 
 
 def _notice_codes() -> set[str]:

@@ -24,6 +24,14 @@ Schritt 21 (27.5, 27.6, PE-6, Nutzer-Freigabe „Updater“ 2026-11-18):
 - Vor dem Start des Setups schreibt `mark_pending()` auf, was installiert werden soll. Beim nächsten Start
   vergleicht `settle_pending()` das mit der VERSION-Datei: so fällt ein abgebrochenes Update auf.
 
+Schritt 22 (27.6, Nutzer-Freigabe „Updater“ 2026-11-21: täglich prüfen, nur melden):
+- Die latest.json trägt Änderungsnotizen (`notes`) und was der neue Build kennt (`compat`: Erweiterungstypen, Rechte,
+  Skill-Aktionen, Agenten-Werkzeuge und -Stufen) unter einer dritten Signatur (`info_signature`). Ohne gültige Signatur
+  zeigt Trinity beides nicht an. `incompatible_here()` nennt eigene Erweiterungen und Agenten, die der neue Build nicht
+  mehr kennt — eine Warnung vor der Bestätigung, keine Sperre.
+- main.py prüft zwei Minuten nach dem Start und einmal am Tag und meldet eine neue Version (`update.auto_check`).
+  Installiert wird weiter nur nach Bestätigung.
+
 Aufruf (update.bat in der Setup-Installation): python -m backend.services.updater [--check]
 """
 from __future__ import annotations
@@ -49,6 +57,14 @@ PUBLIC_KEY = PROJECT_ROOT / "tools" / "setup" / "update_signing.pub"
 SIGNED_FIELDS = ("version", "build", "commit", "file", "sha256", "size")
 # Security-Review 2026-11-21: zweite Signatur, ältere Installationen prüfen weiter nur SIGNED_FIELDS
 LINK_FIELDS = SIGNED_FIELDS + ("channel", "previous_build")
+# Schritt 22 (27.6): dritte Signatur über Änderungsnotizen und Kompatibilität; signature und link_signature bleiben wie
+# sie waren. Achtung: jede Änderung an SIGNED_FIELDS, LINK_FIELDS oder INFO_FIELDS macht die Signaturen aller
+# veröffentlichten latest.json ungültig (canonical setzt fehlende Felder auf null).
+INFO_FIELDS = SIGNED_FIELDS + ("notes", "compat")
+COMPAT_KEYS = ("extension_types", "permissions", "skill_actions", "agent_tools", "agent_levels")
+MAX_NOTES = 20
+MAX_NOTE_CHARS = 200
+_NOTE_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 MAX_MANIFEST = 64 * 1024
 MAX_SETUP = 6 * 1024 ** 3
 _FILE_RE = re.compile(r"[A-Za-z0-9._-]{1,120}\.exe")
@@ -156,11 +172,80 @@ def _names_previous(settings: dict, latest: dict, previous: dict, build: str, pu
         and previous["build"] == latest.get("previous_build") and previous["build"] < build
 
 
+def _strings(value) -> list[str]:
+    return [v for v in value if isinstance(v, str)] if isinstance(value, list) else []
+
+
+def _signed_info(manifest: dict, public_key: Path = PUBLIC_KEY) -> tuple[list[str], dict | None]:
+    """Schritt 22 (27.6): Änderungsnotizen und Kompatibilität, aber nur unter gültiger dritter Signatur. Notizen ohne
+    Steuerzeichen, gekürzt; von `compat` nur die bekannten Listen. Ohne Signatur: keine Notizen, nicht geprüft."""
+    try:
+        verify_signature(manifest, public_key=public_key, field="info_signature", fields=INFO_FIELDS)
+    except UpdateError:
+        return [], None
+    cleaned = (_NOTE_CONTROL_RE.sub(" ", n).strip()[:MAX_NOTE_CHARS] for n in _strings(manifest.get("notes")))
+    notes = [n for n in cleaned if n][:MAX_NOTES]
+    compat = manifest.get("compat")
+    if not isinstance(compat, dict):
+        return notes, None
+    known = {k: sorted(set(_strings(compat[k]))) for k in COMPAT_KEYS if isinstance(compat.get(k), list)}
+    return notes, known or None
+
+
+def compat_data() -> dict:
+    """Schritt 22: was dieser Build kennt. tools/make_setup.py schreibt es in die latest.json."""
+    from backend.services import agent_registry, extensions
+
+    return {"extension_types": sorted(extensions.CONTENT_FILES), "permissions": sorted(extensions.PERMISSIONS),
+            "skill_actions": sorted(extensions.SKILL_ACTIONS), "agent_tools": sorted(agent_registry.TOOLS),
+            "agent_levels": sorted(agent_registry.AGENT_LEVELS)}
+
+
+def incompatible(compat: dict | None, extensions: list, agents: list[dict]) -> list[str]:
+    """Schritt 22: eigene Erweiterungen und Agenten, die ein Build mit `compat` nicht mehr kennt. Fehlt dort ein
+    Schlüssel, bleibt dieser Teil ungeprüft. Eine Warnung vor der Bestätigung, keine Sperre."""
+    if not compat:
+        return []
+
+    def missing(key: str, wanted: list[str]) -> list[str]:
+        known = compat.get(key)
+        return [] if known is None else [w for w in wanted if w not in known]
+
+    found = []
+    for ext in extensions:
+        if not ext.valid:
+            continue
+        action = ext.content.get("action") if ext.type == "skill" and isinstance(ext.content, dict) else None
+        gaps = missing("extension_types", [ext.type]) + missing("permissions", _strings(ext.manifest.get("permissions"))) \
+            + missing("skill_actions", [action] if isinstance(action, str) else [])
+        if gaps:
+            found.append(f"Erweiterung „{ext.name}“ ({', '.join(gaps)})")
+    for agent in agents:
+        gaps = missing("agent_tools", _strings(agent.get("tools"))) + missing("agent_levels", _strings(agent.get("levels")))
+        if gaps:
+            found.append(f"Agent „{agent.get('name') or agent.get('id')}“ ({', '.join(gaps)})")
+    return found
+
+
+def incompatible_here(settings: dict, compat: dict | None) -> list[str]:
+    """Schritt 22: `incompatible()` für die eigenen Erweiterungen und Agenten dieser Installation."""
+    if not compat:
+        return []
+    from backend.services import agent_registry
+    from backend.services.extensions import ExtensionManager
+
+    try:
+        return incompatible(compat, ExtensionManager(settings).scan(), agent_registry.custom_agents(settings))
+    except Exception as exc:  # noqa: BLE001 — die Prüfung ist nur ein Hinweis, das Update-Panel muss trotzdem kommen
+        logger.warning("Kompatibilität nicht prüfbar: %s", exc)
+        return ["Eigene Erweiterungen und Agenten nicht prüfbar"]
+
+
 def check(settings: dict, root: Path = PROJECT_ROOT, get=requests.get, public_key: Path = PUBLIC_KEY) -> dict:
     current = installed(root)
     info = {"type": "update_info", "configured": bool(update_url(settings)), "setup_install": bool(current),
             "installed": current, "available": False, "latest": None, "previous": None, "error": None,
-            "channel": channel(settings), "license": LICENSE}
+            "channel": channel(settings), "license": LICENSE, "notes": [], "compat": None, "previous_compat": None}
     if not current:
         info["error"] = "Entwickler-Ordner: Updates kommen hier über update.bat und Git."
         return info
@@ -173,11 +258,13 @@ def check(settings: dict, root: Path = PROJECT_ROOT, get=requests.get, public_ke
         info["error"] = str(exc) if isinstance(exc, UpdateError) else f"Update-Adresse nicht erreichbar ({type(exc).__name__})."
         return info
     info["latest"] = latest
+    info["notes"], info["compat"] = _signed_info(latest, public_key)       # Schritt 22: nur unter dritter Signatur
     build = str(current.get("build") or "")
     info["available"] = latest["build"] > build
     try:
         previous = fetch_manifest(manifest_url(settings, previous=True), get=get, public_key=public_key)
-        info["previous"] = previous if _names_previous(settings, latest, previous, build, public_key) else None
+        if _names_previous(settings, latest, previous, build, public_key):
+            info["previous"], info["previous_compat"] = previous, _signed_info(previous, public_key)[1]
     except (UpdateError, requests.RequestException):
         pass                                 # keine (gültige) Vorversion veröffentlicht: nur kein Knopf
     if info["available"] or info["previous"]:
@@ -289,6 +376,13 @@ def main(argv: list[str]) -> int:
         print(f"  Aktuell — neuester Stand: {latest['version']}")
         return 0
     print(f"  Neu: Trinity {latest['version']} ({latest['size'] / 1e9:.2f} GB)")
+    for note in info.get("notes") or []:                                     # Schritt 22 (27.6)
+        print(f"    - {note}")
+    broken = incompatible_here(settings, info.get("compat"))
+    if broken:
+        print("  Achtung: Mit dieser Version laufen nicht mehr: " + "; ".join(broken))
+    elif not info.get("compat"):
+        print("  Kompatibilität mit deinen Erweiterungen und Agenten nicht geprüft (ältere latest.json).")
     if "--check" in argv or "/check" in argv:
         return 0
     if input("  Jetzt laden und installieren? [j/N]: ").strip().lower() not in ("j", "ja", "y"):

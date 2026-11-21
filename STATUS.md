@@ -4,6 +4,37 @@
 >
 > **Seit 2026-11-07 ist diese Datei ein Überblick über den aktuellen Stand** (Nutzer-Anweisung). Die ausführliche Historie vom 07.09. bis 07.11. (4.900 Zeilen, mit allen Messungen und Befunden) steht in Git: `git show 4a3882a:STATUS.md`. Neue Einträge kommen kurz unter „Verlauf“: Datum, Änderung, Tests, offen, nächster Schritt. Überholtes fliegt raus, statt sich zu stapeln.
 
+## Stand 2026-11-21, siebter Auftrag (Rest der Zieldatei)
+
+- **Dein Auftrag:** „mach die restlichen aufgaben fertig und arbeite die zieldatei ab“.
+- **Deine Freigaben (Fragen zu Beginn):**
+  - Updater (27.6): täglich prüfen, nur melden. Änderungsnotizen und Kompatibilität kommen in die signierte `latest.json`. Installiert wird nur nach Bestätigung.
+  - Agenten (28.4, 28.5): Laufprotokoll je Agent und feste Abnahmeregeln.
+  - Schlüssel (30.3): Zugriffe ins Audit-Protokoll (Name, Dienst, Zeit, nie der Wert).
+  - Merge nach `main` am Ende, nur wenn alle Suiten grün sind.
+- **Nicht in diesem Auftrag:**
+  - 28.3 Übergaben zwischen Agenten: nur dokumentiert, nicht gebaut.
+  - PE-1 Lizenz, Enterprise und Government (26.1, 26.2), Linie S, Update-Hosting.
+- **Plan:**
+  - Schritt 22: Änderungsnotizen, Kompatibilitätsprüfung und tägliche Update-Prüfung (27.6).
+  - Schritt 23: Laufprotokoll und Abnahme für Agenten (28.4, 28.5).
+  - Schritt 24: Schlüsselzugriffe im Audit-Protokoll (30.3).
+- **Schritt 22, Änderungsnotizen, Kompatibilitätsprüfung und tägliche Update-Prüfung (27.6), PROTOTYP:**
+  - `tools/make_setup.py` schreibt `notes` und `compat` in die `latest.json` und signiert beide mit einer dritten Signatur (`info_signature`). Die Notizen kommen aus `--notes DATEI` (eine je Zeile) oder aus den `feat:`/`fix:`-Commits seit dem Commit der alten `latest.json`. Höchstens 20 Notizen zu je 200 Zeichen.
+  - `compat` nennt, was der neue Build kennt: Erweiterungstypen, Rechte, Skill-Aktionen, Agenten-Werkzeuge und -Stufen (`updater.compat_data()`).
+  - Settings → Updates zeigt „Was ist neu“ und ob eigene Erweiterungen und Agenten mit der neuen Version (und mit der Vorversion) noch laufen. Die Bestätigung nennt, was nicht mehr läuft. Das ist eine Warnung, keine Sperre. `update.bat /check` zeigt dasselbe.
+  - Ohne gültige dritte Signatur zeigt Trinity keine Notizen und „nicht geprüft“. Das Update selbst bleibt möglich, die erste Signatur entscheidet wie bisher.
+  - Tägliche Prüfung: zwei Minuten nach dem Start und dann alle 24 Stunden (`_start_update_check_scheduler`). Eine neue Version meldet Trinity einmal je Build (`update_available`). Geladen und installiert wird nichts. Öffnest du Settings → Updates, verschwindet die Meldung. Schalter: `update.auto_check` (Standard an).
+  - Sicherheitskern geändert mit deiner Freigabe „Updater“: `updater.py`. Ein Backup-Archiv stellt `update.*` weiter nie wieder her.
+  - Tests: `test_updater.py` (+8), `test_setup_build.py` (+2), `test_main.py` (+6), `file-access.test.js` (erweitert).
+  - Prüfung: Backend 3796 bestanden (1 übersprungen), Electron 672 von 672, Dateiscan 0 Funde, Hashes vorher und nachher gleich, logs/audit.jsonl nicht angelegt.
+- **Annahmen (Schritt 22):**
+  - Eine dritte Signatur statt die erste zu erweitern: Ältere Installationen prüfen die erste Signatur über feste Felder. Neue Felder darin würden jedes neue Manifest für sie ungültig machen.
+  - Die Prüfung vergleicht nur Namen (Typ, Recht, Aktion, Werkzeug, Stufe). Ob sich ein Verhalten geändert hat, sieht sie nicht.
+  - Builds vor Schritt 22 haben keine dritte Signatur. Für sie heißt es „nicht geprüft“.
+  - Die Meldung kommt einmal je Build und Programmstart. Nach einem Neustart meldet Trinity denselben Build noch einmal.
+- **Nächster Schritt:** Schritt 23, Laufprotokoll und Abnahme für Agenten (28.4, 28.5).
+
 ## Stand 2026-11-18, sechster Auftrag (die letzten offenen Punkte)
 
 - **Dein Auftrag:** „mach die letzten noch fertig“.
@@ -92,7 +123,7 @@
   - Die erste Signatur (`signature`) deckt wie bisher nur Version, Build, Commit, Datei, Prüfsumme und Größe. Kanal und Vorgänger stehen seit dem Security-Review unter einer zweiten Signatur (`link_signature`). Geprüft werden sie nur für den Weg zurück, nicht für ein normales Update.
   - Zurück zur Vorversion lässt Dateien stehen, die nur die neuere Version hatte. Das Setup löscht beim Überinstallieren nichts. Einstellungen, Gedächtnis und Backups bleiben.
   - `update.bat` legt kein Backup an. Das macht nur das Update über Settings → Updates. Die Update-Marke schreibt auch `update.bat`.
-  - Nicht gebaut: Kompatibilitätsprüfung für Erweiterungen, Änderungsnotizen, automatische Updates.
+  - Nicht gebaut: Kompatibilitätsprüfung für Erweiterungen, Änderungsnotizen, automatische Updates. Die ersten beiden und die tägliche Prüfung (ohne Installation) kamen mit Schritt 22.
 - **Security-Review Schritt 21 (2026-11-21):**
   - Befund (mittel): Wer die Update-Adresse übernimmt, konnte jede alte, echt signierte Version als `previous.json` hinlegen. Settings → Updates hätte sie als Vorversion angeboten, also ein Downgrade auf eine Version mit bekannten Lücken.
   - Behoben: `tools/make_setup.py` schreibt `channel` und `previous_build` in die neue `latest.json` und signiert sie mit einer zweiten Signatur (`link_signature`). `updater.check()` bietet die Vorversion nur an, wenn diese Signatur gültig ist, der Kanal passt, die installierte Version die neueste ist und `previous.json` genau den genannten Build enthält.

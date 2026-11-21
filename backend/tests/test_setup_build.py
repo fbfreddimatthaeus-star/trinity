@@ -296,3 +296,70 @@ def test_the_new_manifest_names_its_previous_build_under_a_second_signature(tmp_
     # am selben Tag noch einmal gebaut: die Setup-Datei ist dieselbe, der Vorgänger bleibt b1
     again = json.loads(make_setup.write_manifest(new, "Beta 12.11.2026 (ccc)", "b3", "ccc").read_text(encoding="utf-8"))
     assert again["previous_build"] == "b1"
+
+
+# Schritt 22 (27.6): Änderungsnotizen und Kompatibilität unter der dritten Signatur
+def _test_key(tmp_path, monkeypatch):
+    import functools
+
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    from backend.services import updater
+
+    key = Ed25519PrivateKey.generate()
+    (tmp_path / "k.pem").write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                                       serialization.NoEncryption()))
+    pub = tmp_path / "k.pub"
+    pub.write_bytes(key.public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo))
+    verify = updater.verify_signature
+    monkeypatch.setattr(make_setup, "SIGNING_KEY", tmp_path / "k.pem")
+    monkeypatch.setattr(updater, "verify_signature", functools.partial(verify, public_key=pub))
+    return pub, verify
+
+
+def test_the_manifest_carries_cut_notes_and_the_compat_list_under_a_third_signature(tmp_path, monkeypatch):
+    import json
+
+    from backend.services import updater
+
+    pub, verify = _test_key(tmp_path, monkeypatch)
+    setup = tmp_path / "Trinity-Setup-2026-11-21.exe"
+    setup.write_bytes(b"MZ neu")
+    data = json.loads(make_setup.write_manifest(setup, "Beta 21.11.2026 (ddd)", "b4", "ddd",
+                                                notes=["Neue Stimme", *["x" * 300] * 30]).read_text(encoding="utf-8"))
+    assert len(data["notes"]) == 20 and data["notes"][0] == "Neue Stimme" and len(data["notes"][1]) == 200
+    assert data["compat"] == updater.compat_data()
+    verify(data, public_key=pub)
+    verify(data, public_key=pub, field="link_signature", fields=updater.LINK_FIELDS)
+    verify(data, public_key=pub, field="info_signature", fields=updater.INFO_FIELDS)
+    assert updater._signed_info(data, pub) == (data["notes"], updater.compat_data())
+
+
+def test_release_notes_come_from_feat_and_fix_commits_or_a_notes_file(tmp_path):
+    from types import SimpleNamespace
+
+    calls = []
+
+    def run(args, **kw):
+        calls.append((args, kw))
+        return SimpleNamespace(stdout="feat: Eigene Agenten auf Knopfdruck (Produktreife, Schritt 20)\n"
+                                      "docs: STATUS nachgetragen\nfix(updater): Vorversion nur zum genannten Build\n"
+                                      "test: mehr Fälle\n")
+
+    assert make_setup.release_notes("aaa1111", "bbb2222", run=run) == ["Eigene Agenten auf Knopfdruck",
+                                                                     "Vorversion nur zum genannten Build"]
+    assert calls[0][0] == ["git", "log", "--no-merges", "--format=%s", "aaa1111..bbb2222"] and calls[0][1]["check"] is True
+
+    def failing(error):
+        def run(args, **kw):
+            raise error
+        return run
+
+    assert make_setup.release_notes(None, "bbb2222", run=pytest.fail) == []                 # erster Bau
+    assert make_setup.release_notes("HEAD~5; rm", "bbb2222", run=pytest.fail) == []         # kein Commit
+    assert make_setup.release_notes("aaa1111", "bbb2222", run=failing(subprocess.CalledProcessError(128, "git"))) == []
+    assert make_setup.release_notes("aaa1111", "bbb2222", run=failing(FileNotFoundError("git"))) == []
+    notes = tmp_path / "notes.txt"
+    notes.write_text("  Neue Stimme  \n\nSchnellerer Start\n", encoding="utf-8")
+    assert make_setup.release_notes("aaa1111", "bbb2222", notes, run=pytest.fail) == ["Neue Stimme", "Schnellerer Start"]

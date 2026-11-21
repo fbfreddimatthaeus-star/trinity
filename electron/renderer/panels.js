@@ -350,6 +350,7 @@
     const SETTING_LABELS = {
       "update.url": ["Update-Adresse", "HTTPS-Adresse der latest.json für Updates der Setup-Installation (leer: Updates von Hand)."],
       "update.channel": ["Update-Kanal", "Stabil oder Beta. Beta liest die latest-beta.json neben der latest.json."],
+      "update.auto_check": ["Täglich nach Updates suchen", "Prüft beim Start und einmal am Tag die Update-Adresse und meldet eine neue Version. Installiert wird nur nach deiner Bestätigung."],
       "update.backup_before": ["Backup vor dem Update", "Legt vor jedem Update ein geprüftes Backup an. Schlägt es fehl, wird nichts installiert."],
       "voice_loop.enabled": ["Dauer-Gesprächsmodus", "Trinity hört dauerhaft zu (Voice Loop)."],
       "wake_word.enabled": ["Wake-Word „Hey Jarvis“", "Gesprochener Einstieg zusätzlich zu Win+J."],
@@ -475,11 +476,24 @@
       const own = Array.isArray(info.own_changes) ? info.own_changes : [];
       // 2026-11-12: eigene Kern-Änderungen aus dem Entwicklermodus überschreibt das Update — vorher warnen
       const warn = own.length ? `Achtung: Das Update überschreibt ${own.length} eigene Änderung(en) aus dem Entwicklermodus:\n- ${own.slice(0, 5).join("\n- ")}\nSie bleiben im lokalen Git-Verlauf.\n\n` : "";
+      // Schritt 22 (27.6): was die neue Version oder die Vorversion nicht mehr kennt — Warnung vor der Bestätigung, keine Sperre
+      const broken = (list) => (Array.isArray(list) && list.length ? `Achtung: Mit dieser Version laufen nicht mehr: ${list.slice(0, 5).join("; ")}.\n\n` : "");
+      const compatLine = (compat, list) => {
+        if (!compat) return h("div", { class: "sp-muted sp-small", text: "Kompatibilität mit deinen Erweiterungen und Agenten nicht geprüft." });
+        if (Array.isArray(list) && list.length) return h("div", { class: "sp-status err", text: `Läuft mit dieser Version nicht mehr: ${list.join("; ")}` });
+        return h("div", { class: "sp-muted sp-small", text: "Deine Erweiterungen und Agenten laufen auch mit dieser Version." });
+      };
       if (info.available && info.latest) {
         box.append(h("div", { text: `Neu: Trinity ${info.latest.version} (${(info.latest.size / 1e9).toFixed(2)} GB)` }));
+        const notes = Array.isArray(info.notes) ? info.notes : [];
+        if (notes.length) {
+          box.append(h("div", { class: "sp-small", text: "Was ist neu:" }));
+          box.append(h("ul", { class: "sp-small" }, notes.map((note) => h("li", { text: note }))));
+        }
+        box.append(compatLine(info.compat, info.incompatible));
         box.append(h("div", { class: "sp-row" }, [h("button", { class: "sp-btn", type: "button", text: "Update laden und installieren",
           on: { click: () => {
-            if (!window.confirm(`${warn}Update jetzt laden? Danach startet das Setup und beendet Trinity kurz.`)) return;
+            if (!window.confirm(`${warn}${broken(info.incompatible)}Update jetzt laden? Danach startet das Setup und beendet Trinity kurz.`)) return;
             status(settingsRefs.updateStatus, "Lade Update …");
             ctx.send({ type: "update_install" });
           } } })]));
@@ -487,9 +501,10 @@
         box.append(h("div", { class: "sp-muted sp-small", text: "Trinity ist aktuell." }));
       }
       if (current && info.previous) {
+        box.append(compatLine(info.previous_compat, info.previous_incompatible));
         box.append(h("div", { class: "sp-row" }, [h("button", { class: "sp-btn", type: "button", text: `Zur Vorversion zurück (${info.previous.version})`,
           on: { click: () => {
-            if (!window.confirm(`${warn}Zur Vorversion Trinity ${info.previous.version} zurück? Vorher wird ein Backup angelegt, danach startet ihr Setup und beendet Trinity kurz.`)) return;
+            if (!window.confirm(`${warn}${broken(info.previous_incompatible)}Zur Vorversion Trinity ${info.previous.version} zurück? Vorher wird ein Backup angelegt, danach startet ihr Setup und beendet Trinity kurz.`)) return;
             status(settingsRefs.updateStatus, "Lade Vorversion …");
             ctx.send({ type: "update_install", target: "previous" });
           } } })]));

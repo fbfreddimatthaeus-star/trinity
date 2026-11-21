@@ -526,6 +526,7 @@
   "update": {
     "url": "",
     "channel": "stable",
-    "backup_before": true
+    "backup_before": true,
+    "auto_check": true
   }
 }

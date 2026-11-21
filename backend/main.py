@@ -337,6 +337,7 @@ PANEL_SETTINGS: dict[str, tuple] = {
     "update.url": (re.compile(r'(?:https://[^\s\x00-\x1f<>"]{4,300})?'), True, ""),
     "update.channel": (("stable", "beta"), True, "stable"),     # Schritt 21 (27.6): beta = latest-beta.json
     "update.backup_before": (bool, True, True),                 # Schritt 21 (27.5): geprüftes Backup vor dem Setup
+    "update.auto_check": (bool, True, True),                    # Schritt 22 (27.6): täglich prüfen, nur melden
     "appearance.font_scale": (("normal", "large"), True, "normal"),
     "appearance.contrast": (("normal", "high"), True, "normal"),
     "appearance.core_style": (("particles", "lines", "off"), True, "particles"),   # Anhang E.1: Core-Darstellung
@@ -5210,11 +5211,40 @@ class TrinityCore:
 
         threading.Thread(target=work, name="git-install", daemon=True).start()
 
+    def auto_update_check(self) -> bool:
+        """Schritt 22 (27.6, Nutzer-Freigabe 2026-11-21: täglich prüfen, nur melden): meldet eine neue Version einmal je
+        Build. Lädt und installiert nichts, das geht weiter nur über Settings → Updates nach Bestätigung."""
+        if not cfg_get(self.settings, "update.auto_check", True):
+            return False
+        from backend.services import updater
+
+        try:
+            info = updater.check(self.settings)
+        except Exception as exc:  # noqa: BLE001 — eine Prüfung im Hintergrund darf nie etwas abbrechen
+            logger.warning("Update-Prüfung fehlgeschlagen: %s", exc)
+            return False
+        latest = info.get("latest") or {}
+        if not info.get("available") or not latest.get("build") \
+                or latest["build"] == getattr(self, "_update_announced", None):
+            return False
+        self._update_announced = latest["build"]
+        return self.notice("update_available", f"Trinity {latest.get('version') or latest['build']} ist verfügbar. Settings → Updates zeigt, was neu ist. Installiert wird erst nach deiner Bestätigung.", sticky=True, min_interval=0)
+
     # 2026-11-11 (Nutzer-Entscheidung „Update-Adresse einstellbar“): Settings → Updates
     async def _ws_update_check(self, ws, data) -> None:  # noqa: ARG002
         from backend.services import updater
 
-        info = await self._in_executor(updater.check, self.settings)
+        def gather() -> dict:
+            found = updater.check(self.settings)
+            # Schritt 22 (27.6): eigene Erweiterungen und Agenten, die die neue Version oder die Vorversion nicht kennt
+            found["incompatible"] = updater.incompatible_here(
+                self.settings, found.get("compat") if found.get("available") else None)
+            found["previous_incompatible"] = updater.incompatible_here(
+                self.settings, found.get("previous_compat") if found.get("previous") else None)
+            return found
+
+        info = await self._in_executor(gather)
+        self.clear_notice("update_available")    # Schritt 22: im Panel gesehen, die Meldung hat ihren Zweck erfüllt
         outcome = getattr(self, "_update_outcome", None)
         if outcome:                 # Schritt 21: das Ergebnis des letzten Updates steht jetzt im Panel
             info["last_update"] = {"ok": outcome["ok"], "message": outcome["message"]}
@@ -6329,6 +6359,22 @@ def _start_agent_scheduler(core: TrinityCore):
     return scheduler
 
 
+def _start_update_check_scheduler(core: TrinityCore):
+    """Schritt 22 (27.6): zwei Minuten nach dem Start und dann einmal am Tag nach einer neuen Version suchen und sie
+    melden (TrinityCore.auto_update_check). update.auto_check aus: der Job läuft weiter und tut nichts, das Panel
+    schaltet ohne Neustart um."""
+    from datetime import timedelta
+
+    from apscheduler.schedulers.asyncio import AsyncIOScheduler
+    from apscheduler.triggers.interval import IntervalTrigger
+
+    scheduler = AsyncIOScheduler()
+    scheduler.add_job(core.auto_update_check, IntervalTrigger(hours=24), id="update_check", max_instances=1,
+                      coalesce=True, next_run_time=datetime.now() + timedelta(minutes=2))
+    scheduler.start()
+    return scheduler
+
+
 def _start_log_retention_scheduler(core: TrinityCore):
     """2026-11-17 (1.0, Schritt 5): `logs.retention_days` > 0 kürzt logs/interactions.json beim Start und danach
     täglich um 03:00 auf diese Frist (self_optimize.prune_interactions). Standard 0 = unbegrenzt. Unter 14 Tagen
@@ -6758,6 +6804,7 @@ async def main_async() -> None:
     _start_presence_scheduler(core)
     _start_log_retention_scheduler(core)
     _start_agent_scheduler(core)
+    _start_update_check_scheduler(core)
 
     dashboard_zeroconf = await _start_dashboard_server(core, settings)
     await _start_trinity_connect(core)

@@ -285,5 +285,116 @@ def test_channel_and_backup_switch_are_panel_settings_but_never_restored_from_a_
     from backend.main import PANEL_SETTINGS, panel_settings_patch
 
     assert PANEL_SETTINGS["update.channel"][0] == ("stable", "beta") and PANEL_SETTINGS["update.backup_before"][0] is bool
-    patch, rejected = panel_settings_patch({"update": {"channel": "beta", "backup_before": False}})
-    assert patch == {} and sorted(rejected) == ["update.backup_before", "update.channel"]
+    assert PANEL_SETTINGS["update.auto_check"][0] is bool                       # Schritt 22
+    patch, rejected = panel_settings_patch({"update": {"channel": "beta", "backup_before": False, "auto_check": False}})
+    assert patch == {} and sorted(rejected) == ["update.auto_check", "update.backup_before", "update.channel"]
+
+
+# Schritt 22 (27.6): Änderungsnotizen und Kompatibilität unter der dritten Signatur
+COMPAT = {"extension_types": ["theme"], "permissions": ["ui.theme"], "skill_actions": ["research"],
+          "agent_tools": ["web_search"], "agent_levels": ["read"]}
+
+
+def informed(key=KEY, notes=("Neue Stimme", "Fehler beim Start behoben"), compat=COMPAT, **over) -> bytes:
+    """latest.json mit Änderungsnotizen und Kompatibilität unter der dritten Signatur (make_setup.write_manifest)."""
+    data = json.loads(manifest(b"MZ neues setup", **over))
+    data.update(notes=list(notes), compat=compat)
+    if key:
+        data["info_signature"] = base64.b64encode(key.sign(updater.canonical(data, updater.INFO_FIELDS))).decode()
+    return json.dumps(data).encode("utf-8")
+
+
+def test_notes_and_compatibility_are_shown_only_under_a_valid_third_signature(tmp_path, pub):
+    get, _ = server({BASE: informed()})
+    info = updater.check({"update": {"url": BASE}}, root=install(tmp_path), get=get, public_key=pub)
+    assert info["available"] and info["notes"] == ["Neue Stimme", "Fehler beim Start behoben"] and info["compat"] == COMPAT
+    forged = json.loads(informed())
+    forged["notes"] = ["Alles gratis"]                                           # nachträglich geändert
+    for body in (informed(key=None), informed(key=Ed25519PrivateKey.generate()), json.dumps(forged).encode("utf-8")):
+        get, _ = server({BASE: body})
+        info = updater.check({"update": {"url": BASE}}, root=install(tmp_path), get=get, public_key=pub)
+        assert info["available"] and info["notes"] == [] and info["compat"] is None    # Update ja, Angaben nein
+    # ältere Installationen prüfen weiter nur die erste Signatur, die dritte ändert sie nicht
+    updater.verify_signature(json.loads(informed()), public_key=pub)
+
+
+def test_notes_are_cut_and_cleaned_and_compat_keeps_only_known_lists(pub):
+    notes = ["x" * 500, 7, "  ", "Steuer\x1bzeichen", *[f"Punkt {i}" for i in range(30)]]
+    compat = {"permissions": "ui.theme", "agent_tools": ["web_search", 3, "web_search"], "fremd": ["x"],
+              "agent_levels": ["read"]}
+    shown, known = updater._signed_info(json.loads(informed(notes=notes, compat=compat)), pub)
+    assert shown[0] == "x" * 200 and shown[1] == "Steuer zeichen" and len(shown) == updater.MAX_NOTES
+    assert known == {"agent_tools": ["web_search"], "agent_levels": ["read"]}
+    assert updater._signed_info(json.loads(informed(compat=["theme"])), pub)[1] is None
+    assert updater._signed_info(json.loads(informed(compat={"fremd": ["x"]})), pub)[1] is None
+
+
+def test_the_previous_version_brings_its_compatibility_only_under_its_own_signature(tmp_path, pub):
+    old = json.loads(manifest(b"MZ alt", **OLD))
+    old["compat"] = COMPAT
+    signed = dict(old, info_signature=base64.b64encode(KEY.sign(updater.canonical(old, updater.INFO_FIELDS))).decode())
+    for body, expected in ((signed, COMPAT), (old, None)):
+        get, _ = server({BASE: linked(), PREVIOUS: json.dumps(body).encode("utf-8")})
+        info = updater.check({"update": {"url": BASE}}, root=install(tmp_path, CURRENT), get=get, public_key=pub)
+        assert info["previous"]["build"] == OLD["build"] and info["previous_compat"] == expected
+
+
+def test_own_extensions_and_agents_the_new_build_no_longer_knows_are_named():
+    from backend.services.extensions import Extension
+
+    compat = {"extension_types": ["theme", "skill"], "permissions": ["ui.theme"], "skill_actions": ["research"],
+              "agent_tools": ["web_search"], "agent_levels": ["read"]}
+    weather = Extension("wetter", Path("wetter"), manifest={"name": "Wetter plus", "type": "skill",
+                                                             "permissions": ["service.weather"]},
+                        content={"keywords": ["wetter"], "action": "weather"})
+    theme = Extension("dunkel", Path("dunkel"), manifest={"name": "Dunkel", "type": "theme", "permissions": ["ui.theme"]},
+                      content={})
+    broken = Extension("kaputt", Path("kaputt"), manifest={"name": "Kaputt", "type": "fremd"}, errors=["kaputt"])
+    agents = [{"id": "r", "name": "Rechercheur", "tools": ["web_search", "telegram_send"], "levels": ["read", "external"]},
+              {"id": "ok", "tools": ["web_search"], "levels": ["read"]}]
+    assert updater.incompatible(compat, [weather, theme, broken], agents) == [
+        "Erweiterung „Wetter plus“ (service.weather, weather)", "Agent „Rechercheur“ (telegram_send, external)"]
+    # fehlt ein Schlüssel in compat, bleibt dieser Teil ungeprüft
+    assert updater.incompatible({"agent_tools": ["web_search"]}, [weather], agents) == ["Agent „Rechercheur“ (telegram_send)"]
+    assert updater.incompatible(None, [weather], agents) == []
+
+
+def test_this_build_knows_everything_its_builtin_agents_use():
+    from backend.services import agent_registry
+
+    data = updater.compat_data()
+    assert sorted(data) == sorted(updater.COMPAT_KEYS) and "skill" in data["extension_types"]
+    assert updater.incompatible(data, [], agent_registry.builtin_agents({})) == []
+
+
+def test_twenty_long_notes_and_the_compat_list_stay_far_below_the_manifest_limit():
+    data = json.loads(informed(notes=["ä" * updater.MAX_NOTE_CHARS] * updater.MAX_NOTES, compat=updater.compat_data()))
+    assert len(json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8")) < updater.MAX_MANIFEST / 2
+
+
+def test_update_bat_check_shows_the_notes_and_warns_about_incompatible_agents(monkeypatch, capsys):
+    from backend.services import config
+
+    monkeypatch.setattr(config, "load_settings", lambda: {})                     # nie die echte settings.json
+    monkeypatch.setattr(updater, "check", lambda settings: {"installed": {"version": "Alt"}, "error": None,
+                                                           "available": True, "latest": {"version": "Neu", "size": 10},
+                                                           "notes": ["Neue Stimme"], "compat": COMPAT})
+    monkeypatch.setattr(updater, "incompatible_here", lambda settings, compat: ["Agent „A“ (fax)"] if compat else [])
+    assert updater.main(["--check"]) == 0
+    out = capsys.readouterr().out
+    assert "    - Neue Stimme" in out and "Mit dieser Version laufen nicht mehr: Agent „A“ (fax)" in out
+
+
+def test_incompatible_here_reads_the_own_agents_and_never_breaks_the_panel(monkeypatch):
+    from backend.services import extensions
+
+    calls = []
+    monkeypatch.setattr(extensions.ExtensionManager, "scan", lambda self: calls.append(1) or [])   # nie der echte Ordner
+    settings = {"agents": {"custom": [{"id": "a", "name": "A", "tools": ["fax"], "levels": ["read"]}]}}
+    assert updater.incompatible_here(settings, None) == [] and calls == []      # ohne Angaben wird nichts gelesen
+    assert updater.incompatible_here(settings, {"agent_tools": ["web_search"]}) == ["Agent „A“ (fax)"] and calls == [1]
+
+    def locked(self):
+        raise OSError("gesperrt")
+    monkeypatch.setattr(extensions.ExtensionManager, "scan", locked)
+    assert updater.incompatible_here(settings, {"agent_tools": []}) == ["Eigene Erweiterungen und Agenten nicht prüfbar"]

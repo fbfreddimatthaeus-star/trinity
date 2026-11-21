@@ -36,7 +36,7 @@ describe("Settings: Updates (Setup-Installation)", () => {
   it("sucht beim Öffnen, lädt nur nach Bestätigung und zeigt die Adresse als geprüftes Textfeld", () => {
     assert.match(panels, /"update_info", "update_progress", "update_result"\]/);
     assert.match(panels, /ctx\.send\(\{ type: "update_check" \}\);/);
-    assert.match(panels, /if \(!window\.confirm\(`\$\{warn\}Update jetzt laden\?[^`]*`\)\) return;/);
+    assert.match(panels, /if \(!window\.confirm\(`\$\{warn\}\$\{broken\(info\.incompatible\)\}Update jetzt laden\?[^`]*`\)\) return;/);
     // 2026-11-12: eigene Kern-Änderungen aus dem Entwicklermodus nennt die Rückfrage vor dem Laden
     assert.match(panels, /info\.own_changes[\s\S]{0,300}überschreibt \$\{own\.length\} eigene Änderung/);
     assert.match(panels, /ctx\.send\(\{ type: "update_install" \}\);/);
@@ -45,9 +45,14 @@ describe("Settings: Updates (Setup-Installation)", () => {
 
   // Schritt 21 (27.5, 27.6): Kanal, Backup vor dem Update, Vorversion, Lizenz und Ergebnis des letzten Updates
   it("geht nur nach Bestätigung zur Vorversion zurück und zeigt Lizenz, Kanal und das letzte Ergebnis", () => {
-    assert.match(panels, /if \(current && info\.previous\)[\s\S]{0,400}if \(!window\.confirm\(`\$\{warn\}Zur Vorversion[^`]*`\)\) return;[\s\S]{0,120}ctx\.send\(\{ type: "update_install", target: "previous" \}\);/);
+    assert.match(panels, /if \(current && info\.previous\)[\s\S]{0,1200}if \(!window\.confirm\(`\$\{warn\}\$\{broken\(info\.previous_incompatible\)\}Zur Vorversion[^`]*`\)\) return;[\s\S]{0,120}ctx\.send\(\{ type: "update_install", target: "previous" \}\);/);
     assert.match(panels, /"update\.channel": \["Update-Kanal"/);
     assert.match(panels, /"update\.backup_before": \["Backup vor dem Update"/);
+    // Schritt 22 (27.6): Änderungsnotizen, Kompatibilität mit eigenen Erweiterungen und Agenten, tägliche Prüfung
+    assert.match(panels, /"update\.auto_check": \["Täglich nach Updates suchen"/);
+    assert.match(panels, /info\.notes[\s\S]{0,200}Was ist neu:/);
+    assert.match(panels, /compatLine\(info\.compat, info\.incompatible\)/);
+    assert.match(panels, /compatLine\(info\.previous_compat, info\.previous_incompatible\)/);
     assert.match(panels, /`Lizenz: \$\{info\.license\}`/);
     assert.match(panels, /info\.last_update\.message/);
     assert.match(panels, /data\.text \|\| `Lade Update … \$\{data\.percent\} %`/);
