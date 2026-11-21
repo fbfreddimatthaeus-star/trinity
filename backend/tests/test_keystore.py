@@ -238,3 +238,101 @@ def test_without_an_old_entry_deleting_leaves_no_marker(monkeypatch, tmp_path):
     assert keystore.store("api_providers.groq.api_key", "gsk_neu")
     assert keystore.store("api_providers.groq.api_key", "")
     assert inner.data == {} and store.get("Trinity/api_providers.groq.api_key") is None
+
+
+# --- 30.3 (Schritt 24): jeder Zugriff im Audit-Protokoll, nie der Wert ----------------------------------------
+
+def _key_lines():
+    from backend.services import policy_engine
+
+    return [e for e in reversed(policy_engine.read_audit(1000)) if e["action"].startswith("key.")]
+
+
+def _audit_raw():
+    from pathlib import Path
+
+    from backend.services import policy_engine
+
+    path = Path(policy_engine.AUDIT_PATH)
+    return path.read_text(encoding="utf-8") if path.exists() else ""
+
+
+def test_a_read_is_logged_with_name_and_service_never_the_value(_fake_credentials):
+    _fake_credentials.data["Trinity/api_providers.groq.api_key"] = "gsk_geheim"
+    keystore.resolve({"api_providers": {"groq": {"api_key": keystore.REF}, "openai": {"api_key": keystore.REF}}})
+    [line] = _key_lines()                                                      # openai fehlt: kein Zugriff, keine Zeile
+    assert line["action"] == "key.read" and line["resource"] == "api_providers.groq.api_key"
+    assert line["actor"] == "dienst:test_keystore" and line["level"] == "read" and line["data_class"] == "secret"
+    assert line["decision"] == "allow" and line["at"]
+    assert "gsk_geheim" not in _audit_raw()
+
+
+def test_reads_are_logged_once_per_hour_per_key_and_service(tmp_path, monkeypatch, _fake_credentials):
+    _fake_credentials.data["Trinity/telegram.bot_token"] = "123456:AAgeheim"
+    for _ in range(3):
+        keystore.resolve({"telegram": {"bot_token": keystore.REF}})
+    assert len(_key_lines()) == 1
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"telegram": {"bot_token": keystore.REF}}), encoding="utf-8")
+    monkeypatch.setattr(run_supervised, "SETTINGS_PATH", path)
+    run_supervised._read_settings()                                           # anderer Dienst: eigene Zeile
+    assert [e["actor"] for e in _key_lines()] == ["dienst:test_keystore", "dienst:run_supervised"]
+    start = keystore._now()
+    monkeypatch.setattr(keystore, "_now", lambda: start + keystore.AUDIT_READ_SECONDS + 1)
+    keystore.resolve({"telegram": {"bot_token": keystore.REF}})
+    assert len(_key_lines()) == 3                                              # eine Stunde später wieder
+
+
+def test_writes_and_deletes_are_always_logged(_fake_credentials):
+    assert keystore.store("api_providers.gemini.api_key", "AIza-geheim")
+    assert keystore.store("api_providers.gemini.api_key", "AIza-geheim2")
+    assert keystore.store("api_providers.gemini.api_key", "")
+    assert not keystore.store("memory.vault_path", "x")                     # abgelehnt: keine Zeile
+    lines = _key_lines()
+    assert [e["action"] for e in lines] == ["key.write", "key.write", "key.delete"]
+    assert {e["level"] for e in lines} == {"data_change"}
+    assert {e["resource"] for e in lines} == {"api_providers.gemini.api_key"}
+    assert "AIza" not in _audit_raw()
+
+
+def test_settings_save_and_load_are_logged_as_config(real_file):
+    assert config.save_settings(SETTINGS)
+    lines = _key_lines()
+    assert [e["action"] for e in lines] == ["key.write"] * 3                   # leere Slots: kein „gelöscht“
+    assert {e["actor"] for e in lines} == {"dienst:config"}
+    assert config.save_settings(SETTINGS) and len(_key_lines()) == 3          # unverändert: nichts neu geschrieben
+    emptied = json.loads(json.dumps(SETTINGS))
+    emptied["api_providers"]["groq"]["api_key"] = ""
+    assert config.save_settings(emptied)
+    assert [(e["action"], e["resource"]) for e in _key_lines()[3:]] == [("key.delete", "api_providers.groq.api_key")]
+    config.load_settings()
+    reads = [e for e in _key_lines() if e["action"] == "key.read"]
+    assert len(reads) == 2 and {e["actor"] for e in reads} == {"dienst:config"}
+    assert "geheim" not in _audit_raw()
+
+
+def test_own_secrets_are_logged_too(_fake_credentials):
+    assert keystore.secret_get("wallet.card") is None                       # fehlt: keine Zeile
+    assert keystore.secret_set("wallet.card", "4111-geheim")
+    assert keystore.secret_get("wallet.card") == keystore.secret_get("wallet.card") == "4111-geheim"
+    assert keystore.secret_delete("wallet.card")
+    assert [e["action"] for e in _key_lines()] == ["key.write", "key.read", "key.delete"]
+    assert "4111" not in _audit_raw()
+
+
+def test_purge_logs_every_removed_entry(_fake_credentials):
+    _fake_credentials.data["Trinity/telegram.bot_token"] = "123456:AAgeheim"
+    _fake_credentials.data["Trinity/api_providers.groq.api_key"] = "gsk_geheim"
+    assert keystore.purge() == 2
+    assert sorted((e["action"], e["resource"]) for e in _key_lines()) == [
+        ("key.delete", "api_providers.groq.api_key"), ("key.delete", "telegram.bot_token")]
+
+
+def test_a_broken_audit_never_blocks_a_key(monkeypatch, _fake_credentials):
+    from backend.services import policy_engine
+
+    monkeypatch.setattr(policy_engine, "PolicyRequest", None)
+    _fake_credentials.data["Trinity/telegram.bot_token"] = "123456:AAgeheim"
+    assert keystore.resolve({"telegram": {"bot_token": keystore.REF}})["telegram"]["bot_token"] == "123456:AAgeheim"
+    assert keystore.store("api_providers.gemini.api_key", "AIza-geheim")
+    assert _key_lines() == []

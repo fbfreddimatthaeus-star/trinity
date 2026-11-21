@@ -267,6 +267,7 @@ def _fake_credentials(monkeypatch):
     Nutzers (keystore.py). Tests, die den Speicher brauchen, holen sich die Attrappe über keystore._backend."""
     fake = FakeCredentials()
     monkeypatch.setattr(keystore, "_backend", fake)
+    monkeypatch.setattr(keystore, "_audit_seen", {})       # 30.3: Lese-Drossel je Test neu, nie über Tests hinweg
     return fake
 
 

@@ -5730,7 +5730,11 @@ class TrinityCore:
     async def _ws_audit_get(self, ws, data) -> None:  # noqa: ARG002
         from backend.services import policy_engine
 
-        await self._reply(ws, {"type": "audit_info", "entries": await self._in_executor(policy_engine.read_audit, 30)})
+        entries = await self._in_executor(policy_engine.read_audit, 300)
+        # 30.3: Schlüsselzugriffe in eigener Liste — sie verdrängen die Entscheidungen der Policy Engine nicht
+        keys = [e for e in entries if str(e.get("action", "")).startswith("key.")]
+        others = [e for e in entries if not str(e.get("action", "")).startswith("key.")]
+        await self._reply(ws, {"type": "audit_info", "entries": others[:30], "keys": keys[:10]})
 
     async def _ws_discover_start(self, ws, data) -> None:
         tile_id = data.get("id") if isinstance(data.get("id"), str) else ""

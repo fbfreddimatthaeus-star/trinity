@@ -427,6 +427,23 @@ def test_agents_panel_saves_tests_and_audits_through_the_policy_engine():
     assert ask(off, {"type": "agent_save", "agent": {"name": "X"}})[0]["ok"] is False
 
 
+def test_audit_panel_lists_key_accesses_separately(_fake_credentials):
+    """30.3 (Schritt 24): Schlüsselzugriffe in eigener Liste — 40 davon verdrängen die letzte Entscheidung nicht."""
+    from backend.services import keystore, policy_engine as pe
+
+    core = make_core()
+    pe.record(pe.PolicyRequest("personal", "agent:leser", "read", "agent.status"), pe.PolicyDecision(pe.ALLOW, "", "r"))
+    for i in range(40):
+        assert keystore.store("api_providers.groq.api_key", f"gsk_geheim{i}")
+    audit = ask(core, {"type": "audit_get"})[0]
+    assert audit["entries"][0]["action"] == "agent.status"
+    assert not any(e["action"].startswith("key.") for e in audit["entries"])
+    assert len(audit["keys"]) == 10 and {e["action"] for e in audit["keys"]} == {"key.write"}
+    assert audit["keys"][0]["resource"] == "api_providers.groq.api_key"
+    assert audit["keys"][0]["actor"] == "dienst:test_main_panels"
+    assert "gsk_geheim" not in json.dumps(audit)
+
+
 def test_agents_panel_runs_a_custom_agent_on_button_press():
     """Schritt 20 (27.3, 28.1): „Starten“ läuft als Aufgabe, das Ergebnis kommt als agent_runs und in agents_info."""
     core = make_core()

@@ -11,6 +11,9 @@ danach ersetzt der Verweis den Klartext — ein Abbruch verliert keinen Schlüss
 In den echten Speicher schreibt nur, wer die echte config/settings.json schreibt (persist=True); Tests und
 Sandkästen (TRINITY_SETTINGS_PATH) lesen höchstens daraus und behalten ihre Werte in ihrer eigenen Datei.
 
+Jeder Zugriff landet im Audit-Protokoll (Zieldatei 30.3, Nutzer-Freigabe 2026-11-21): Name, Dienst und Zeit, nie der
+Wert. Lesen höchstens einmal je Stunde je Schlüssel und Dienst, Schreiben und Löschen immer.
+
     venv\\Scripts\\python.exe -m backend.services.keystore set <pfad>   # Geheimnis über stdin (Electron, Setup)
 """
 from __future__ import annotations
@@ -19,6 +22,8 @@ import copy
 import ctypes
 import logging
 import sys
+import threading
+import time
 from typing import Any
 
 logger = logging.getLogger("trinity.keystore")
@@ -353,6 +358,44 @@ def unlock_from_stdin(stream=None) -> bool:
     return bool(phrase) and unlock(phrase)
 
 
+# --- Audit (30.3) ---------------------------------------------------------------------------------------------
+AUDIT_READ_SECONDS = 3600.0        # load_settings läuft mehrmals in der Minute — Lesen einmal je Stunde reicht
+_audit_seen: dict[tuple[str, str], float] = {}
+_audit_seen_lock = threading.Lock()
+_now = time.monotonic
+_AUDIT_LEVELS = {"read": "read", "write": "data_change", "delete": "data_change"}
+
+
+def _service() -> str:
+    """Der Dienst, der den Schlüssel will: das erste Modul außerhalb des Schlüsselspeichers (config, wallet, …)."""
+    frame = sys._getframe(1)
+    while frame is not None and (frame.f_globals is globals()
+                                 or str(frame.f_globals.get("__name__", "")).startswith(("runpy", "importlib"))):
+        frame = frame.f_back
+    name = str(frame.f_globals.get("__name__", "")) if frame is not None else ""
+    return "kommandozeile" if name in ("", "__main__") else name.rsplit(".", 1)[-1]
+
+
+def _audit(kind: str, name: str) -> None:
+    """Eine Zeile ins Audit-Protokoll: Name und Dienst, nie der Wert. Ein Fehler hier blockiert nie den Zugriff."""
+    try:
+        service = _service()
+        if kind == "read":
+            now = _now()
+            with _audit_seen_lock:
+                last = _audit_seen.get((name, service))
+                if last is not None and now - last < AUDIT_READ_SECONDS:
+                    return
+                _audit_seen[(name, service)] = now      # vor record: kein Wiedereintritt über dessen Importe
+        from backend.services import policy_engine as pe
+
+        request = pe.PolicyRequest("personal", f"dienst:{service}", _AUDIT_LEVELS[kind], f"key.{kind}",
+                                   resource=name, data_class="secret", provider=service, purpose="Schlüsselspeicher")
+        pe.record(request, pe.PolicyDecision(pe.ALLOW, "", "keystore.access"))
+    except Exception as exc:
+        logger.warning("Schlüsselzugriff nicht protokolliert: %s", type(exc).__name__)
+
+
 def resolve(settings: dict[str, Any]) -> dict[str, Any]:
     """Setzt für jeden Verweis den Wert aus dem Speicher ein (in place). Fehlt er, bleibt der Slot leer — „Anbieter
     nicht verfügbar“, kein Fehler (Zieldatei ⑤)."""
@@ -360,6 +403,8 @@ def resolve(settings: dict[str, Any]) -> dict[str, Any]:
     for path in secret_paths(settings):
         if _get(settings, path) == REF:
             value = _backend.get(target(path)) if _backend is not None else None
+            if value is not None:
+                _audit("read", path)
             if value is None and locked:
                 _unresolved.add(path)        # gesperrt, nicht verloren — extract schreibt den Verweis zurück
             elif value is None and path not in _warned_missing:
@@ -392,6 +437,7 @@ def extract(settings: dict[str, Any], persist: bool, on_disk: dict | None = None
             elif _backend.set(name, value) and _backend.get(name) == value:
                 _set(out, path, REF)
                 stored += 1
+                _audit("write", path)
             elif portable_store and path in _unresolved:
                 _set(out, path, REF)         # Security-Review 2026-11-07: gesperrt — der gespeicherte Schlüssel gilt
             elif portable_store and _get(on_disk or {}, path) != value:
@@ -405,7 +451,9 @@ def extract(settings: dict[str, Any], persist: bool, on_disk: dict | None = None
         elif value == "" and path in _unresolved:
             _set(out, path, REF)             # gesperrt gelesen: Verweis behalten, nicht als „gelöscht“ werten
         elif value == "":
-            _backend.delete(target(path))
+            existed = current(target(path)) is not None
+            if _backend.delete(target(path)) and existed:
+                _audit("delete", path)         # nur was wirklich da war — sonst bei jedem Speichern je leerem Slot
     return out, stored
 
 
@@ -415,8 +463,12 @@ def store(path: str, value: str) -> bool:
                                                                 and path.endswith(".api_key") and path.count(".") == 2)):
         return False
     if not value.strip():
-        return _backend.delete(target(path))
-    return _backend.set(target(path), value.strip()) and _backend.get(target(path)) == value.strip()
+        ok, kind = _backend.delete(target(path)), "delete"
+    else:
+        ok, kind = _backend.set(target(path), value.strip()) and _backend.get(target(path)) == value.strip(), "write"
+    if ok:
+        _audit(kind, path)
+    return ok
 
 
 # Zieldatei 4.6 (2026-11-10): Geheimnisse, die NIE in settings.json stehen, auch nicht als Verweis — sie kommen nie ins
@@ -428,20 +480,29 @@ DELETABLE_SECRETS = ("wallet.card",)       # die Wiederherstellungs-Wörter lös
 def secret_get(name: str) -> str | None:
     if _backend is None or name not in OWN_SECRETS:
         return None
-    return _backend.get(target(name))
+    value = _backend.get(target(name))
+    if value is not None:
+        _audit("read", name)
+    return value
 
 
 def secret_set(name: str, value: str) -> bool:
     """Schreiben, zurücklesen, vergleichen — erst dann gilt es als gespeichert."""
     if _backend is None or name not in OWN_SECRETS or not value.strip():
         return False
-    return _backend.set(target(name), value.strip()) and _backend.get(target(name)) == value.strip()
+    ok = _backend.set(target(name), value.strip()) and _backend.get(target(name)) == value.strip()
+    if ok:
+        _audit("write", name)
+    return ok
 
 
 def secret_delete(name: str) -> bool:
     if _backend is None or name not in DELETABLE_SECRETS:
         return False
-    return _backend.delete(target(name))
+    ok = _backend.delete(target(name))
+    if ok:
+        _audit("delete", name)
+    return ok
 
 
 KNOWN_PROVIDERS = ("openai", "groq", "mistral", "perplexity", "anthropic", "cohere", "together_ai", "gemini", "openrouter")
@@ -457,9 +518,12 @@ def purge(settings: dict[str, Any] | None = None) -> int:
     removed = 0
     for path in paths:                           # nie die Wallet-Wörter (OWN_SECRETS) — sonst wäre das Geld weg
         if isinstance(_backend, _PerInstallation):
-            removed += bool(_backend.purge(target(path)))   # nur diese Installation (Befund 2026-11-11)
-        elif _backend.get(target(path)) is not None and _backend.delete(target(path)):
+            gone = bool(_backend.purge(target(path)))   # nur diese Installation (Befund 2026-11-11)
+        else:
+            gone = _backend.get(target(path)) is not None and _backend.delete(target(path))
+        if gone:
             removed += 1
+            _audit("delete", path)
     return removed
 
 

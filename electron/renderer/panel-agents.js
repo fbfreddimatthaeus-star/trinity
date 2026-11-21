@@ -196,16 +196,15 @@
     if (!agents.length) view.list.appendChild(h("li", { class: "sp-empty", text: "Keine Agenten." }));
   }
 
-  function renderAudit(entries) {
-    if (!view) return;
-    clear(view.audit);
+  function renderAudit(list, entries, empty) {
+    clear(list);
     for (const e of entries) {
       const [label, tone] = DECISION[e.decision] || [e.decision, ""];
-      view.audit.appendChild(h("li", { class: "sp-row between sp-small" }, [
+      list.appendChild(h("li", { class: "sp-row between sp-small" }, [
         h("span", { class: "sp-mono", text: `${String(e.at || "").slice(5, 16).replace("T", " ")} ${e.actor} · ${e.action} ${e.resource || ""}` }),
         h("span", { title: e.rule_id || "" }, [P.badge(label, tone)])]));
     }
-    if (!entries.length) view.audit.appendChild(h("li", { class: "sp-empty", text: "Noch keine Entscheidung protokolliert." }));
+    if (!entries.length) list.appendChild(h("li", { class: "sp-empty", text: empty }));
   }
 
   P.register("agents", {
@@ -221,6 +220,7 @@
         form: h("div", { class: "sp-card" }),
         exported: h("textarea", { class: "sp-input sp-mono", attrs: { rows: "6", readonly: "", "aria-label": "Export" } }),
         audit: h("ul", { class: "sp-list" }),
+        keys: h("ul", { class: "sp-list" }),
       };
       view.exported.hidden = true;
       ctx.body.append(
@@ -228,7 +228,9 @@
           h("div", { class: "sp-muted sp-small", text: "Eigene, aktive Agenten laufen auf „Starten“ oder nach ihrem Zeitplan, mit den Modellen aus ihrem Vertrag. Werkzeuge und Gedächtnis nutzt ein Lauf noch nicht. Nach jedem Lauf prüft Trinity die feste Abnahme. Das Laufprotokoll steht auf der Karte, ohne Ergebnistext. Was er darf, entscheidet die Policy Engine — „Testen“ zeigt es." })]),
         P.section("Neu oder bearbeiten", [h("div", { class: "sp-row" }, [btn("Neuer Agent", () => openForm(null), true)]), view.form]),
         P.section("Import und Export", [raw, btn("Importieren", () => ctx.send({ type: "agent_op", op: "import", raw: raw.value })), view.exported]),
-        P.section("Audit-Protokoll", [view.audit, h("div", { class: "sp-muted sp-small", text: "Jede Entscheidung der Policy Engine, ohne Inhalte. Nur Anhängen, keine Rotation." })]),
+        P.section("Audit-Protokoll", [view.audit, h("div", { class: "sp-muted sp-small", text: "Jede Entscheidung der Policy Engine, ohne Inhalte. Nur Anhängen, keine Rotation." }),
+          h("div", { class: "sp-small", text: "Schlüsselzugriffe" }), view.keys,
+          h("div", { class: "sp-muted sp-small", text: "Welcher Dienst welchen Schlüssel gelesen, gespeichert oder gelöscht hat, mit Zeit. Nie der Wert. Lesen steht höchstens einmal je Stunde da." })]),
       );
       ctx.send({ type: "agents_get" });
       ctx.send({ type: "audit_get" });
@@ -264,8 +266,9 @@
       } else if (data.type === "agent_export" && view) {
         view.exported.hidden = false;
         view.exported.value = data.json || "";
-      } else if (data.type === "audit_info") {
-        renderAudit(Array.isArray(data.entries) ? data.entries : []);
+      } else if (data.type === "audit_info" && view) {
+        renderAudit(view.audit, Array.isArray(data.entries) ? data.entries : [], "Noch keine Entscheidung protokolliert.");
+        renderAudit(view.keys, Array.isArray(data.keys) ? data.keys : [], "Noch kein Schlüsselzugriff protokolliert.");
       }
     },
   });

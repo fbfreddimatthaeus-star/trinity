@@ -48,7 +48,22 @@
   - Die Tageskosten nach einem Neustart kommen nur aus den letzten 20 Läufen. Läuft ein Agent öfter am Tag, zählt Trinity zu wenig. Genau wird es erst mit einem Wallet je Agent.
   - Das Protokoll hält höchstens 50 Agenten, die zuletzt gelaufenen.
   - Agenten, die vor Schritt 23 gespeichert wurden, haben keine Regeln. Ihr Vertrag bleibt unverändert, ihre Läufe zeigen „keine Abnahme“.
-- **Nächster Schritt:** Schritt 24, Schlüsselzugriffe im Audit-Protokoll (30.3).
+- **Schritt 24, Schlüsselzugriffe im Audit-Protokoll (30.3), IMPLEMENTIERT:**
+  - Jeder Zugriff auf den Schlüsselspeicher kommt als Zeile ins Audit-Protokoll (`logs/audit.jsonl`): Aktion `key.read`, `key.write` oder `key.delete`, Name des Schlüssels, Dienst (`dienst:config`, `dienst:wallet`, …) und Zeit. Der Wert steht nie darin.
+  - Lesen steht höchstens einmal je Stunde je Schlüssel und Dienst da (`keystore.AUDIT_READ_SECONDS`), weil die Einstellungen mehrmals in der Minute geladen werden. Schreiben und Löschen stehen immer da.
+  - Ein geleerter Slot zählt nur als gelöscht, wenn der Eintrag wirklich da war. Sonst stünde bei jedem Speichern eine Zeile je leerem Slot im Protokoll.
+  - Erfasst sind `resolve` und `extract` (Einstellungen laden und speichern), `store` (Electron, Setup, Portable), die eigenen Geheimnisse der Wallet (`secret_get`, `secret_set`, `secret_delete`) und `purge` (Deinstallation).
+  - Kann die Zeile nicht geschrieben werden, klappt der Zugriff trotzdem. Es gibt dann nur eine Warnung im Log.
+  - Panel Agenten: unter dem Audit-Protokoll eine eigene Liste „Schlüsselzugriffe“ mit den letzten 10. Sie verdrängen die Entscheidungen der Policy Engine nicht (`audit_info` hat jetzt `entries` und `keys`).
+  - Sicherheitskern geändert mit deiner Freigabe „Schlüssel“: `keystore.py`. `policy_engine.py` ist unverändert.
+  - Tests: `test_keystore.py` (+7), `test_main_panels.py` (+1), `panels.test.js` (+1).
+  - Prüfung: Backend 3823 bestanden (1 übersprungen), Electron 674 von 674, Dateiscan 0 Funde, Hashes vorher und nachher gleich, `logs/audit.jsonl` und `memory/agent_runs.json` nicht angelegt.
+- **Annahmen (Schritt 24):**
+  - Beim Laden der Einstellungen holt `config` alle Schlüssel auf einmal. Deshalb steht dort `dienst:config` und nicht der Anbieter, der den Schlüssel danach nutzt. Welches Modell aufgerufen wurde, zeigen die `model.call`-Zeilen der Datenschleuse.
+  - Supervisor, Kommandozeile (`dienst:kommandozeile`) und Backend schreiben als eigene Prozesse in dieselbe Datei. Eine Sperre gibt es nur innerhalb eines Prozesses. Zeilen werden einzeln angehängt, deshalb bleibt jede Zeile ganz.
+  - Die Lese-Drossel lebt im Speicher. Nach einem Neustart steht jeder Schlüssel einmal neu da.
+  - Das Protokoll wächst im Betrieb um etwa eine Zeile je Schlüssel und Stunde. Es wird nie rotiert (OE-13).
+- **Nächster Schritt:** Abschluss: alle Suiten grün, dann Fast-Forward nach `main` (deine Freigabe).
 
 ## Stand 2026-11-18, sechster Auftrag (die letzten offenen Punkte)
 

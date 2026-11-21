@@ -460,4 +460,11 @@ describe("Agentenverwaltung (27.3, 28.1, 2026-11-18)", () => {
     assert.match(src, /box\.append\(\.\.\.\[/);
     assert.doesNotMatch(src, /for \(const id of Object\.keys\(runs\)\) showRun\(id\);/);
   });
+
+  it("Schritt 24: Schlüsselzugriffe in eigener Liste, nie der Wert", () => {
+    assert.match(src, /renderAudit\(view\.keys, Array\.isArray\(data\.keys\) \? data\.keys : \[\]/);
+    assert.match(src, /renderAudit\(view\.audit, Array\.isArray\(data\.entries\)/);
+    assert.match(src, /data\.type === "audit_info" && view/);
+    assert.match(src, /Nie der Wert\./);
+  });
 });
