@@ -49,7 +49,40 @@
   - Jetzt gilt für jeden Treffer dieselbe Regel wie für die Fakten (`_fact_verdict`). Der Abgleich ist derselbe wie beim Löschen (`memory_recall.fact_in_text`).
   - Ein Treffer mit ausgenommenem Fakt fällt weg. Ein Treffer mit vertraulichem Fakt kommt nur mit Freigabe und macht die Antwort vertraulich, also lokal.
   - Test `test_long_term_recall_follows_the_same_fact_rules`, ohne den Fix rot. 831 Tests in den 19 betroffenen Dateien grün; Electron 675/675; Dateiscan 0 Funde; Hashes unverändert. Den vollen Lauf habe ich wegen knappem Arbeitsspeicher (3,4 GB frei) nicht wiederholt.
-- **Nächster Schritt:** Schritt 2, Update und Rückkehr mit einem Test-Setup in einem Testordner.
+- **Schritt 2, Update und Rückkehr mit echtem Setup in einem Testordner (27.5, 27.6), real geprüft:**
+  - Aufbau:
+    - Installiert wurde still nach `C:\tmp\trinity-update-probe\app`, ohne Desktop-Verknüpfung und ohne PATH. `C:\Trinity` und `/DELETEDATA` wurden nicht angefasst.
+    - Verwendet wurden das Setup 17.11 aus `trinity-build/out` und ein neu gebautes, signiertes Setup 21.11 (ece480a).
+    - Ein lokaler Server lieferte die signierten `latest.json` und `previous.json` über `127.0.0.1:8123`.
+    - Das Backend der Probe lief mit eigenen Einstellungen (Port 8775, Token an, eigener Vault, Ton und Mikrofon aus, keine Schlüssel).
+    - Gesteuert wurde über WS wie die Oberfläche (`update_check`, `update_install`, `target: previous`). `updater.launch` schrieb in der Probe nur den Pfad der geprüften Datei, das Setup habe ich danach selbst still gestartet.
+    - Vorher gesichert und danach zurückgespielt: Uninstall-Eintrag, Startmenü- und Desktop-Verknüpfung, Benutzer-PATH als Rohwert (REG_EXPAND_SZ).
+  - Ergebnis, alle Setups mit Exit 0:
+
+    | Lauf | Dauer Setup | Ergebnis |
+    |---|---|---|
+    | Neu 17.11 | 182 s | startet, Desktop und PATH unverändert |
+    | Update 17.11 → 21.11 | 187 s | Prüfsumme OK; Einstellungen, Merkdatei und Vault-Notiz erhalten |
+    | Rückkehr 21.11 → 17.11 | 169 s | vorher Backup „vor-update“ (9 Dateien), Marker geschrieben, Daten erhalten, 17.11 startet ohne Traceback |
+    | Update 17.11 → 21.11 | 176 s | VERSION 21.11, Daten erhalten |
+    | Deinstallation ohne /DELETEDATA | 8 s | Programm weg, `config`, `logs`, `memory` und Backup bleiben (gewollt) |
+
+  - Gefundene Fehler, nur dokumentiert, nicht behoben. Updater und Setup sind in diesem Auftrag gesperrt, und jede Korrektur braucht einen neuen Build.
+    - **A (niedrig): Dateien bleiben nach der Rückkehr liegen.**
+      - Nach 21.11 → 17.11 liegen 34 Dateien weiter im Programmordner, die es nur in 21.11 gibt, zum Beispiel `backend/services/agent_registry.py`, `backup.py`, `policy_engine.py` und `model_catalog.json`.
+      - 17.11 importiert sie nicht. Die Dateiliste des Builders und die Code-Scanner der Selbstentwicklung sehen sie aber.
+      - Ursache: `[InstallDelete]` fehlt.
+      - Vorschlag: `[InstallDelete]` für `{app}\backend`, `{app}\electron` und `{app}\tools`, dieselben Ordner, die der Uninstaller löscht. Das wirkt erst, wenn beide Fassungen es haben.
+    - **B (mittel): falsche Meldung nach erfolgreichem Update.**
+      - Nach Rückkehr und erneutem Update steht in den Hinweisen: „Das letzte Update auf Trinity Beta 17.11.2026 (0233fbb) wurde nicht abgeschlossen. Installiert ist weiter Trinity Beta 21.11.2026 (ece480a)…“
+      - Das Update war erfolgreich. Es wird nichts zurückgespielt, nur die Meldung ist falsch.
+      - Ursache: 17.11 kennt `settle_pending` noch nicht. Der Marker der Rückkehr bleibt deshalb liegen, und 21.11 wertet ihn beim nächsten Start aus.
+      - Vorschlag: `settle_pending` verwirft einen Marker, wenn `VERSION` jünger ist als der Zeitpunkt im Marker. Oder `mark_pending` schreibt den Marker nicht, wenn das Ziel älter ist und den Marker nicht kennt.
+  - Beobachtet: `C:\Trinity` gibt es auf diesem Rechner nicht mehr. Uninstall-Eintrag und Verknüpfungen zeigen trotzdem dorthin. Ich habe diesen Zustand genau so wiederhergestellt: InstallLocation `C:\Trinity\`, beide Verknüpfungen hash-gleich, PATH gleich.
+  - Für Tester: Eine zweite Installation in einen anderen Ordner übernimmt den Uninstall-Eintrag (gleiche AppId). Vorher sichern, wie hier geschehen.
+  - Aufgeräumt: Probe-Programm, Probe-Vault, heruntergeladene Setups und Server-Ordner sind gelöscht, auch das Setup 21.11 der Probe. Protokolle und Probe-Skripte liegen noch in `C:\tmp\trinity-update-probe` und können gelöscht werden.
+  - Tests: kein Code geändert. Dateiscan 0 Funde. Hashes von `settings.json`, `interactions.json` und der Fakten-Datei unverändert. Schlüsselspeicher nicht angefasst.
+- **Nächster Schritt:** Schritt 4, Hinweis-Steuerung (38).
 
 ## Stand 2026-11-21, siebter Auftrag (Rest der Zieldatei)
 
