@@ -63,7 +63,10 @@
   - Supervisor, Kommandozeile (`dienst:kommandozeile`) und Backend schreiben als eigene Prozesse in dieselbe Datei. Eine Sperre gibt es nur innerhalb eines Prozesses. Zeilen werden einzeln angehängt, deshalb bleibt jede Zeile ganz.
   - Die Lese-Drossel lebt im Speicher. Nach einem Neustart steht jeder Schlüssel einmal neu da.
   - Das Protokoll wächst im Betrieb um etwa eine Zeile je Schlüssel und Stunde. Es wird nie rotiert (OE-13).
-- **Nächster Schritt:** Abschluss: alle Suiten grün, dann Fast-Forward nach `main` (deine Freigabe).
+- **Abschluss des Auftrags vom 2026-11-21:** Schritte 22 bis 24 fertig, alle Suiten grün (Backend 3823 bestanden, Electron 674 von 674). `main` steht per Fast-Forward auf diesem Stand (deine Freigabe).
+  - Nicht in diesem Auftrag machbar und weiter offen: PE-1, Enterprise und Government (26.1, 26.2), Linie S (braucht echte Nutzung über zwei Wochen), Hosting der Updates. 28.3 Übergaben ist nur dokumentiert.
+  - Update und Rückkehr zur Vorversion sind nur in Tests gelaufen, nicht mit einem echten Setup. `update.bat` macht kein Backup, das macht nur der Updater im Backend.
+- **Nächster Schritt:** Ein neuer Auftrag von dir. Ohne Auftrag als Erstes ein echter Lauf von Update und Rückkehr mit einem Test-Setup (nicht in `C:\Trinity`).
 
 ## Stand 2026-11-18, sechster Auftrag (die letzten offenen Punkte)
 
