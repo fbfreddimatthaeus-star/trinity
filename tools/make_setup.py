@@ -169,6 +169,19 @@ def keep_previous(manifest: Path, new_file: str) -> Path | None:
     return target
 
 
+def previous_build(manifest: Path, new_file: str) -> str | None:
+    """Security-Review 2026-11-21: der Build, zu dem die neue latest.json zurückführt (updater bietet nur ihn an).
+    Die alte latest.json, wenn sie auf eine andere Setup-Datei zeigt, sonst die schon liegende previous.json."""
+    for path in (manifest, manifest.with_name(manifest.name.replace("latest", "previous", 1))):
+        try:
+            old = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(old, dict) and old.get("file") and (path != manifest or old.get("file") != new_file):
+            return old.get("build")
+    return None
+
+
 def write_manifest(setup: Path, version: str, built: str, commit: str, channel: str = "stable") -> Path:
     """latest.json (Kanal beta: latest-beta.json) neben die Setup-Datei (backend/services/updater.py liest sie von der
     Update-Adresse). Die alte wird vorher zur previous.json."""
@@ -184,12 +197,15 @@ def write_manifest(setup: Path, version: str, built: str, commit: str, channel: 
 
     from backend.services import updater
 
+    manifest = setup.with_name("latest.json" if channel == "stable" else "latest-beta.json")
     data = {"version": version, "build": built, "commit": commit, "file": setup.name, "sha256": digest.hexdigest(),
-            "size": setup.stat().st_size}
+            "size": setup.stat().st_size, "channel": channel, "previous_build": previous_build(manifest, setup.name)}
     key = load_pem_private_key(SIGNING_KEY.read_bytes(), password=None)
     data["signature"] = base64.b64encode(key.sign(updater.canonical(data))).decode("ascii")
+    # Security-Review 2026-11-21: zweite Signatur über Kanal und Vorgänger, die erste lesen ältere Installationen weiter
+    data["link_signature"] = base64.b64encode(key.sign(updater.canonical(data, updater.LINK_FIELDS))).decode("ascii")
     updater.verify_signature(data)           # passt der private Schlüssel zum öffentlichen im Programm?
-    manifest = setup.with_name("latest.json" if channel == "stable" else "latest-beta.json")
+    updater.verify_signature(data, field="link_signature", fields=updater.LINK_FIELDS)
     keep_previous(manifest, setup.name)
     manifest.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     return manifest

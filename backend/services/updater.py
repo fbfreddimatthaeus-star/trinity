@@ -19,6 +19,8 @@ Schritt 21 (27.5, 27.6, PE-6, Nutzer-Freigabe „Updater“ 2026-11-18):
 - Vorversion: neben der latest.json liegt die signierte latest.json des Builds davor als `previous.json`
   (`previous-beta.json`), tools/make_setup.py legt sie an. Angeboten wird sie nur, wenn sie älter ist als die
   Installation, und installiert nur nach Bestätigung. Die alte Setup-Datei muss dafür an der Update-Adresse bleiben.
+  Security-Review 2026-11-21: nur der Build, den die latest.json der Installation unter einer zweiten Signatur
+  (`link_signature` über Kanal und `previous_build`) als Vorgänger nennt. Die erste Signatur bleibt wie sie war.
 - Vor dem Start des Setups schreibt `mark_pending()` auf, was installiert werden soll. Beim nächsten Start
   vergleicht `settle_pending()` das mit der VERSION-Datei: so fällt ein abgebrochenes Update auf.
 
@@ -45,6 +47,8 @@ logger = logging.getLogger("trinity.updater")
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 PUBLIC_KEY = PROJECT_ROOT / "tools" / "setup" / "update_signing.pub"
 SIGNED_FIELDS = ("version", "build", "commit", "file", "sha256", "size")
+# Security-Review 2026-11-21: zweite Signatur, ältere Installationen prüfen weiter nur SIGNED_FIELDS
+LINK_FIELDS = SIGNED_FIELDS + ("channel", "previous_build")
 MAX_MANIFEST = 64 * 1024
 MAX_SETUP = 6 * 1024 ** 3
 _FILE_RE = re.compile(r"[A-Za-z0-9._-]{1,120}\.exe")
@@ -91,13 +95,14 @@ def manifest_url(settings: dict, previous: bool = False) -> str:
     return urljoin(update_url(settings), ("previous" if previous else "latest") + ("-beta" if beta else "") + ".json")
 
 
-def canonical(manifest: dict) -> bytes:
+def canonical(manifest: dict, fields: tuple = SIGNED_FIELDS) -> bytes:
     """Was signiert wird: die festen Felder, sortiert, ohne Leerraum (make_setup.py signiert genau das)."""
-    return json.dumps({k: manifest.get(k) for k in SIGNED_FIELDS}, sort_keys=True, separators=(",", ":"),
+    return json.dumps({k: manifest.get(k) for k in fields}, sort_keys=True, separators=(",", ":"),
                       ensure_ascii=False).encode("utf-8")
 
 
-def verify_signature(manifest: dict, public_key: Path = PUBLIC_KEY) -> None:
+def verify_signature(manifest: dict, public_key: Path = PUBLIC_KEY, field: str = "signature",
+                     fields: tuple = SIGNED_FIELDS) -> None:
     """Security-Review 2026-11-11: die latest.json muss vom Bauenden signiert sein — wer den Server oder die Leitung
     übernimmt, kann sonst Datei und Prüfsumme gleich mit austauschen."""
     import base64
@@ -107,7 +112,7 @@ def verify_signature(manifest: dict, public_key: Path = PUBLIC_KEY) -> None:
 
     try:
         key = load_pem_public_key(public_key.read_bytes())
-        key.verify(base64.b64decode(str(manifest.get("signature") or ""), validate=True), canonical(manifest))
+        key.verify(base64.b64decode(str(manifest.get(field) or ""), validate=True), canonical(manifest, fields))
     except (OSError, ValueError, TypeError, InvalidSignature) as exc:
         raise UpdateError("Die latest.json ist nicht gültig signiert — nichts geladen.") from exc
 
@@ -139,6 +144,18 @@ def fetch_manifest(url: str, get=requests.get, public_key: Path = PUBLIC_KEY) ->
     return data
 
 
+def _names_previous(settings: dict, latest: dict, previous: dict, build: str, public_key: Path) -> bool:
+    """Security-Review 2026-11-21: zurück nur von der neuesten Version aus und nur zu dem Build, den ihre latest.json
+    unter der zweiten Signatur als Vorgänger nennt. Sonst könnte, wer den Server übernimmt, jede alte signierte
+    Version als Vorversion anbieten."""
+    try:
+        verify_signature(latest, public_key=public_key, field="link_signature", fields=LINK_FIELDS)
+    except UpdateError:
+        return False
+    return latest["build"] == build and latest.get("channel") == channel(settings) \
+        and previous["build"] == latest.get("previous_build") and previous["build"] < build
+
+
 def check(settings: dict, root: Path = PROJECT_ROOT, get=requests.get, public_key: Path = PUBLIC_KEY) -> dict:
     current = installed(root)
     info = {"type": "update_info", "configured": bool(update_url(settings)), "setup_install": bool(current),
@@ -160,7 +177,7 @@ def check(settings: dict, root: Path = PROJECT_ROOT, get=requests.get, public_ke
     info["available"] = latest["build"] > build
     try:
         previous = fetch_manifest(manifest_url(settings, previous=True), get=get, public_key=public_key)
-        info["previous"] = previous if previous["build"] < build else None
+        info["previous"] = previous if _names_previous(settings, latest, previous, build, public_key) else None
     except (UpdateError, requests.RequestException):
         pass                                 # keine (gültige) Vorversion veröffentlicht: nur kein Knopf
     if info["available"] or info["previous"]:

@@ -89,10 +89,17 @@
   - Prüfung: Backend 3773 bestanden (1 übersprungen), Electron 672 von 672, Dateiscan 0 Funde, Hashes vorher und nachher gleich, logs/audit.jsonl nicht angelegt.
 - **Annahmen (Schritt 21):**
   - Die Vorversion steht in einer eigenen signierten `previous.json` neben der `latest.json`, nicht als Feld darin. So bleibt das Manifest-Format, und ältere Installationen lesen es weiter. Die alte Setup-Datei muss dafür an der Update-Adresse liegen bleiben. Hochladen bleibt deine Aufgabe.
-  - Der Kanal ist nicht Teil der Signatur. Auch ein Beta-Manifest muss mit dem Schlüssel des Bauenden signiert sein.
+  - Die erste Signatur (`signature`) deckt wie bisher nur Version, Build, Commit, Datei, Prüfsumme und Größe. Kanal und Vorgänger stehen seit dem Security-Review unter einer zweiten Signatur (`link_signature`). Geprüft werden sie nur für den Weg zurück, nicht für ein normales Update.
   - Zurück zur Vorversion lässt Dateien stehen, die nur die neuere Version hatte. Das Setup löscht beim Überinstallieren nichts. Einstellungen, Gedächtnis und Backups bleiben.
   - `update.bat` legt kein Backup an. Das macht nur das Update über Settings → Updates. Die Update-Marke schreibt auch `update.bat`.
   - Nicht gebaut: Kompatibilitätsprüfung für Erweiterungen, Änderungsnotizen, automatische Updates.
+- **Security-Review Schritt 21 (2026-11-21):**
+  - Befund (mittel): Wer die Update-Adresse übernimmt, konnte jede alte, echt signierte Version als `previous.json` hinlegen. Settings → Updates hätte sie als Vorversion angeboten, also ein Downgrade auf eine Version mit bekannten Lücken.
+  - Behoben: `tools/make_setup.py` schreibt `channel` und `previous_build` in die neue `latest.json` und signiert sie mit einer zweiten Signatur (`link_signature`). `updater.check()` bietet die Vorversion nur an, wenn diese Signatur gültig ist, der Kanal passt, die installierte Version die neueste ist und `previous.json` genau den genannten Build enthält.
+  - Ältere Installationen lesen die neue `latest.json` weiter: Die erste Signatur ist unverändert, die neuen Felder ignorieren sie.
+  - Grenze: Wer den Server hält, kann eine alte, echte `latest.json` erneut ausliefern und so Schritt für Schritt zurückgehen. Eine Untergrenze gegen Rückschritte gibt es nicht. Zurück geht es nur von der neuesten Version aus. Builds, die vor diesem Fix gebaut wurden, haben keine zweite Signatur und bieten keinen Weg zurück.
+  - Tests: `test_updater.py` (+6, sechs Angriffsfälle), `test_setup_build.py` (+1, Vorgänger unter der zweiten Signatur).
+  - Prüfung: Backend 3780 bestanden (1 übersprungen), Electron 672 von 672, Dateiscan 0 Funde, Hashes vorher und nachher gleich, logs/audit.jsonl nicht angelegt.
 - **Bleibt offen:** PE-1 Lizenz (deine Geschäftsentscheidung), Enterprise und Government (26.1, 26.2), Linie S (zwei Wochen echte Nutzung), Update-Hosting (wo `latest.json` und die Setup-Dateien liegen).
 - **Nächster Schritt:** Auftrag erledigt. Wiederholungstest im echten Setup: zwei Builds an eine Update-Adresse legen, aktualisieren und zurückgehen.
 

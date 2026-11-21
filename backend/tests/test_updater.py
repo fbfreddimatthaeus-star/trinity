@@ -65,12 +65,14 @@ def install(tmp_path: Path, build: str = "2026-11-11T10:00:00Z") -> Path:
     return tmp_path
 
 
-def manifest(setup: bytes, sign: bool = True, **over) -> bytes:
+def manifest(setup: bytes, sign: bool = True, link_key=None, **over) -> bytes:
     data = {"version": "Beta 12.11.2026 (bbb)", "build": "2026-11-12T09:00:00Z", "commit": "bbb",
             "file": "Trinity-Setup-2026-11-12.exe", "sha256": hashlib.sha256(setup).hexdigest(), "size": len(setup)}
     data.update(over)
     if sign:
         data["signature"] = base64.b64encode(KEY.sign(updater.canonical(data))).decode("ascii")
+    if link_key:                               # Security-Review 2026-11-21: zweite Signatur (make_setup.write_manifest)
+        data["link_signature"] = base64.b64encode(link_key.sign(updater.canonical(data, updater.LINK_FIELDS))).decode()
     return json.dumps(data).encode("utf-8")
 
 
@@ -198,9 +200,18 @@ def test_the_beta_channel_reads_latest_beta_json_and_unknown_channels_stay_stabl
     assert updater.manifest_url({"update": {"url": BASE, "channel": "beta"}}, previous=True).endswith("/previous-beta.json")
 
 
+CURRENT = "2026-11-12T09:00:00Z"
+ANCIENT = {"version": "Beta 01.10.2026 (yyy)", "build": "2026-10-01T08:00:00Z", "file": "Trinity-Setup-2026-10-01.exe"}
+
+
+def linked(build: str = CURRENT, key=KEY, **over) -> bytes:
+    """latest.json eines neuen Builds: nennt Kanal und Vorgänger unter der zweiten Signatur."""
+    return manifest(b"MZ", build=build, link_key=key, **({"channel": "stable", "previous_build": OLD["build"]} | over))
+
+
 def test_the_previous_version_is_offered_only_when_it_is_older_and_signed(tmp_path, pub):
-    current = "2026-11-12T09:00:00Z"
-    get, _ = server({BASE: manifest(b"MZ", build=current), PREVIOUS: manifest(b"MZ alt", **OLD)})
+    current = CURRENT
+    get, _ = server({BASE: linked(), PREVIOUS: manifest(b"MZ alt", **OLD)})
     info = updater.check({"update": {"url": BASE}}, root=install(tmp_path, current), get=get, public_key=pub)
     assert not info["available"] and info["previous"]["version"] == OLD["version"] and info["error"] is None
     # nicht älter als die Installation, unsigniert oder gar nicht veröffentlicht: kein Knopf, kein Fehler
@@ -209,6 +220,25 @@ def test_the_previous_version_is_offered_only_when_it_is_older_and_signed(tmp_pa
         get, _ = server(files)
         info = updater.check({"update": {"url": BASE}}, root=install(tmp_path, current), get=get, public_key=pub)
         assert info["previous"] is None and info["error"] is None
+    # ältere Installationen prüfen weiter nur die erste Signatur, die zweite ändert sie nicht
+    updater.verify_signature(json.loads(linked()), public_key=pub)
+
+
+# Security-Review 2026-11-21: wer den Server übernimmt, darf keine beliebige alte Version als Vorversion anbieten
+@pytest.mark.parametrize("files, root_build", [
+    ({BASE: linked(), PREVIOUS: manifest(b"MZ uralt", **ANCIENT)}, CURRENT),                 # nicht der genannte
+    ({BASE: manifest(b"MZ", build=CURRENT, channel="stable", previous_build=OLD["build"]),
+      PREVIOUS: manifest(b"MZ alt", **OLD)}, CURRENT),                                       # ohne zweite Signatur
+    ({BASE: linked(key=Ed25519PrivateKey.generate()), PREVIOUS: manifest(b"MZ alt", **OLD)}, CURRENT),  # fremder Schlüssel
+    ({BASE: linked(channel="beta"), PREVIOUS: manifest(b"MZ alt", **OLD)}, CURRENT),          # anderer Kanal
+    ({BASE: linked(), PREVIOUS: manifest(b"MZ alt", **OLD)}, "2026-11-11T10:00:00Z"),          # nicht die neueste
+    ({BASE: linked(OLD["build"], previous_build=ANCIENT["build"]),
+      PREVIOUS: manifest(b"MZ uralt", **ANCIENT)}, CURRENT),                                 # alte latest.json
+], ids=["nicht-genannt", "ohne-zweite-signatur", "fremder-schluessel", "anderer-kanal", "nicht-neueste", "alte-latest"])
+def test_only_the_build_the_latest_names_can_be_the_previous_version(tmp_path, pub, files, root_build):
+    get, _ = server(files)
+    info = updater.check({"update": {"url": BASE}}, root=install(tmp_path, root_build), get=get, public_key=pub)
+    assert info["previous"] is None
 
 
 def test_the_license_is_named_even_without_a_setup_install(tmp_path):

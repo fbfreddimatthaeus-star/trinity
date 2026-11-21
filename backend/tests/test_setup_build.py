@@ -263,3 +263,36 @@ def test_a_new_build_keeps_the_old_manifest_as_previous_json(tmp_path):
     beta = tmp_path / "latest-beta.json"
     beta.write_text(json.dumps({"file": "Trinity-Setup-2026-11-11-beta.exe"}), encoding="utf-8")
     assert make_setup.keep_previous(beta, "Trinity-Setup-2026-11-12-beta.exe") == tmp_path / "previous-beta.json"
+
+
+# Security-Review 2026-11-21: die neue latest.json nennt ihren Vorgänger unter einer zweiten Signatur
+def test_the_new_manifest_names_its_previous_build_under_a_second_signature(tmp_path, monkeypatch):
+    import functools
+    import json
+
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    from backend.services import updater
+
+    key = Ed25519PrivateKey.generate()
+    (tmp_path / "k.pem").write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                                       serialization.NoEncryption()))
+    pub = tmp_path / "k.pub"
+    pub.write_bytes(key.public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo))
+    verify = updater.verify_signature
+    monkeypatch.setattr(make_setup, "SIGNING_KEY", tmp_path / "k.pem")
+    monkeypatch.setattr(updater, "verify_signature", functools.partial(verify, public_key=pub))
+    old, new = tmp_path / "Trinity-Setup-2026-11-11.exe", tmp_path / "Trinity-Setup-2026-11-12.exe"
+    old.write_bytes(b"MZ alt")
+    new.write_bytes(b"MZ neu")
+    first = json.loads(make_setup.write_manifest(old, "Beta 11.11.2026 (aaa)", "b1", "aaa").read_text(encoding="utf-8"))
+    assert first["previous_build"] is None and first["channel"] == "stable"
+    latest = json.loads(make_setup.write_manifest(new, "Beta 12.11.2026 (bbb)", "b2", "bbb").read_text(encoding="utf-8"))
+    assert latest["previous_build"] == "b1"
+    assert json.loads((tmp_path / "previous.json").read_text(encoding="utf-8"))["build"] == "b1"
+    verify(latest, public_key=pub)
+    verify(latest, public_key=pub, field="link_signature", fields=updater.LINK_FIELDS)
+    # am selben Tag noch einmal gebaut: die Setup-Datei ist dieselbe, der Vorgänger bleibt b1
+    again = json.loads(make_setup.write_manifest(new, "Beta 12.11.2026 (ccc)", "b3", "ccc").read_text(encoding="utf-8"))
+    assert again["previous_build"] == "b1"
