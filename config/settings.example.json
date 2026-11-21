@@ -280,6 +280,10 @@
     "enabled": true,
     "sources": []
   },
+  "personal_learning": {
+    "enabled": true,
+    "llm_timeout_seconds": 120
+  },
   "goal_engine": {
     "enabled": true,
     "review_interval_hours": 24,

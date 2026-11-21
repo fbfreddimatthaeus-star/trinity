@@ -84,6 +84,7 @@ from backend.services.model_router import ModelRouter, interactive_turn
 from backend.services.presence_service import PresenceService, halt_command
 from backend.services.decision_record import DecisionRecords
 from backend.services.knowledge_center import KnowledgeCenter
+from backend.services.personal_learning import PersonalLearning
 from backend.services.proactive_agent import ProactiveAgent
 from backend.services.projection_service import ProjectionService
 from backend.services.projection_service import problem_text as projection_problem
@@ -522,6 +523,10 @@ PANEL_WS_HANDLERS = {
     "knowledge_scan": "_ws_knowledge_scan",
     "knowledge_search": "_ws_knowledge_search",
     "knowledge_open": "_ws_knowledge_open",
+    # 2026-11-22 — Lernen für den Nutzer (Zieldatei 41): Lernprofil, Plan, Karten mit Wiederholung, Vorschläge
+    "learning_get": "_ws_learning_get",
+    "learning_update": "_ws_learning_update",
+    "learning_propose": "_ws_learning_propose",
     # 2026-11-11 — Git bei Bedarf für die Selbstentwicklung in der Setup-Installation (git_tools.py)
     "git_status": "_ws_git_status",
     "git_install": "_ws_git_install",
@@ -948,6 +953,8 @@ class TrinityCore:
         # Zieldatei 40 (2026-11-21): Wissenszentrale — Quellen nur auf ausdrücklichen Wunsch, kein Einlesen beim Start
         self.knowledge = KnowledgeCenter(settings, self.memory.vault_path, context_fn=lambda: self.context)
         self.orchestrator.knowledge = self.knowledge
+        self.learning = PersonalLearning(settings, self.memory, self.router, context_fn=lambda: self.context)
+        self.orchestrator.learning = self.learning
         self.proactive_agent = ProactiveAgent(
             settings, self.budget_guard, memory_service=self.memory, goal_agent=self.goal_agent,
             decision_records=self.decision_records,
@@ -2699,7 +2706,7 @@ class TrinityCore:
     # Befehle mit eigener Rückmeldung — dort gibt es nichts nachzuzeigen (project/stage/image_gen projizieren selbst)
     AUTO_PROJECT_SKIP_INTENTS = frozenset({
         "project", "stage", "image_gen", "builder", "windows", "self_dev", "challenge", "remember", "goal", "learn",
-        "deep", "task_control", "decision_record", "knowledge",
+        "deep", "task_control", "decision_record", "knowledge", "learning",
     })
     _IMAGE_NAME_RE = re.compile(r"\.(?:png|jpe?g|webp|gif)$", re.IGNORECASE)
 
@@ -5459,6 +5466,25 @@ class TrinityCore:
             "Im Explorer markiert — Programme und Skripte öffnet Trinity nicht direkt." if ok else
             "Die Datei lässt sich nicht öffnen (nicht mehr da oder nicht mehr freigegeben).")
         await self._reply(ws, {"type": "knowledge_opened", "ok": bool(ok), "message": message})
+
+    # --- Lernen für den Nutzer (Zieldatei 41, PROTOTYP 2026-11-22) ------------------------------------
+    async def _learning_info(self, ws, reply_type: str = "learning_info", **extra) -> None:
+        info = await self._in_executor(self.learning.info)
+        await self._reply(ws, {"type": reply_type, **info, **extra})
+
+    async def _ws_learning_get(self, ws, data) -> None:  # noqa: ARG002
+        await self._learning_info(ws)
+
+    async def _ws_learning_update(self, ws, data) -> None:
+        """Panel-Änderung: Profil, Plan, Karten, Selbstbewertung, Vorschlag übernehmen/verwerfen, Lernziel löschen."""
+        result = await self._in_executor(self.learning.apply, data)
+        await self._learning_info(ws, "learning_saved", ok=bool(result.get("ok")), message=result.get("message", ""),
+                                  created=result.get("id", ""))
+
+    async def _ws_learning_propose(self, ws, data) -> None:
+        """Vorschläge nur auf Wunsch, vom lokalen Modell — sie bleiben unbestätigt, bis der Nutzer sie übernimmt."""
+        result = await self._in_executor(self.learning.propose, data.get("id"), data.get("kind"))
+        await self._learning_info(ws, "learning_saved", ok=bool(result.get("ok")), message=result.get("message", ""))
 
     # 2026-11-11 (Nutzer-Entscheidung „Git bei Bedarf laden“): Settings → Selbstentwicklung
     async def _ws_git_status(self, ws, data) -> None:  # noqa: ARG002

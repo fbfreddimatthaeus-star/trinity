@@ -264,7 +264,31 @@
     - Die Prüfung auf eine vorhandene Vektor-Datei suchte den falschen Dateinamen. Behoben.
     - Neu-Einlesen löschte die gerade geschriebenen Vektoren eines geänderten Dokuments wieder (falsche Reihenfolge). Gefunden durch den Test zur Suche nach Bedeutung, behoben.
     - `test_proactive_set_validates_and_applies_live` (Schritt 4) schlug nach 23 Uhr fehl, weil die Test-Ruhezeit 23:00–07:00 griff. Der Test prüft jetzt mit fester Mittagszeit.
-- **Nächster Schritt:** Schritt 10, Lernen für den Nutzer (41): Lernprofil, Wiederholung in Abständen, Selbsttests mit Bewertung durch den Nutzer.
+- **Schritt 10, Lernen für den Nutzer (41), PROTOTYP:**
+  - Neu: `backend/services/personal_learning.py`, abgelegt in `Lernen/<id>/meta.json` und `lernziel.md`.
+    - Nur im Kontext Personal. Je Lernziel gibt es ein Lernprofil mit Themen, bestätigtem Vorwissen, Lernformen, offenen Fragen und Zeitrahmen.
+    - Plan zum Abhaken. Ein abgehakter Schritt bekommt das Datum.
+    - Lernkarten mit Wiederholung in Abständen (Leitner-Kästen 1, 2, 4, 8, 16 und 32 Tage). „gewusst“ rückt einen Kasten weiter, „teilweise“ bleibt im Kasten, „nicht gewusst“ fällt zurück auf Kasten 1.
+    - Die Abfrage bewertet nur der Nutzer selbst. Sie ist als „Selbsteinschätzung, keine Bewertung deines Könnens“ beschriftet.
+    - Der Fortschritt zählt nur Selbstbewertungen und abgehakte Schritte. Ohne beides steht dort „noch kein Beleg“, nie eine geschätzte Zahl (45.5).
+    - Vorschläge für Plan und Karten kommen nur auf Knopfdruck, vom lokalen Modell. Sie heißen „Vorschlag (Trinity, unbestätigt)“ und zählen erst, wenn der Nutzer sie übernimmt. Karten vom Modell tragen als Quelle „Vorschlag von Trinity, ohne Quelle — bitte prüfen“.
+    - Löschen verschiebt das Lernziel nach `Lernen/.trash`, nichts geht verloren.
+    - Lernziele gehören zum aktiven Lebensbereich (37), wie Fakten und Entscheidungs-Akten.
+  - Panel „Lernen“ (neuer Knopf in der Leiste): Lernziele anlegen, Profil, Plan, Karten, Abfrage (erst die Frage, Antwort auf Klick, dann Selbstbewertung), Vorschläge übernehmen oder verwerfen, Löschen mit Rückfrage.
+  - Chat: „Neues Lernziel: …“, „Was soll ich heute wiederholen?“ und „Welche Lernziele habe ich?“. Lerninhalte kommen nie in den Gesprächskontext (CLAUDE.md, Kontext-Aufbau).
+  - Tests:
+    - Neu: `backend/tests/test_learning_41.py` mit 48 Tests und `electron/test/learning.test.js` mit 5 Tests, grün.
+    - Electron 695/695.
+    - Volle Backend-Suite: 4025 bestanden, 1 übersprungen.
+    - Dateiscan 0 Funde. Hashes von `settings.json`, `interactions.json` und der Fakten-Datei unverändert. Im echten Vault gibt es keinen Ordner `Lernen`.
+  - Gefundener Fehler (eigener Entwurf): Dem neuen Panel fehlte der Hilfetext. Der Hilfe-Test hat das gemeldet. Ergänzt.
+  - Nicht gebaut und Annahmen:
+    - Die Befehle im Chat gibt es nur auf Deutsch.
+    - Den Text einer Karte kann man nicht ändern, nur die Karte entfernen und neu anlegen.
+    - Material gliedern und Dinge anders erklären läuft über den normalen Chat, nicht über das Panel.
+    - Keine Erinnerung an fällige Karten von sich aus.
+    - Lädt das Panel neu, gehen noch nicht gespeicherte Eingaben verloren.
+- **Nächster Schritt:** Schritt 11, Zeitleiste, Versionen und Szenarien (43).
 
 ## Stand 2026-11-21, siebter Auftrag (Rest der Zieldatei)
 

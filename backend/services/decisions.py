@@ -634,6 +634,57 @@ class DecisionDraft(BaseModel):
         }
 
 
+class LearningCardDraft(BaseModel):
+    """Eine vorgeschlagene Lernkarte (Zieldatei 41, Trinity Personal, Schritt 10)."""
+
+    front: str
+    back: str
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize(cls, data: Any) -> Any:
+        data = _null_to_empty(data)
+        if isinstance(data, dict):
+            data = {"front": " ".join(str(data.get("front") or "").split())[:240],
+                    "back": " ".join(str(data.get("back") or "").split())[:500]}
+        return data
+
+
+class LearningProposal(BaseModel):
+    """Vorschlag für Plan-Schritte oder Lernkarten (Zieldatei 41). Bewusst ohne Feld für Niveau, Bewertung oder
+    Prüfungsanforderungen — das Modell kann so etwas gar nicht abliefern (41.2/41.3)."""
+
+    steps: list[str] = Field(default_factory=list)
+    cards: list[LearningCardDraft] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize(cls, data: Any) -> Any:
+        data = _null_to_empty(data)
+        if isinstance(data, dict):
+            data = dict(data)
+            data["steps"] = _string_list(data.get("steps"), limit=8, max_chars=200)
+            valid = []
+            for item in data.get("cards") if isinstance(data.get("cards"), list) else []:
+                try:
+                    card = LearningCardDraft.model_validate(item)
+                except ValidationError:
+                    continue
+                if card.front and card.back:
+                    valid.append(card)
+            data["cards"] = valid[:10]
+        return data
+
+    @staticmethod
+    def llm_json_schema() -> dict:
+        card = {"type": "object", "properties": {"front": {"type": "string"}, "back": {"type": "string"}},
+                "required": ["front", "back"]}
+        return {"type": "object",
+                "properties": {"steps": {"type": "array", "items": {"type": "string"}},
+                               "cards": {"type": "array", "items": card}},
+                "required": ["steps", "cards"]}
+
+
 # ----------------------------------------------------------------------
 # DecisionEngine — "kleines lokales Modell für interne Entscheidungen"
 # ----------------------------------------------------------------------

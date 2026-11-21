@@ -76,6 +76,7 @@ from backend.agents.fugu_coordinator import parse_deep_command
 from backend.agents.goal_agent import parse_goal_command
 from backend.services.decision_record import parse_decision_command
 from backend.services.knowledge_center import parse_knowledge_command
+from backend.services.personal_learning import parse_learning_command
 from backend.agents.learn_agent import duration_label, parse_learn_command
 from backend.agents.web_research_agent import extract_url
 from backend.services import language, self_optimize, user_messages
@@ -494,6 +495,10 @@ def classify_intent(text: str) -> str:
         return "chat"
     if parse_extension_wish(text) is not None:
         return "self_dev"
+    # Zieldatei 41 (2026-11-22): Lernziele des Nutzers vor dem Learn Mode — „Neues Lernziel: …“ ist kein Auftrag an
+    # Trinity, selbst zu lernen. Feste Muster, die Learn-Befehle („lerne …“, „Lernfortschritt“) bleiben unberührt.
+    if parse_learning_command(text) is not None:
+        return "learning"
     # Learn Mode zuerst: "Trinity, lerne ... in 2 Stunden" enthält sonst z.B.
     # kein Keyword, "vergiss deinen Skill" aber das remember-nahe "vergiss".
     if parse_learn_command(text) is not None:
@@ -900,6 +905,7 @@ class Orchestrator:
         self.cycle = None           # 2026-11-10 (Zieldatei 11.6): TrinityCore setzt den Tageszyklus
         self.decision_records = None  # 2026-11-21 (Zieldatei 42): TrinityCore setzt die Entscheidungs-Akten
         self.knowledge = None         # 2026-11-21 (Zieldatei 40): TrinityCore setzt die Wissenszentrale
+        self.learning = None          # 2026-11-22 (Zieldatei 41): TrinityCore setzt das Lernen für den Nutzer
         self.fugu = fugu_coordinator
         self.weather_service = weather_service       # 2026-10-29: Open-Meteo
         # 2026-10-29: Builder Projection System (Display) — ohne die Dienste gibt es handle_project nicht
@@ -1062,6 +1068,19 @@ class Orchestrator:
         except Exception as exc:  # noqa: BLE001 — Regel 4
             logger.error("Wissenszentrale fehlgeschlagen: %s", type(exc).__name__)
             msg = "Bei der Suche in deinen Dokumenten ist gerade etwas schiefgegangen."
+            return {"chat": msg, "speech": msg}
+
+    def handle_learning(self, text: str) -> dict:
+        """Zieldatei 41 (2026-11-22): Lernziel anlegen, Lernziele und fällige Karten nennen — abgefragt wird im Panel."""
+        learning = self.learning
+        if learning is None:
+            msg = "Lernziele sind auf dieser Instanz nicht eingerichtet."
+            return {"chat": msg, "speech": msg}
+        try:
+            return learning.handle_command(parse_learning_command(text) or {"action": "list"})
+        except Exception as exc:  # noqa: BLE001 — Regel 4
+            logger.error("Lernziele fehlgeschlagen: %s", type(exc).__name__)
+            msg = "Bei deinen Lernzielen ist gerade etwas schiefgegangen."
             return {"chat": msg, "speech": msg}
 
     def handle_sleep(self, text: str) -> dict:
