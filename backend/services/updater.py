@@ -23,6 +23,10 @@ Schritt 21 (27.5, 27.6, PE-6, Nutzer-Freigabe „Updater“ 2026-11-18):
   (`link_signature` über Kanal und `previous_build`) als Vorgänger nennt. Die erste Signatur bleibt wie sie war.
 - Vor dem Start des Setups schreibt `mark_pending()` auf, was installiert werden soll. Beim nächsten Start
   vergleicht `settle_pending()` das mit der VERSION-Datei: so fällt ein abgebrochenes Update auf.
+  Befund B (2026-11-22, Nutzer-Freigabe): Builds vor dem 21.11. kennen die Marke nicht. Nach einer Rückkehr auf so
+  einen Build blieb sie liegen und der nächste neue Build meldete ein falsches „nicht abgeschlossen“. Lief nach der
+  Marke ein Setup vollständig durch (Inno Setup schreibt `unins000.dat` am Ende jeder Installation neu), ist die
+  Marke veraltet und wird ohne Meldung verworfen.
 
 Schritt 22 (27.6, Nutzer-Freigabe „Updater“ 2026-11-21: täglich prüfen, nur melden):
 - Die latest.json trägt Änderungsnotizen (`notes`) und was der neue Build kennt (`compat`: Erweiterungstypen, Rechte,
@@ -329,6 +333,19 @@ def mark_pending(target: dict, backup: str = "", root: Path = PROJECT_ROOT) -> N
                                ensure_ascii=False), encoding="utf-8")
 
 
+def _setup_finished_after(started, root: Path) -> bool:
+    """Lief nach `started` (UTC aus mark_pending) ein Setup vollständig durch? Inno Setup schreibt die
+    Deinstallations-Datei `unins000.dat` am Ende jeder Installation neu, ein abgebrochenes Setup nicht.
+    Im Entwickler-Ordner gibt es sie nicht: dann False, die Meldung bleibt wie bisher."""
+    from datetime import datetime, timezone
+
+    try:
+        when = datetime.strptime(str(started), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+        return any(p.stat().st_mtime > when for p in root.glob("unins*.dat"))
+    except (OSError, ValueError):
+        return False
+
+
 def settle_pending(root: Path = PROJECT_ROOT) -> dict | None:
     """Beim Start (main.announce_startup_problems): lief das letzte Update durch? None, wenn keins anstand.
     Die Marke wird danach gelöscht, die Meldung kommt einmal."""
@@ -346,6 +363,9 @@ def settle_pending(root: Path = PROJECT_ROOT) -> dict | None:
         logger.warning("Update-Marke nicht gelöscht: %s", exc)
     now = installed(root)
     ok = bool(data.get("build")) and str(now.get("build") or "") == str(data.get("build"))
+    if not ok and _setup_finished_after(data.get("started"), root):
+        logger.info("Update-Marke veraltet (danach lief ein Setup durch), verworfen.")
+        return None
     if ok:
         message = f"Update installiert: Trinity {data.get('version') or now.get('version') or ''}."
     else:

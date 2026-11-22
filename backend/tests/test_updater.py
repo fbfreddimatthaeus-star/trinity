@@ -265,6 +265,31 @@ def test_the_pending_marker_tells_a_finished_from_an_aborted_update(tmp_path):
     assert updater.settle_pending(root)["ok"] is False                          # unlesbar: melden, nie abstürzen
 
 
+def test_a_stale_marker_from_a_build_without_markers_is_dropped(tmp_path):
+    """Befund B (2026-11-22): Rückkehr 21.11 → 17.11 schreibt die Marke, 17.11 kennt sie nicht. Danach wieder
+    21.11 per Setup: keine falsche Meldung „nicht abgeschlossen“. Ohne Setup danach bleibt die Meldung."""
+    import calendar
+    import os
+    import time
+
+    root = install(tmp_path, "2026-11-21T10:00:00Z")
+    old = {"build": "2026-11-17T10:00:00Z", "version": "Beta 17.11.2026 (alt)"}
+    updater.mark_pending(old, root=root)
+    started = json.loads((root / "memory" / "update_pending.json").read_text(encoding="utf-8"))["started"]
+    uninst = root / "unins000.dat"
+    uninst.write_bytes(b"x")
+    os.utime(uninst, (1_000_000_000, 1_000_000_000))                             # Setup davor: Marke gilt
+    failed = updater.settle_pending(root)
+    assert failed and not failed["ok"] and "nicht abgeschlossen" in failed["message"]
+    updater.mark_pending(old, root=root)
+    when = calendar.timegm(time.strptime(started, "%Y-%m-%dT%H:%M:%SZ"))
+    os.utime(uninst, (when + 60, when + 60))                                     # Setup lief danach durch
+    assert updater.settle_pending(root) is None
+    assert not (root / "memory" / "update_pending.json").exists()
+    updater.mark_pending({"build": "2026-11-21T10:00:00Z", "version": "Beta 21.11.2026"}, root=root)
+    assert updater.settle_pending(root)["ok"] is True                           # Erfolg meldet weiter
+
+
 def test_update_bat_marks_the_update_before_the_setup_starts(tmp_path, monkeypatch, capsys):
     from backend.services import config
 

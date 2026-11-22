@@ -218,6 +218,43 @@ def test_setup_script_spares_the_uninstaller_and_warns_before_overwriting_own_ch
     assert "own_core_changes.txt" in prepare and prepare.index("own_core_changes.txt") < prepare.index("StopTrinity(")
 
 
+def test_setup_prunes_old_program_files_only_after_copying_and_never_user_data(tmp_path):
+    """Befund A (2026-11-22): nach der Rückkehr 21.11 → 17.11 blieben 34 Dateien nur aus 21.11 liegen. Aufgeräumt
+    wird erst nach dem Kopieren ([Run], nicht [InstallDelete]): ein abgebrochenes Setup lässt die alte Version stehen."""
+    from backend.services import setup_prune
+
+    iss = (ROOT / "tools" / "setup" / "trinity.iss").read_text(encoding="utf-8")
+    assert "[InstallDelete]" not in iss
+    run = iss.split("[Run]", 1)[1].split("[Code]", 1)[0]
+    assert run.index("-m backend.services.setup_prune") < run.index("optional_packages")
+    assert "setup_prune.write_list(app)" in (ROOT / "tools" / "make_setup.py").read_text(encoding="utf-8")
+
+    def put(rel, text="x"):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+
+    new = ["backend/main.py", "backend/services/a.py", "tools/setup/trinity.iss", "electron/main.js",
+           "electron/renderer/index.html", "electron/test/a.test.js"]
+    for rel in new:
+        put(rel)
+    setup_prune.write_list(tmp_path)                                            # so baut make_setup.py die Liste
+    old = ["backend/services/policy_engine.py", "backend/services/model_catalog.json", "electron/old.js",
+           "electron/renderer/panel-old.js", "tools/alt/x.py"]
+    user = ["memory/update_pending.json", "config/settings.json", "logs/a.log", "extensions/e/manifest.json",
+            ".git/HEAD", "electron/assets/voices/reference.wav", "python/python.exe", "VERSION",
+            "backend/services/__pycache__/a.cpython-311.pyc", "electron/node_modules/x/index.js"]
+    for rel in old + user:
+        put(rel)
+    assert sorted(setup_prune.prune(tmp_path)) == sorted(old)
+    assert all((tmp_path / rel).exists() for rel in new + user)
+    assert not (tmp_path / "tools" / "alt").exists()                            # leer gewordener Ordner
+    (tmp_path / setup_prune.LIST).write_text("backend/main.py\n", encoding="utf-8")   # kaputte Liste
+    put("backend/neu.py")
+    assert setup_prune.prune(tmp_path) == [] and (tmp_path / "backend" / "neu.py").exists()
+    (tmp_path / setup_prune.LIST).unlink()                                      # Entwickler-Ordner: keine Liste
+    assert setup_prune.prune(tmp_path) == []
+
+
 def test_two_answers_never_speak_at_the_same_time():
     """2026-11-12 (Probe-Installation): zwei Sprachausgaben mit zwei Mikrofon-Wächtern zugleich = Absturz in PortAudio."""
     import threading

@@ -74,6 +74,9 @@ Name: "{autodesktop}\Trinity"; Filename: "{app}\python\pythonw.exe"; Parameters:
 Root: HKCU; Subkey: "Environment"; ValueType: expandsz; ValueName: "Path"; ValueData: "{olddata};{app}"; Check: NeedsAddPath(ExpandConstant('{app}')); Tasks: addtopath
 
 [Run]
+; Befund A (2026-11-22, Nutzer-Freigabe): Programmdateien, die nur die vorige Version hatte, erst nach dem vollständigen
+; Kopieren wegräumen — bricht das Setup vorher ab, bleibt die alte Version lauffähig (backend/services/setup_prune.py)
+Filename: "{app}\python\python.exe"; Parameters: "-E -s -m backend.services.setup_prune"; WorkingDir: "{app}"; StatusMsg: "Räume alte Programmdateien auf …"; Flags: runhidden waituntilterminated
 ; -E -s: keine PYTHON*-Variablen und keine Benutzer-Pakete des PCs; scheitert der Download, läuft Trinity ohne das Paket
 Filename: "{app}\python\python.exe"; Parameters: "-E -s -m backend.services.optional_packages install kokoro"; WorkingDir: "{app}"; StatusMsg: "Lade die englische kokoro-Stimme (ca. 350 MB) …"; Flags: runhidden waituntilterminated; Tasks: opt_kokoro
 Filename: "{app}\python\python.exe"; Parameters: "-E -s -m backend.services.optional_packages install video"; WorkingDir: "{app}"; StatusMsg: "Lade die Video-Analyse (ca. 100 MB) …"; Flags: runhidden waituntilterminated; Tasks: opt_video

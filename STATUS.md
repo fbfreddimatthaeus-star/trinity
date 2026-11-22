@@ -4,6 +4,23 @@
 >
 > **Seit 2026-11-07 ist diese Datei ein Überblick über den aktuellen Stand** (Nutzer-Anweisung). Die ausführliche Historie vom 07.09. bis 07.11. (4.900 Zeilen, mit allen Messungen und Befunden) steht in Git: `git show 4a3882a:STATUS.md`. Neue Einträge kommen kurz unter „Verlauf“: Datum, Änderung, Tests, offen, nächster Schritt. Überholtes fliegt raus, statt sich zu stapeln.
 
+## Stand 2026-11-22, Befund A und B, Oberfläche
+
+- **Dein Auftrag:** „Behebe die fehler und schaue die oberfläche im laufenden programm an. Wenn du kannst zeig mir screenshots vom laufenden Programm“. Damit sind Setup und Updater für Befund A und B freigegeben.
+- **Befund A, alte Programmdateien bleiben nach Update oder Rückkehr liegen:**
+  - `tools/make_setup.py` schreibt beim Bauen die Liste aller Programmdateien nach `tools/setup/program_files.txt`.
+  - Neu `backend/services/setup_prune.py`: Das Setup ruft es als ersten `[Run]`-Eintrag auf, also erst nachdem alle Dateien kopiert sind. Bricht das Setup vorher ab, bleibt die alte Version vollständig stehen.
+  - Kein `[InstallDelete]`. Inno löscht dort vor dem Kopieren und kann bei Abbruch nichts zurückholen.
+  - Gelöscht wird nur unter `backend`, `tools`, `electron/renderer`, `electron/test` und `electron/*.js`, was nicht in der Liste steht. Nie `memory`, `config`, `logs`, `extensions`, `.git`, `python`, eigene Stimm-Dateien oder `node_modules`.
+  - Ohne Liste (Entwickler-Ordner, alte Builds) oder mit kaputter Liste löscht es nichts.
+- **Befund B, falsche Meldung nach erfolgreichem Update:**
+  - Builds vor dem 21.11. schreiben keine Update-Marke. Eine alte Marke blieb deshalb liegen und meldete beim nächsten Start ein fehlgeschlagenes Update.
+  - `updater.settle_pending` verwirft die Marke jetzt, wenn danach ein Setup vollständig durchlief. Den Beleg liefert `unins*.dat`, das Inno am Ende jedes erfolgreichen Setups neu schreibt.
+  - Ein abgebrochenes Setup ändert `unins*.dat` nicht, dann bleibt die echte Meldung.
+- **Tests:** Volle Backend-Suite 4084 passed, 1 skipped. Neu sind `test_setup_prunes_old_program_files_only_after_copying_and_never_user_data` und `test_a_stale_marker_from_a_build_without_markers_is_dropped`. Electron 709/709. Dateiscan 0 Funde. Hashes von `settings.json`, `interactions.json` und der Fakten-Datei unverändert.
+- **Grenzen:** Beides wirkt erst, wenn ein neuer Build installiert ist. Eine Rückkehr auf die Builds vom 17.11. oder 21.11. lässt weiter Dateien liegen, weil diese Builds noch keine Liste haben.
+- **Nächster Schritt:** Oberfläche im Sandkasten ansehen (Screenshots), danach neuen Setup bauen und A und B im Probe-Ordner real prüfen.
+
 ## Stand 2026-11-21, achter Auftrag (Trinity Personal, Zieldatei 35–45)
 
 - **Dein Auftrag:** „lies die zieldatei, STATUS.md und plane wie du die restlichen punkte umsetzt, stelle bei unklarheiten fragen“, danach „weiter“.

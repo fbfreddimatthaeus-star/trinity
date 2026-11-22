@@ -31,7 +31,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from backend.services import piper_voices  # noqa: E402
+from backend.services import piper_voices, setup_prune  # noqa: E402
 from tools.make_portable import CACHE_SKIP, PYTHON_SKIP, _git_archive, _long  # noqa: E402
 
 BUILD = ROOT.parent / "trinity-build"
@@ -284,6 +284,7 @@ def build(stage: Path, out: Path, iscc: Path, log=print, github: bool = False, c
     version, numeric, built, commit = _version()
     (app / "VERSION").write_text(json.dumps({"version": version, "build": built, "commit": commit},
                                             ensure_ascii=False), encoding="utf-8")
+    setup_prune.write_list(app)       # Befund A: das Setup räumt danach weg, was nicht in dieser Liste steht
     _check_paths(app, log)
     log(f"   Programmordner: {_size(app) / 1e9:.2f} GB")
     log("8/8 Setup-Datei (Inno Setup) ...")
