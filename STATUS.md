@@ -4,6 +4,21 @@
 >
 > **Seit 2026-11-07 ist diese Datei ein Überblick über den aktuellen Stand** (Nutzer-Anweisung). Die ausführliche Historie vom 07.09. bis 07.11. (4.900 Zeilen, mit allen Messungen und Befunden) steht in Git: `git show 4a3882a:STATUS.md`. Neue Einträge kommen kurz unter „Verlauf“: Datum, Änderung, Tests, offen, nächster Schritt. Überholtes fliegt raus, statt sich zu stapeln.
 
+## Stand 2026-11-22, Setup 22.11. als GitHub-Release
+
+- **Auftrag:** „update jetzt die setup datei, auch auf github“. Von der Zieldatei ist alles umgesetzt, was ich bauen kann. Offen bleibt nur, was du oder echte Nutzung schließen: PE-1 Lizenz, Update-Hosting, Linie S (zwei Wochen echte Nutzung), Gmail und Hand-Tracking (beide nicht Teil von 1.0).
+- **Build:** `tools/make_setup.py --github` nach `C:\Users\Frederik\trinity-build\out`, Commit c2c068c, Version „Beta 22.11.2026 (c2c068c)“, `Trinity-Setup-2026-11-22.exe` 2,44 GB (SHA-256 `2d1076ed054d5726…`). Die signierte `latest.json` hat 20 Änderungsnotizen; `previous.json` nennt 17.11. (0233fbb), die Rückkehr zur Vorversion geht also.
+- **Programmstand:** gleich dem real geprüften Probe-Build 1db15f3 (Befund A und B, Abschnitt unten), seither hat sich nur STATUS.md geändert.
+- **GitHub-Release `setup-2026-11-22`:** https://github.com/fbfreddimatthaeus-star/trinity/releases/tag/setup-2026-11-22, Ziel c2c068c, Text im Format von 17.11. mit den Neuerungen seither (Trinity Personal als Prototyp gekennzeichnet). Drei Dateien, Größe und SHA-256 auf GitHub gleich den lokalen:
+  - `Trinity-Setup-2026-11-22.exe` 4.757.989 Byte (`4cf53f7c315d99c0…`)
+  - `Trinity-Setup-2026-11-22-1.bin` 1.995.241.984 Byte (`7b17c4f844f73135…`)
+  - `Trinity-Setup-2026-11-22-2.bin` 442.890.117 Byte (`0419ad5fcf0fcf40…`)
+  - `latest.json` liegt nicht im Release (Repo privat, der Updater lädt eine einzelne Datei).
+- **Befund:** Der erste Upload und die erste Backend-Suite wurden bei knappem Arbeitsspeicher beendet (Claude Code beendet dann Hintergrundprozesse). Auf deine Freigabe nacheinander neu: Der Upload hat den halben Teil ersetzt, die Suite lief im Vordergrund.
+- **Tests:** Backend 4084 grün, 1 übersprungen; Electron 709/709; Dateiscan 0 Funde; Hashes von settings.json, interactions.json und Faktendatei unverändert.
+- **Nicht geprüft:** eine Installation aus den drei GitHub-Teilen. ISCC baut die Teile aus derselben Skriptdatei und bricht bei Fehlern ab; die Prüfsummen stimmen.
+- **Nächster Schritt:** Auf deine Anweisung. Merge nach `main` nur, wenn du ihn ausdrücklich willst. Sonst: Trinity im Alltag nutzen (Linie S braucht zwei Wochen) und Befunde melden.
+
 ## Stand 2026-11-22, Befund A und B, Oberfläche
 
 - **Dein Auftrag:** „Behebe die fehler und schaue die oberfläche im laufenden programm an. Wenn du kannst zeig mir screenshots vom laufenden Programm“. Damit sind Setup und Updater für Befund A und B freigegeben.
