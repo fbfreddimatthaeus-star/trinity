@@ -197,6 +197,17 @@ Führe die Datei per **Doppelklick** aus, oder tippe `.\install.bat` (mit Punkt 
   - Vor dem Aktivieren zeigt das Panel Beschreibung, Herkunft und Rechte. Netz- und Datenzugriffe gibt es nicht.
   - Ändert sich eine Erweiterung, ist sie aus, bis du sie neu freigibst. Löschen verschiebt sie nach `extensions\.trash\`.
   - Eingebaute Befehle gehen immer vor. Abschalten: `extensions.enabled: false` oder der Schalter im Settings-Panel.
+- **Trinity Personal (Prototyp, seit 2026-11-22):** Alles läuft lokal. Die Befehle im Chat gibt es nur auf Deutsch.
+  - **Fakten im Panel Memory:** Jeder Fakt hat Status, Datenklasse, Gültigkeit und Verlauf. Du kannst ihn bestätigen, ändern und mit „Zurück“ die alte Fassung holen. Löschen entfernt ihn auch aus dem Suchindex.
+  - **Lebensbereiche:** Im Panel Memory legst du Bereiche wie Familie oder Gesundheit an, neben Personal | Work wählst du den Bereich. Sitzungen und Fakten bleiben je Bereich getrennt. Ein Bereich gibt keine Rechte.
+  - **Hinweise im Panel Meldungen:** Jeder proaktive Hinweis nennt Auslöser und Grundlage. Dort stellst du Pause, Ruhezeit, Höchstzahl pro Tag und stumme Themen ein und meldest zurück: hilfreich, unnötig oder falsch.
+  - **Datenübersicht im Panel Privacy:** Speicherorte (abgeleitete Daten markiert), Übertragungen nach außen der letzten 30 Tage und aktive Freigaben mit Datum.
+  - **Entscheidungs-Akte:** „Neue Entscheidung: Soll ich …?“ legt eine Akte in `Entscheidungen/` an. „Meine Entscheidung ist: …“ trägt die Wahl mit Prüfdatum ein, Standard 90 Tage.
+  - **Ziele:** Im Panel Ziele gibt es Art (Langzeit-Ziel, Projekt, Routine), Fristen, Annahmen, Risiken, Blocker, Abschluss mit Fazit und ein Archiv.
+  - **Wissenszentrale im Panel Memory:** Ordner oder Dateien aus freigegebenen Ordnern als Quellen eintragen, einlesen und durchsuchen. Trinity liest nur, ändert und sendet nichts. Im Chat: „Durchsuche meine Dokumente nach …“.
+  - **Lernen (neues Panel):** Lernziele mit Profil, Plan und Karten zum Wiederholen in Abständen. Im Chat: „Neues Lernziel: …“ und „Was soll ich heute wiederholen?“.
+  - **Zeitleiste (neues Panel):** Ziele, Entscheidungen und Lernziele über die Zeit, sobald du diese Quellen dort freigibst. Dazu Versionen mit Vergleich und Szenarien A und B. Im Chat: „Zeig mir meine Zeitleiste“.
+  - **Zusammenhänge (neues Panel):** Welche Ziele, Entscheidungen und Lernziele zusammenhängen, jede Beziehung mit der Datei, in der sie steht. Es gilt dieselbe Freigabe wie bei der Zeitleiste.
 
   Beispiel für einen Skill (`extensions\kaffee\manifest.json` plus `skill.json`):
 
