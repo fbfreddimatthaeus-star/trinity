@@ -288,7 +288,36 @@
     - Material gliedern und Dinge anders erklären läuft über den normalen Chat, nicht über das Panel.
     - Keine Erinnerung an fällige Karten von sich aus.
     - Lädt das Panel neu, gehen noch nicht gespeicherte Eingaben verloren.
-- **Nächster Schritt:** Schritt 11, Zeitleiste, Versionen und Szenarien (43).
+- **Schritt 11, Zeitleiste, Versionen und Szenarien (43), PROTOTYP:**
+  - Neu: `backend/services/personal_timeline.py`, abgelegt in `Zeitleiste/` im Vault (alte Stände in `Zeitleiste/.versionen/`).
+    - Nur im Kontext Personal. Die drei Quellen Ziele, Entscheidungen und Lernziele sind aus, bis der Nutzer sie im Panel freigibt.
+    - Die Zeitleiste wird bei jedem Lesen aus den freigegebenen Quellen gebaut. Es gibt keinen kopierten Datenbestand und keine lückenlose Aufzeichnung.
+    - Ereignisse: Ziel angelegt, Teilziel erreicht, Status- und Prioritätswechsel, erreicht, archiviert; Entscheidung angelegt, entschieden, Ergebnis notiert; Lernziel angelegt, Lernabschnitt abgehakt. Dazu eigene Ereignisse, die der Nutzer selbst einträgt. Jedes Ereignis lässt sich ausblenden.
+    - Versionen (43.2): Ändert sich ein Ziel, eine Entscheidungs-Akte oder ein Lernziel, hält Trinity den alten und den neuen Stand fest, nur bei freigegebener Quelle. Eine Änderung in Obsidian bemerkt Trinity beim nächsten Speichern oder Öffnen des Panels und trägt sie als „erkannt“ ein.
+    - Häkchen, Karten und Erinnerungen sind kein neuer Stand, gezählt werden nur Inhalte.
+    - Zwei Stände lassen sich vergleichen (hinzu, weg, Reihenfolge, alter und neuer Wert). Versionen löschen geht nur einzeln je Eintrag, das Original bleibt.
+    - Szenarien (43.3/43.4): Rechnung mit festen Regeln für ein offenes Ziel, ohne Modell und ohne Netz. Aufwand je Teilziel und Zeit pro Woche gibt der Nutzer selbst an, ohne diese Annahmen gibt es kein Szenario.
+    - Variabel sind Umfang, Start, ein wegfallendes Teilziel (seine Nachfolger gelten dann als blockiert) und ein vorgezogenes Teilziel. Szenario A und B werden verglichen.
+    - Jede verwendete Angabe und Annahme steht beim Ergebnis, mit dem Hinweis „keine Vorhersage“. Am Ziel ändert das Szenario nichts (per Hash im Test geprüft). Gespeichert werden nur die zuletzt eingegebenen Annahmen, die der Nutzer vergessen lassen kann.
+    - Ziele, Entscheidungs-Akten und Lernziele melden neue Stände über einen Haken (`version_hook`). Ein Fehler im Haken verhindert nie das Speichern.
+    - Einstellungen: `personal_timeline.enabled`, `versions_enabled`, `scenarios_enabled`. In der Datenübersicht steht „Zeitleiste und Versionen“.
+  - Panel „Zeitleiste“ (neuer Knopf in der Leiste): Quellen freigeben, Ereignisse aus- und einblenden, eigene Ereignisse eintragen und entfernen, Stände vergleichen, Versionen löschen, Szenario A und B rechnen. Löschen und Szenarien ausschalten nur mit Rückfrage.
+  - Chat: „Zeig mir meine Zeitleiste“ und „Wie hat sich mein Ziel … verändert?“. Inhalte der Zeitleiste kommen nie in den Gesprächskontext (CLAUDE.md, Kontext-Aufbau).
+  - Tests:
+    - Neu: `backend/tests/test_timeline_43.py` mit 25 Tests und `electron/test/timeline.test.js` mit 6 Tests, grün.
+    - Electron 703/703.
+    - Volle Backend-Suite: 4073 passed, 1 skipped.
+    - Dateiscan 0 Funde. Hashes von `settings.json`, `interactions.json` und der Fakten-Datei unverändert. Im echten Vault gibt es keinen Ordner `Zeitleiste`.
+  - Gefundene Fehler (eigener Entwurf, vor dem Commit behoben):
+    - Nach dem Rechnen baute das Panel das Formular aus den alten Annahmen neu, die neue Eingabe war weg. Das Panel behält jetzt die zuletzt gerechneten Annahmen.
+    - Schlug nur Szenario B fehl, stand dort ein leeres Ende. Jetzt steht dort der Grund.
+  - Nicht gebaut und Annahmen:
+    - Sessions, Schlafberichte und Fakten sind keine Quellen der Zeitleiste. Sie würden Gesprächsinhalte in die Zeitleiste bringen.
+    - Szenarien rechnen alle offenen Teilziele gleich aufwendig, eins nach dem anderen, ohne Pausen. Das steht beim Ergebnis als Annahme.
+    - Für Routinen gibt es kein Szenario.
+    - Die Befehle im Chat gibt es nur auf Deutsch.
+    - Ein alter Stand lässt sich vergleichen, aber nicht zurückholen.
+- **Nächster Schritt:** Schritt 12, Wissensgraph, nur aus Quellen abgeleitet (36.3).
 
 ## Stand 2026-11-21, siebter Auftrag (Rest der Zieldatei)
 

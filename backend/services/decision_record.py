@@ -264,6 +264,15 @@ class DecisionRecords:
         self.router = router
         self.context_fn = context_fn or (lambda: "personal")
         self._lock = threading.Lock()
+        self.version_hook = None    # Zeitleiste (43.2), main.py setzt ihn
+
+    def _version(self, meta: dict, body: str, previous: dict | None) -> None:
+        if self.version_hook is None:
+            return
+        try:
+            self.version_hook("entscheidung", {"meta": meta, "body": body}, previous)
+        except Exception as exc:  # noqa: BLE001 — die Zeitleiste darf kein Speichern verhindern
+            logger.debug("Version der Entscheidungs-Akte nicht festgehalten: %s", exc)
 
     # --- Ablage -------------------------------------------------------
     def _root(self, create: bool = False) -> Path | None:
@@ -361,6 +370,7 @@ class DecisionRecords:
             meta = {"id": path.stem, "status": "offen", "erstellt": now.isoformat(), "bereich": self._area(),
                     "annahmen_hash": _assumption_hash(body)}
             _atomic_write(path, _join(meta, body))
+        self._version(meta, body, None)
         logger.info("Entscheidungs-Akte angelegt (%s, Entwurf: %s)", path.stem, draft is not None)
         rel = f"{FOLDER}/{path.name}"
         if draft is None:
@@ -400,7 +410,8 @@ class DecisionRecords:
             body = _set_section(body, "Deine Entscheidung", f"{choice}\n\nEntschieden am {today.isoformat()}.")
             body = _set_section(body, "Rückblick", f"Prüfen am {review.isoformat()}. Noch kein beobachtetes Ergebnis.")
             _atomic_write(record["path"], _join(meta, body))
-        stale = " Achtung: Annahmen oder Fakten haben sich seit der Einschätzung geändert." if record["stale"] else ""
+        self._version(meta, body, record)
+        stale =" Achtung: Annahmen oder Fakten haben sich seit der Einschätzung geändert." if record["stale"] else ""
         msg = (f"Notiert für „{record['question']}“: {choice}. Rückblick am {review.strftime('%d.%m.%Y')}, ich "
                f"erinnere dich dann.{stale}")
         return {"chat": msg, "speech": msg, "record": record["meta"]["id"]}
@@ -418,6 +429,7 @@ class DecisionRecords:
             planned = previous.split(".")[0] + "." if previous.startswith("Prüfen am") else ""
             body = _set_section(body, "Rückblick", f"{planned}\n\nBeobachtetes Ergebnis ({today}): {text}".strip())
             _atomic_write(record["path"], _join(meta, body))
+        self._version(meta, body, record)
         msg = f"Ergebnis zu „{record['question']}“ notiert. {REVIEW_NOTE}"
         return {"chat": msg, "speech": msg, "record": record["meta"]["id"]}
 

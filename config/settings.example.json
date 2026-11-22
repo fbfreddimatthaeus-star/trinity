@@ -284,6 +284,11 @@
     "enabled": true,
     "llm_timeout_seconds": 120
   },
+  "personal_timeline": {
+    "enabled": true,
+    "versions_enabled": true,
+    "scenarios_enabled": true
+  },
   "goal_engine": {
     "enabled": true,
     "review_interval_hours": 24,

@@ -77,6 +77,7 @@ from backend.agents.goal_agent import parse_goal_command
 from backend.services.decision_record import parse_decision_command
 from backend.services.knowledge_center import parse_knowledge_command
 from backend.services.personal_learning import parse_learning_command
+from backend.services.personal_timeline import parse_timeline_command
 from backend.agents.learn_agent import duration_label, parse_learn_command
 from backend.agents.web_research_agent import extract_url
 from backend.services import language, self_optimize, user_messages
@@ -499,6 +500,9 @@ def classify_intent(text: str) -> str:
     # Trinity, selbst zu lernen. Feste Muster, die Learn-Befehle („lerne …“, „Lernfortschritt“) bleiben unberührt.
     if parse_learning_command(text) is not None:
         return "learning"
+    # Zieldatei 43 (2026-11-22): „Zeig mir meine Zeitleiste“, „Wie hat sich mein Ziel X verändert?“ — nur mit „mein“
+    if parse_timeline_command(text) is not None:
+        return "timeline"
     # Learn Mode zuerst: "Trinity, lerne ... in 2 Stunden" enthält sonst z.B.
     # kein Keyword, "vergiss deinen Skill" aber das remember-nahe "vergiss".
     if parse_learn_command(text) is not None:
@@ -906,6 +910,7 @@ class Orchestrator:
         self.decision_records = None  # 2026-11-21 (Zieldatei 42): TrinityCore setzt die Entscheidungs-Akten
         self.knowledge = None         # 2026-11-21 (Zieldatei 40): TrinityCore setzt die Wissenszentrale
         self.learning = None          # 2026-11-22 (Zieldatei 41): TrinityCore setzt das Lernen für den Nutzer
+        self.timeline = None          # 2026-11-22 (Zieldatei 43): TrinityCore setzt die Zeitleiste
         self.fugu = fugu_coordinator
         self.weather_service = weather_service       # 2026-10-29: Open-Meteo
         # 2026-10-29: Builder Projection System (Display) — ohne die Dienste gibt es handle_project nicht
@@ -1081,6 +1086,19 @@ class Orchestrator:
         except Exception as exc:  # noqa: BLE001 — Regel 4
             logger.error("Lernziele fehlgeschlagen: %s", type(exc).__name__)
             msg = "Bei deinen Lernzielen ist gerade etwas schiefgegangen."
+            return {"chat": msg, "speech": msg}
+
+    def handle_timeline(self, text: str) -> dict:
+        """Zieldatei 43 (2026-11-22): Zeitleiste und Änderungen nennen — Szenarien und Vergleiche gibt es im Panel."""
+        timeline = self.timeline
+        if timeline is None:
+            msg = "Die Zeitleiste ist auf dieser Instanz nicht eingerichtet."
+            return {"chat": msg, "speech": msg}
+        try:
+            return timeline.handle_command(parse_timeline_command(text) or {"action": "show"})
+        except Exception as exc:  # noqa: BLE001 — Regel 4
+            logger.error("Zeitleiste fehlgeschlagen: %s", type(exc).__name__)
+            msg = "Bei deiner Zeitleiste ist gerade etwas schiefgegangen."
             return {"chat": msg, "speech": msg}
 
     def handle_sleep(self, text: str) -> dict:

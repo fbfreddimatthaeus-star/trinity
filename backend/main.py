@@ -85,6 +85,7 @@ from backend.services.presence_service import PresenceService, halt_command
 from backend.services.decision_record import DecisionRecords
 from backend.services.knowledge_center import KnowledgeCenter
 from backend.services.personal_learning import PersonalLearning
+from backend.services.personal_timeline import PersonalTimeline
 from backend.services.proactive_agent import ProactiveAgent
 from backend.services.projection_service import ProjectionService
 from backend.services.projection_service import problem_text as projection_problem
@@ -527,6 +528,11 @@ PANEL_WS_HANDLERS = {
     "learning_get": "_ws_learning_get",
     "learning_update": "_ws_learning_update",
     "learning_propose": "_ws_learning_propose",
+    # 2026-11-22 — Zeitleiste, Versionen und Szenarien (Zieldatei 43): nur Kontext Personal, Quellen aus bis freigegeben.
+    "timeline_get": "_ws_timeline_get",
+    "timeline_update": "_ws_timeline_update",
+    "timeline_compare": "_ws_timeline_compare",
+    "timeline_scenario": "_ws_timeline_scenario",
     # 2026-11-11 — Git bei Bedarf für die Selbstentwicklung in der Setup-Installation (git_tools.py)
     "git_status": "_ws_git_status",
     "git_install": "_ws_git_install",
@@ -955,6 +961,11 @@ class TrinityCore:
         self.orchestrator.knowledge = self.knowledge
         self.learning = PersonalLearning(settings, self.memory, self.router, context_fn=lambda: self.context)
         self.orchestrator.learning = self.learning
+        self.timeline = PersonalTimeline(settings, self.memory, goals=self.goal_agent, decisions=self.decision_records,
+                                         learning=self.learning, context_fn=lambda: self.context)
+        self.orchestrator.timeline = self.timeline
+        for service in (self.goal_agent, self.decision_records, self.learning):
+            service.version_hook = self.timeline.record
         self.proactive_agent = ProactiveAgent(
             settings, self.budget_guard, memory_service=self.memory, goal_agent=self.goal_agent,
             decision_records=self.decision_records,
@@ -2706,7 +2717,7 @@ class TrinityCore:
     # Befehle mit eigener Rückmeldung — dort gibt es nichts nachzuzeigen (project/stage/image_gen projizieren selbst)
     AUTO_PROJECT_SKIP_INTENTS = frozenset({
         "project", "stage", "image_gen", "builder", "windows", "self_dev", "challenge", "remember", "goal", "learn",
-        "deep", "task_control", "decision_record", "knowledge", "learning",
+        "deep", "task_control", "decision_record", "knowledge", "learning", "timeline",
     })
     _IMAGE_NAME_RE = re.compile(r"\.(?:png|jpe?g|webp|gif)$", re.IGNORECASE)
 
@@ -5485,6 +5496,30 @@ class TrinityCore:
         """Vorschläge nur auf Wunsch, vom lokalen Modell — sie bleiben unbestätigt, bis der Nutzer sie übernimmt."""
         result = await self._in_executor(self.learning.propose, data.get("id"), data.get("kind"))
         await self._learning_info(ws, "learning_saved", ok=bool(result.get("ok")), message=result.get("message", ""))
+
+    # --- Zeitleiste, Versionen, Szenarien (Zieldatei 43, PROTOTYP 2026-11-22) ------------------------
+    async def _timeline_info(self, ws, reply_type: str = "timeline_info", **extra) -> None:
+        info = await self._in_executor(self.timeline.info)
+        await self._reply(ws, {"type": reply_type, **info, **extra})
+
+    async def _ws_timeline_get(self, ws, data) -> None:  # noqa: ARG002
+        await self._timeline_info(ws)
+
+    async def _ws_timeline_update(self, ws, data) -> None:
+        """Quellen freigeben, eigene Ereignisse, ausblenden, Versionen löschen (nur einzeln), Szenarien an/aus."""
+        result = await self._in_executor(self.timeline.apply, data)
+        await self._timeline_info(ws, "timeline_saved", ok=bool(result.get("ok")), message=result.get("message", ""))
+
+    async def _ws_timeline_compare(self, ws, data) -> None:
+        result = await self._in_executor(self.timeline.compare, data.get("key"), data.get("a"), data.get("b"))
+        await self._reply(ws, {"type": "timeline_compared", **result})
+
+    async def _ws_timeline_scenario(self, ws, data) -> None:
+        """Szenario A (und B) für ein offenes Ziel — reine Rechnung, am Ziel ändert sich nichts."""
+        a = data.get("a") if isinstance(data.get("a"), dict) else {}
+        b = data.get("b") if isinstance(data.get("b"), dict) else None
+        result = await self._in_executor(self.timeline.run_scenario, data.get("id"), a, b)
+        await self._reply(ws, {"type": "timeline_scenario_result", **result})
 
     # 2026-11-11 (Nutzer-Entscheidung „Git bei Bedarf laden“): Settings → Selbstentwicklung
     async def _ws_git_status(self, ws, data) -> None:  # noqa: ARG002

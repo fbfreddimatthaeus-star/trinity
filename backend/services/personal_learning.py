@@ -242,6 +242,7 @@ class PersonalLearning:
         self.router = router
         self.context_fn = context_fn or (lambda: "personal")
         self._lock = threading.Lock()
+        self.version_hook = None    # Zeitleiste (43.2), main.py setzt ihn
 
     # --- Ablage -------------------------------------------------------
     def _root(self, create: bool = False) -> Path | None:
@@ -290,8 +291,19 @@ class PersonalLearning:
     def _save(self, goal: dict, today: date | None = None) -> None:
         folder = self._root(create=True) / goal["id"]
         folder.mkdir(exist_ok=True)
+        previous = None
+        if self.version_hook is not None:
+            try:
+                previous = json.loads((folder / "meta.json").read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                previous = None
         _atomic_write(folder / "meta.json", json.dumps(goal, ensure_ascii=False, indent=2))
         _atomic_write(folder / "lernziel.md", render(goal, self._area_label(goal.get("bereich", "")), today))
+        if self.version_hook is not None:
+            try:
+                self.version_hook("lernen", goal, previous)
+            except Exception as exc:  # noqa: BLE001 — die Zeitleiste darf kein Speichern verhindern
+                logger.debug("Version des Lernziels nicht festgehalten: %s", exc)
 
     def _guard(self) -> str | None:
         if not self.enabled:

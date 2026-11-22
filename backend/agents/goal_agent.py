@@ -314,6 +314,7 @@ class GoalAgent:
         self._lock = threading.RLock()
         self._mentioned: set[str] = set()
         self._running: set[str] = set()
+        self.version_hook = None    # Zeitleiste (43.2): hält alten und neuen Stand fest, main.py setzt ihn
 
     # ------------------------------------------------------------------
     # Kontext (Zieldatei 39.1: persönliche Ziele gehen nicht in Work über)
@@ -330,6 +331,15 @@ class GoalAgent:
 
     def visible_goals(self, include_closed: bool = True) -> list[dict]:
         return [g for g in self.list_goals(include_closed) if self._visible(g)]
+
+    def archived_goals(self) -> list[dict]:
+        """Archivierte Ziele (Ziele/.archiv), nur gelesen — für die Zeitleiste (43.1)."""
+        root = self._root()
+        archive = root / ARCHIVE_DIR if root is not None else None
+        if archive is None or not archive.is_dir():
+            return []
+        goals = [self._read_meta(p.parent) for p in sorted(archive.glob("*/meta.json"))]
+        return [g for g in goals if g is not None and self._visible(g)]
 
     # ------------------------------------------------------------------
     # Vault
@@ -385,8 +395,14 @@ class GoalAgent:
             except OSError:
                 existing = ""
         md_path.write_text(self._render_markdown(goal, existing), encoding="utf-8")
+        previous = self._read_meta(goal_dir) if self.version_hook is not None else None
         payload = {k: v for k, v in goal.items() if k != "slug"}
         (goal_dir / "meta.json").write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        if self.version_hook is not None:
+            try:
+                self.version_hook("ziel", goal, previous)
+            except Exception as exc:  # noqa: BLE001 — die Zeitleiste darf kein Speichern verhindern
+                logger.debug("Version des Ziels nicht festgehalten: %s", exc)
 
     def _render_markdown(self, goal: dict, existing: str = "") -> str:
         user_notes = _section(existing, USER_SECTION) if existing else None
