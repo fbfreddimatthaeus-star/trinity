@@ -347,3 +347,17 @@ describe("Zieldatei 30.6 — globaler Kill Switch: Knopf „Alles stoppen“", (
     assert.match(appSrc, /data\.type === "halt_state"\) \{\s*hud\?\.setHalt\(data\);/);
   });
 });
+
+describe("Drag-Regionen: nur die Titelleiste zieht das Fenster (Befund 2026-11-22)", () => {
+  // Eine Drag-Region schluckt unter Windows echte Klicks und das Mausrad. Auf html/body lag sie über allen
+  // Seitenpanels und dem Chat-Verlauf, synthetische CDP-Klicks merkten davon nichts.
+  const dragSelectors = (src) => [...withoutComments(src).matchAll(/([^{}]+)\{[^}]*-webkit-app-region:\s*drag/g)]
+    .map((m) => m[1].trim());
+  it("index.html: drag nur an .top-bar, deren Kinder sind no-drag", () => {
+    assert.deepEqual(dragSelectors(html), [".top-bar"]);
+    assert.match(html, /\.top-bar-left > \*, \.top-bar-right > \*\{-webkit-app-region:no-drag;\}/);
+  });
+  it("setup.html: drag nur am Kopf", () => {
+    assert.deepEqual(dragSelectors(setupHtml), ["header"]);
+  });
+});

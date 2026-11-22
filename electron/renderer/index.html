@@ -31,7 +31,8 @@
     width: 100%; height: 100%;
     background: #161826;
     overflow: hidden;
-    -webkit-app-region: drag;
+    /* Kein drag hier: eine Drag-Region auf dem Body schluckt echte Klicks und das Mausrad überall,
+       wo kein Kind no-drag setzt (Seitenpanels, Chat-Verlauf). Gezogen wird nur an der .top-bar. */
   }
 
   /* ============================================================

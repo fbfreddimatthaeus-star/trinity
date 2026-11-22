@@ -4,6 +4,20 @@
 >
 > **Seit 2026-11-07 ist diese Datei ein Überblick über den aktuellen Stand** (Nutzer-Anweisung). Die ausführliche Historie vom 07.09. bis 07.11. (4.900 Zeilen, mit allen Messungen und Befunden) steht in Git: `git show 4a3882a:STATUS.md`. Neue Einträge kommen kurz unter „Verlauf“: Datum, Änderung, Tests, offen, nächster Schritt. Überholtes fliegt raus, statt sich zu stapeln.
 
+## Stand 2026-11-22, Klicks und Mausrad im HUD
+
+- **Dein Befund:** „die meisten buttons und scrollabschnitte und das meißte interaktive“ lassen sich nicht bedienen.
+- **Ursache:** In `electron/renderer/index.html` lag `-webkit-app-region: drag` auf `html, body`. Unter Windows schluckt eine Drag-Region echte Mausklicks und das Mausrad überall, wo kein Kind `no-drag` setzt. Früher setzte eine breite `no-drag`-Regel das zurück. Seit dem Umbau am 09.11. fehlt sie für Seitenpanels, Chat-Verlauf, Kern und Arbeitsbereich. Synthetische Klicks über CDP umgehen Drag-Regionen, deshalb fiel das in den UI-Prüfungen nicht auf.
+- **Fix:** Die Drag-Region sitzt nur noch an der `.top-bar`, ihre Knöpfe bleiben `no-drag`. Das Fenster lässt sich weiter an der Titelleiste ziehen.
+- **Gemessen mit echter Windows-Maus** (`SetCursorPos`/`mouse_event`, der Renderer zählt per CDP, was ankommt; geklickt wird nur, wenn das HUD-Fenster unter dem Punkt liegt):
+  - Vorher: 0 Klicks und 0 Mausrad-Ereignisse auf Seitenpanel (Inhalt, Titel, Schließen), Chat (Knopf, Verlauf, Kopf), Kern und Arbeitsbereich-Leiste.
+  - Nachher: 14 von 14 Zielen bekommen Klick und Mausrad.
+  - Kein Element über der Titelleiste schluckt Klicks (Start, Panel offen, Befehlspalette, Chat). Ziehen an der Titelleiste verschiebt das Fenster (30/20 px getestet, danach zurück).
+- **Test:** `hud-layout.test.js` prüft, dass `drag` in `index.html` nur an `.top-bar` und in `setup.html` nur am Kopf steht. Gegen die alte `index.html` schlägt er fehl.
+- **Tests:** Electron 711/711. Backend-Tests rund um `index.html` 181 grün. Dateiscan 0 Funde. Hashes von `settings.json`, `interactions.json` und Faktendatei unverändert.
+- **Wirkt in der Installation erst mit einem neuen Setup.**
+- **Nächster Schritt:** Sprachausgabe: Ausgabegerät wählbar und hörbar testbar machen.
+
 ## Stand 2026-11-22, Setup 22.11. als GitHub-Release
 
 - **Auftrag:** „update jetzt die setup datei, auch auf github“. Von der Zieldatei ist alles umgesetzt, was ich bauen kann. Offen bleibt nur, was du oder echte Nutzung schließen: PE-1 Lizenz, Update-Hosting, Linie S (zwei Wochen echte Nutzung), Gmail und Hand-Tracking (beide nicht Teil von 1.0).
