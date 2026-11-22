@@ -20,6 +20,13 @@
   - Ein abgebrochenes Setup ändert `unins*.dat` nicht, dann bleibt die echte Meldung.
 - **Tests:** Volle Backend-Suite 4084 passed, 1 skipped. Neu sind `test_setup_prunes_old_program_files_only_after_copying_and_never_user_data` und `test_a_stale_marker_from_a_build_without_markers_is_dropped`. Electron 709/709. Dateiscan 0 Funde. Hashes von `settings.json`, `interactions.json` und der Fakten-Datei unverändert.
 - **Grenzen:** Beides wirkt erst, wenn ein neuer Build installiert ist. Eine Rückkehr auf die Builds vom 17.11. oder 21.11. lässt weiter Dateien liegen, weil diese Builds noch keine Liste haben.
+- **Echte Probe mit neuem Setup (Build 1db15f3, Ordner `C:\tmp\trinity-update-probe\app`, nie `C:\Trinity`):**
+  - Ablauf: Setup 17.11. still installiert, Probe-Einstellungen eingespielt, 4 alte Programmdateien und 6 Nutzerdateien gepflanzt (darunter ein Bericht unter `challenge/results`), veraltete Update-Marke auf 21.11. gesetzt. Danach Setup 22.11. still darüber.
+  - A: Alle 4 alten Programmdateien weg, alle 6 Nutzerdateien da, `settings.json` unverändert. Danach 0 Programmdateien außerhalb der Liste (530 Einträge). Alle 531 kopierten Programmdateien stehen in der Liste und existieren noch. `setup_prune` lief laut Inno-Log mit Exit 0.
+  - Inno schreibt `unins000.dat` 0,1 s nach der letzten kopierten Datei, also wirklich am Ende des Kopierens. Damit erkennt B ein abgebrochenes Setup.
+  - B: Start des Backends meldet „Update-Marke veraltet (danach lief ein Setup durch), verworfen.“ und keine falsche Warnung. Gegenprobe mit frischer Marke nach dem Setup: Die echte Warnung `update_failed` („wurde nicht abgeschlossen“) kommt.
+  - Aufgeräumt: still deinstalliert, Probe-Ordner entfernt. Uninstall-Schlüssel, Startmenü- und Desktop-Verknüpfung und Nutzer-PATH sind gleich der Sicherung von vorher.
+  - Befund am Rande: `C:\Trinity` gibt es auf diesem PC nicht, schon vor der ersten Probe am 21.11. nicht. Uninstall-Eintrag (Beta 14.11.2026) und beide Verknüpfungen zeigen ins Leere. Ich habe daran nichts geändert. Neu installieren oder den Eintrag über „Apps“ entfernen ist deine Entscheidung.
 - **Oberfläche im laufenden Programm (Sandkasten `C:/tmp/trinity-box-ui`, qwen2.5:7b, leerer Vault, alle Panels und der Chat per CDP fotografiert, 0 Konsolenfehler):**
   - F1 Rail: Beim aktiven Eintrag lag der Punkt über langen Namen („Zusammenhänge“). Der aktive Knopf hat jetzt rechts Platz für den Punkt.
   - F2 Zusammenhänge: Kopf und leere Liste standen ungerahmt im Panel. Beide stehen jetzt in Karten wie in den anderen Panels (Test in `graph.test.js`).
@@ -28,7 +35,7 @@
   - F6 Models: „Status je Dienst“ wurde nach einigen Sekunden leer („Kein Dienststatus vom Backend.“). Ursache: Die Ampel fürs Display (`_service_status_loop`, alle 25 s) sendet denselben Typ `service_status` ohne Dienstliste. Das Panel übernimmt jetzt nur Nachrichten mit Liste (Test in `panels.test.js`). Nach 30 s stehen weiter 12 Karten.
   - Nicht geändert: Das Datenschutz-Panel zeigt im Sandkasten die Pfade des Projektordners, weil der Sandkasten `PROJECT_ROOT` nicht umbiegt. In einer normalen Installation stimmen die Pfade.
   - Tests: Electron 709/709. Dateiscan 0 Funde. Hashes unverändert.
-- **Nächster Schritt:** Neuen Setup bauen und A und B im Probe-Ordner real prüfen.
+- **Nächster Schritt:** Auftrag erledigt. Der neue Setup liegt in `C:\Users\Frederik\trinity-build\out-probe` (Beta 22.11.2026, 1db15f3, signiertes `latest.json`). Hochladen und Merge nach `main` nur auf deine Anweisung.
 
 ## Stand 2026-11-21, achter Auftrag (Trinity Personal, Zieldatei 35–45)
 
