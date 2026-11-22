@@ -619,7 +619,8 @@
       }
       if (data.type === "service_status") {
         // nach einem Test: nur die Statuskarten neu, kein volles Neuzeichnen (getippte Keys bleiben stehen)
-        if (lastInfo) lastInfo.services = data.services || [];
+        if (!Array.isArray(data.services)) return;   // Display-Ampel (alle 25 s, ohne Liste) leerte sonst die Karten
+        if (lastInfo) lastInfo.services = data.services;
         renderServices();
         return;
       }

@@ -216,7 +216,8 @@
   .rail-btn:hover svg{color:var(--text-muted);}
   .rail-btn:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;}
   /* aktiver Eintrag = offenes Panel: Text + Akzentpunkt, keine Glows (PDF Seite 5, Icons) */
-  .rail-btn.active{color:var(--text);background:var(--surface-2);}
+  /* Platz für den Punkt: lange Namen („Zusammenhänge“) enden vor ihm statt darunter (Befund 2026-11-22) */
+  .rail-btn.active{color:var(--text);background:var(--surface-2);padding-right:24px;}
   .rail-btn.active svg{color:var(--text);}
   .rail-btn.active::after{content:"";position:absolute;right:12px;top:50%;width:5px;height:5px;margin-top:-2.5px;border-radius:50%;background:var(--accent);}
   .rail-dot{position:absolute;left:24px;top:7px;width:5px;height:5px;border-radius:50%;background:var(--accent);}
@@ -270,6 +271,10 @@
   .sp-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
   .sp-row.between{justify-content:space-between;flex-wrap:nowrap;}
   .sp-grow{flex:1;min-width:0;}
+  /* Eingabefelder brauchen Platz: lieber Zeilenumbruch als ein 30 px schmales Suchfeld (Befund 2026-11-22) */
+  .sp-row > .sp-input.sp-grow{flex:1 1 160px;}
+  /* Beschriftung bleibt neben ihrem Kästchen und bricht in sich um, statt als Ganzes in die nächste Zeile zu rutschen (Befund 2026-11-22, Junior) */
+  .sp-row > input[type=checkbox] + span{flex:1 1 120px;min-width:0;}
   .sp-muted{color:var(--text-muted);font-size:12px;line-height:17px;}
   .sp-small{font-size:12px;}
   .sp-mono{font:400 11.5px/16px var(--font-mono);overflow-wrap:anywhere;}

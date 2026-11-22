@@ -252,7 +252,9 @@ describe("Models/Connect/Skills — IPC und Inhalte", () => {
     assert.match(src, /\[\["reachable", "Erreichbar"\], \["configured", "Eingerichtet"\], \["capable", "Darf"\]\]/);
     assert.match(src, /st\.ok === true \? "on" : st\.ok === false \? \(part === "reachable" \? "err" : "warn"\) : "off"/);
     // service_status nach einem Test zeichnet nur die Statuskarten neu (getippte Keys bleiben)
-    assert.match(src, /if \(data\.type === "service_status"\) \{[\s\S]{0,200}renderServices\(\);\s+return;/);
+    assert.match(src, /if \(data\.type === "service_status"\) \{[\s\S]{0,300}renderServices\(\);\s+return;/);
+    // Befund Oberfläche 2026-11-22: der Display-Broadcast (_service_status_loop) hat keine services-Liste und darf die Karten nicht leeren
+    assert.match(src, /if \(data\.type === "service_status"\) \{[\s\S]{0,150}if \(!Array\.isArray\(data\.services\)\) return;/);
     assert.match(src, /"provider_test_result", "service_status"/);
     assert.match(src, /const t = p\.last_test;/);
     // je Aufgabe und Kette: Ort, Herkunft, Grund, Rückfall

@@ -19,7 +19,15 @@
   - Ein abgebrochenes Setup ändert `unins*.dat` nicht, dann bleibt die echte Meldung.
 - **Tests:** Volle Backend-Suite 4084 passed, 1 skipped. Neu sind `test_setup_prunes_old_program_files_only_after_copying_and_never_user_data` und `test_a_stale_marker_from_a_build_without_markers_is_dropped`. Electron 709/709. Dateiscan 0 Funde. Hashes von `settings.json`, `interactions.json` und der Fakten-Datei unverändert.
 - **Grenzen:** Beides wirkt erst, wenn ein neuer Build installiert ist. Eine Rückkehr auf die Builds vom 17.11. oder 21.11. lässt weiter Dateien liegen, weil diese Builds noch keine Liste haben.
-- **Nächster Schritt:** Oberfläche im Sandkasten ansehen (Screenshots), danach neuen Setup bauen und A und B im Probe-Ordner real prüfen.
+- **Oberfläche im laufenden Programm (Sandkasten `C:/tmp/trinity-box-ui`, qwen2.5:7b, leerer Vault, alle Panels und der Chat per CDP fotografiert, 0 Konsolenfehler):**
+  - F1 Rail: Beim aktiven Eintrag lag der Punkt über langen Namen („Zusammenhänge“). Der aktive Knopf hat jetzt rechts Platz für den Punkt.
+  - F2 Zusammenhänge: Kopf und leere Liste standen ungerahmt im Panel. Beide stehen jetzt in Karten wie in den anderen Panels (Test in `graph.test.js`).
+  - F3/F4 Eingabefelder: Neben Knöpfen schrumpften Suchfelder auf rund 30 px. Sie brechen jetzt lieber in die nächste Zeile um. Gemessen: Ereignis in der Zeitleiste 212 px, Suche im Memory-Panel 349 px.
+  - F5 Junior: Lange Beschriftungen („Bilder erzeugen …“) rutschten unter ihr Kästchen. Eine CSS-Regel hält die Beschriftung neben dem Kästchen, gemessen in Junior, Datenschutz und Zeitleiste.
+  - F6 Models: „Status je Dienst“ wurde nach einigen Sekunden leer („Kein Dienststatus vom Backend.“). Ursache: Die Ampel fürs Display (`_service_status_loop`, alle 25 s) sendet denselben Typ `service_status` ohne Dienstliste. Das Panel übernimmt jetzt nur Nachrichten mit Liste (Test in `panels.test.js`). Nach 30 s stehen weiter 12 Karten.
+  - Nicht geändert: Das Datenschutz-Panel zeigt im Sandkasten die Pfade des Projektordners, weil der Sandkasten `PROJECT_ROOT` nicht umbiegt. In einer normalen Installation stimmen die Pfade.
+  - Tests: Electron 709/709. Dateiscan 0 Funde. Hashes unverändert.
+- **Nächster Schritt:** Neuen Setup bauen und A und B im Probe-Ordner real prüfen.
 
 ## Stand 2026-11-21, achter Auftrag (Trinity Personal, Zieldatei 35–45)
 

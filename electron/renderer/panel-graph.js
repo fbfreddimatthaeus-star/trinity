@@ -61,7 +61,7 @@
       return P.section(`${title} (${list.length})`, [h("div", { class: "sp-list" }, list.map((n) =>
         nodeButton(ctx, n, `${n.label} · ${count[n.id] || 0} Beziehungen`)))]);
     }).filter(Boolean);
-    return parts.length ? parts : [h("div", { class: "sp-empty", text: "Noch keine Einträge." })];
+    return parts.length ? parts : [P.section("Einträge", [h("div", { class: "sp-empty", text: "Noch keine Einträge." })])];
   }
 
   function render(ctx) {
@@ -76,12 +76,13 @@
       return;
     }
     const released = Object.keys(SOURCES).filter((k) => (info.sources || {})[k]).map((k) => SOURCES[k]);
-    refs.body.appendChild(h("div", { class: "sp-muted sp-small", text: info.note || "" }));
-    refs.body.appendChild(h("div", { class: "sp-muted sp-small", text: `Freigegeben: ${released.join(", ") || "keine"}` }));
-    if (info.truncated) {
-      refs.body.appendChild(h("div", { class: "sp-muted sp-small", text: `Gekürzt: gezeigt werden ${(info.nodes || []).length} Einträge.` }));
-    }
-    refs.body.appendChild(h("button", { class: "sp-btn", type: "button", text: "Neu berechnen", on: { click: () => ctx.send({ type: "graph_get" }) } }));
+    // Kopf als Karte wie in den anderen Panels (Befund Oberfläche 2026-11-22: stand ungerahmt im Panel)
+    refs.body.appendChild(P.section("Quellen", [
+      h("div", { class: "sp-muted sp-small", text: info.note || "" }),
+      h("div", { class: "sp-muted sp-small", text: `Freigegeben: ${released.join(", ") || "keine"}` }),
+      info.truncated ? h("div", { class: "sp-muted sp-small", text: `Gekürzt: gezeigt werden ${(info.nodes || []).length} Einträge.` }) : null,
+      h("button", { class: "sp-btn", type: "button", text: "Neu berechnen", on: { click: () => ctx.send({ type: "graph_get" }) } }),
+    ]));
     const byId = {};
     for (const n of info.nodes || []) byId[n.id] = n;
     if (selected && !byId[selected]) selected = "";

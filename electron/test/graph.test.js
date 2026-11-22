@@ -116,6 +116,9 @@ describe("Panel „Zusammenhänge“", () => {
     assert.ok(texts(ctx.body).includes("Freigegeben: keine"));
     assert.ok(texts(ctx.body).includes("Noch keine Einträge."));
     assert.ok(texts(ctx.body).includes("Gekürzt: gezeigt werden 0 Einträge."));
+    // Befund Oberfläche 2026-11-22: Kopf und leere Liste stehen in Karten wie in den anderen Panels
+    const body = ctx.body.children[0];
+    assert.deepEqual(body.children.map((c) => c.className), ["sp-section", "sp-section"]);
     spec.onMessage({ type: "graph_info", ok: false, message: "Die Zusammenhänge gibt es nur im Kontext Personal." }, ctx);
     assert.deepEqual(texts(ctx.body), ["Die Zusammenhänge gibt es nur im Kontext Personal."]);
   });
