@@ -338,7 +338,17 @@
     - Sessions und Fakten sind keine Quellen (wie bei der Zeitleiste).
     - Links auf Notizen außerhalb der freigegebenen Quellen stehen nur mit ihrem Namen da, Trinity öffnet sie nicht.
     - Nach einer Änderung der Freigabe rechnet das Panel erst beim nächsten Öffnen oder mit „Neu berechnen“ neu.
-- **Nächster Schritt:** Abschlussbericht Trinity Personal (Schritte 0–12) und Abgleich-Dokument nachziehen.
+- **Abschluss achter Auftrag (2026-11-22):** Alle Schritte 0–12 sind umgesetzt, getestet, committet und auf `feature/hud-nocturne-v6` gepusht. Kein Merge nach `main`.
+  - Commits: Schritt 0 fb7a325, 1 ece480a, 2 f6e85c2, 3 67e1e46 und 7edbc31, 4 b98cbc6, 5 74dcd82, 6 7ef65a2, 7 410f569, 8 4640369, 9 644eab9 und bced3d5, 10 1678e0c, 11 19ae2eb, 12 2aca26e.
+  - Kennzeichnung: Schritt 2 ist real geprüft. Alles Neue aus den Schritten 3–12 ist PROTOTYP. IMPLEMENTIERT wird es erst nach echter Nutzung und den Prüfungen aus 45 (45.7).
+  - Neue Panels in der Leiste: Lernen, Zeitleiste, Zusammenhänge. Die anderen Schritte erweitern bestehende Panels (`panels.js`, `panel-goals.js`) und die Kontext-Leiste (Lebensbereiche).
+  - Abgleich-Dokument `docs/architecture/personal-ki-abgleich.md` hat jetzt den Stand nach dem Auftrag (Abschnitt 5).
+  - Für dich offen:
+    - Echte Nutzung der neuen Funktionen. Davon hängt die Kennzeichnung IMPLEMENTIERT ab. Kein UI-Lauf per CDP in diesem Auftrag: Er hätte echte Einstellungen und Logs beschrieben. Belege sind die automatischen Tests.
+    - Zwei Befunde aus Schritt 2 brauchen einen neuen Build und die Freigabe für Setup und Updater: A (Dateien bleiben nach der Rückkehr liegen, `[InstallDelete]`) und B (falsche Meldung nach erfolgreichem Update).
+    - Weiter offen aus früheren Aufträgen: PE-1 Lizenz, Update-Hosting, Linie S (2 Wochen echte Nutzung), Gmail und Hand-Tracking (nicht Teil von 1.0).
+    - Optionale Teile, die nicht gebaut sind, stehen je Schritt unter „Nicht gebaut“, zum Beispiel automatische Bereichs-Vorschläge (37.3), Auslöser Stillstand und neue Quelle (38) und Chat-Befehle auf Englisch.
+- **Nächster Schritt:** Auf deine Anweisung. Vorschlag: neue Panels im Alltag nutzen und Befunde melden, danach Befund A und B im Setup beheben (braucht Freigabe).
 
 ## Stand 2026-11-21, siebter Auftrag (Rest der Zieldatei)
 

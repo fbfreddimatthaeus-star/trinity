@@ -1,6 +1,6 @@
 # Abgleich Zieldatei Abschnitte 35 bis 45 (Trinity Personal) mit dem Repository
 
-> Stand 2026-11-21, achter Auftrag. Grundlage: `TRINITY_Zieldatei.md`
+> Stand 2026-11-21, achter Auftrag, Abschnitt 5 nachgetragen am 2026-11-22. Grundlage: `TRINITY_Zieldatei.md`
 > Abschnitte 35–45 (seit Commit fb7a325 zur Umsetzung freigegeben) und ein
 > Code-Abgleich des Arbeitsbranches `feature/hud-nocturne-v6`.
 > Kennzeichnungen nach Zieldatei Abschnitt 12. Nach 45.7 wird nichts aus
@@ -112,3 +112,35 @@ sagt):
 - **Keine Cloud für Neues.** Alles aus diesem Auftrag läuft lokal. Ein
   externer Aufruf, falls nötig, nur durch die Datenschleuse und nur mit den
   bestehenden Opt-ins.
+
+## 5. Stand nach dem Auftrag (2026-11-22)
+
+Alle Schritte 0–12 sind umgesetzt, getestet und committet. Neues ist
+PROTOTYP (45.7). Was je Schritt nicht gebaut wurde, steht in STATUS.md
+unter „Nicht gebaut“.
+
+| Abschnitt | Kennzeichnung nachher | Schritt | Rest offen |
+|---|---|---|---|
+| 35 | VISION (Leitbild) | — | Erfüllt sich über 36–45. |
+| 36.1/36.2 | PROTOTYP | 3 | Jeder Fakt trägt seine Art (FAKT, EINSCHÄTZUNG, SPEKULATION). |
+| 36.3 | PROTOTYP | 12 | Panel „Zusammenhänge“, nur aus freigegebenen Quellen, jede Beziehung mit Datei, nichts gespeichert. Keine Schlussfolgerungen (gewollt), kein Chat-Befehl. |
+| 36.4 | PROTOTYP | 3 | ID, Status, Bestätigung, Kontext, Datenklasse, Gültigkeit, Verlauf. Echte Fakten mit Sicherung migriert. |
+| 36.5 | PROTOTYP | 3 | Löschen erreicht den Suchindex. Kopien in Session-Dateien und Schlaf-Sicherungen werden nur genannt. |
+| 36.6 | PROTOTYP | 3 | Abruf nach Datenklasse, Nutzung, Kontext und Gültigkeit, auch im Langzeit-Abruf (Fix 7edbc31). |
+| 37.1–37.3 | PROTOTYP | 6 | Lebensbereiche unter „privat“, ohne neue Rechte. Automatische Bereichs-Vorschläge nicht gebaut. |
+| 37.4 | PROTOTYP | 6 | Sitzungen und Fakten je Bereich getrennt. |
+| 37.5 | PROTOTYP | 6 | Vertrauliche und geheime Fakten wechseln den Bereich nur nach Bestätigung, protokolliert ohne Text. |
+| 38.1/38.2 | PROTOTYP | 4, 8 | Auslöser und Grundlage je Hinweis, Frist-Hinweis (Schritt 8). Auslöser Stillstand und neue Quelle fehlen. |
+| 38.3 | PROTOTYP | 4 | Ruhezeit, Tagesgrenze, Bündelung, Ablauf, Prüfung des Tageszyklus. Tageszähler nur im Speicher. |
+| 38.4 | IMPLEMENTIERT (bestehend) | — | Unverändert. |
+| 38.5 | PROTOTYP | 4 | Rückmeldung hilfreich/unnötig/falsch, Pause, Themen stumm. Rückmeldung wirkt noch nicht automatisch. |
+| 39.1–39.5 | PROTOTYP | 8 | Projekt/Routine, Fristen, Annahmen, Risiken, Blocker, Reihenfolge, Abschluss und Archiv. Projekt und Routine nur im Panel. |
+| 40 | PROTOTYP | 9 | Quellen mit Rechten, Einlesen, Dokument-Index, Suche nach Wortlaut und Bedeutung mit Filter nach Dateiname, Datum und Art, nur lokal. |
+| 41 | PROTOTYP | 10 | Lernprofil, Plan, Karten mit Wiederholung in Abständen, Selbstbewertung. Keine Erinnerung an fällige Karten. |
+| 42 | PROTOTYP | 7 | Entscheidungs-Akte in `Entscheidungen/` mit Prüfdatum und Erinnerung. Kein eigenes Panel. |
+| 43 | PROTOTYP | 11 | Zeitleiste aus freigegebenen Quellen, Versionen mit Vergleich, Szenarien als Rechnung aus Annahmen. Alter Stand nicht zurückholbar. |
+| 44.1/44.2 | PROTOTYP | 5 | Speicherorte mit abgeleiteten Daten markiert. |
+| 44.3 | PROTOTYP | 5 | Übertragungen nach außen (30 Tage) und Freigaben mit Datum. |
+| 44.4 | PROTOTYP | 5 | Sicherung lässt abgeleitete Daten aus, Prüfung vor einer Migration. |
+| 44.5 | IMPLEMENTIERT (bestehend) | — | Unverändert. |
+| 45 | — | alle | Je Schritt automatische Tests. Echte Nutzung steht aus, davon hängt IMPLEMENTIERT ab. |
