@@ -22,10 +22,13 @@ REQUIRED = ("backend/main.py", "electron/main.js")
 
 
 def program_files(app: Path) -> list[str]:
-    """Programmdateien unter `app`, relativ mit `/`. __pycache__ zählt nicht: Python lädt keine .pyc ohne Quelle."""
+    """Programmdateien unter `app`, relativ mit `/`. __pycache__ zählt nicht: Python lädt keine .pyc ohne Quelle.
+    results-Ordner auch nicht: dort legt das Trainingslager im Programm seine Berichte ab
+    (tools/beta_scenarios/challenge/results/<lauf>), die ein Update nicht löschen darf."""
     files = [p for root in ROOTS for p in (app / root).rglob("*") if p.is_file()]
     files += [p for p in (app / "electron").glob("*.js") if p.is_file()]
-    return sorted(rel for rel in (p.relative_to(app).as_posix() for p in files) if "/__pycache__/" not in rel)
+    return sorted(rel for rel in (p.relative_to(app).as_posix() for p in files)
+                  if "/__pycache__/" not in rel and "/results/" not in rel)
 
 
 def write_list(app: Path) -> Path:

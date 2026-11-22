@@ -13,6 +13,7 @@
   - Kein `[InstallDelete]`. Inno löscht dort vor dem Kopieren und kann bei Abbruch nichts zurückholen.
   - Gelöscht wird nur unter `backend`, `tools`, `electron/renderer`, `electron/test` und `electron/*.js`, was nicht in der Liste steht. Nie `memory`, `config`, `logs`, `extensions`, `.git`, `python`, eigene Stimm-Dateien oder `node_modules`.
   - Ohne Liste (Entwickler-Ordner, alte Builds) oder mit kaputter Liste löscht es nichts.
+  - Nachtrag: Ordner `results/` bleiben ebenfalls stehen. Das Trainingslager im Programm legt seine Berichte unter `tools/beta_scenarios/challenge/results/<lauf>/` ab. Ohne Ausnahme hätte das nächste Update sie gelöscht. Die Belege selbst liegen in `logs/challenges.json` und waren nie betroffen.
 - **Befund B, falsche Meldung nach erfolgreichem Update:**
   - Builds vor dem 21.11. schreiben keine Update-Marke. Eine alte Marke blieb deshalb liegen und meldete beim nächsten Start ein fehlgeschlagenes Update.
   - `updater.settle_pending` verwirft die Marke jetzt, wenn danach ein Setup vollständig durchlief. Den Beleg liefert `unins*.dat`, das Inno am Ende jedes erfolgreichen Setups neu schreibt.

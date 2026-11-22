@@ -242,7 +242,8 @@ def test_setup_prunes_old_program_files_only_after_copying_and_never_user_data(t
            "electron/renderer/panel-old.js", "tools/alt/x.py"]
     user = ["memory/update_pending.json", "config/settings.json", "logs/a.log", "extensions/e/manifest.json",
             ".git/HEAD", "electron/assets/voices/reference.wav", "python/python.exe", "VERSION",
-            "backend/services/__pycache__/a.cpython-311.pyc", "electron/node_modules/x/index.js"]
+            "backend/services/__pycache__/a.cpython-311.pyc", "electron/node_modules/x/index.js",
+            "tools/beta_scenarios/challenge/results/2026-11-22_lauf/bericht.md"]   # Bericht aus dem Trainingslager
     for rel in old + user:
         put(rel)
     assert sorted(setup_prune.prune(tmp_path)) == sorted(old)
