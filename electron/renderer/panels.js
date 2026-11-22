@@ -360,6 +360,7 @@
       "tts.engine": ["Stimme Deutsch (TTS)", "pyttsx3 = Windows-Stimme, schnell · XTTS = natürlicher, auf CPU langsam, Lizenz nur nicht kommerziell (CPML). Englisch spricht kokoro."],
       "tts.rate": ["Sprechtempo", "Langsam, normal oder schnell — für beide Stimmen."],
       "tts.pitch": ["Tonhöhe", "Tief, normal oder hoch — nur die Windows-Stimme."],
+      "tts.output_device": ["Ausgabegerät der Stimme", "Wo Trinity spricht. Windows-Standard folgt dem Standardgerät von Windows; kurze Hinweise der Windows-Stimme kommen immer dort."],
       "layout.right_column": ["Rechte Spalte", "Zeigt System, Activity, Memory und Models rechts."],
       "layout.right_width": ["Breite rechte Spalte", "Schmal, normal oder breit."],
       "layout.density": ["Dichte", "Kompakt rückt Zeilen und Abstände enger zusammen."],
@@ -517,7 +518,7 @@
     register("settings", {
       title: "Settings",
       subtitle: "Features einzeln an- und abschalten (config/settings.json)",
-      messages: ["settings_info", "settings_saved", "diagnostics_result", "dev_mode_info", "dev_mode_result",
+      messages: ["settings_info", "settings_saved", "diagnostics_result", "dev_mode_info", "dev_mode_result", "tts_test_result",
         "file_access_info", "file_access_saved", "git_info", "git_install_progress", "git_install_result",
         "update_info", "update_progress", "update_result"],
       onConnected(ctx) {
@@ -641,6 +642,10 @@
           if (!data.ok) ctx.send({ type: "settings_get" });
           return;
         }
+        if (data.type === "tts_test_result") {
+          status(settingsRefs.statusLine, data.message || "", data.ok ? "ok" : "err");
+          return;
+        }
         clear(settingsRefs.list);
         for (const item of data.settings || []) {
           const [label, desc] = SETTING_LABELS[item.key] || [item.key, ""];
@@ -652,10 +657,17 @@
               on: { click: () => ctx.send({ type: "settings_update", key: item.key, value: input.value }) } });
             control = h("div", { class: "sp-row" }, [input, saveBtn]);
           } else if (Array.isArray(item.options)) {
+            const empty = item.key === "tts.output_device" ? "Windows-Standard" : "automatisch";
             control = h("select", { class: "sp-select", attrs: { "aria-label": label } },
-              item.options.map((opt) => h("option", { value: opt, text: OPTION_LABELS[opt] || opt || "automatisch" })));
+              item.options.map((opt) => h("option", { value: opt, text: OPTION_LABELS[opt] || opt || empty })));
             control.value = item.value;
             control.addEventListener("change", () => ctx.send({ type: "settings_update", key: item.key, value: control.value }));
+            if (item.key === "tts.output_device") {
+              // 2026-11-22 (Nutzer: „ich kann Trinity nicht hören“): Testsatz über das gewählte Gerät
+              const testBtn = h("button", { class: "sp-btn", type: "button", text: "Stimme testen",
+                on: { click: () => ctx.send({ type: "tts_test" }) } });
+              control = h("div", { class: "sp-row" }, [control, testBtn]);
+            }
           } else {
             control = switchInput(item.value, (checked) => ctx.send({ type: "settings_update", key: item.key, value: checked }), label).el;
           }

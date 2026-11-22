@@ -368,3 +368,43 @@ def test_engine_ready_for_the_setup_function_test_never_loads_xtts():
         with patch.object(TTSService, loader, return_value=False) as load:
             assert svc.engine_ready() is False
         load.assert_called_once()
+
+
+# ----------------------------------------------------------------------
+# 2026-11-22 (Nutzer: „ich kann Trinity nicht hören“): Ausgabegerät
+# ----------------------------------------------------------------------
+def _out(name, hostapi=0):
+    return {"name": name, "max_input_channels": 0, "max_output_channels": 2, "hostapi": hostapi}
+
+
+def _fake_output_sd():
+    sd = MagicMock()
+    sd.query_devices.return_value = [_out("Microsoft Soundmapper - Output"), _out("Kopfhörer (G435)"),
+                                     _out("Monitor (HDMI)")]
+    sd.default.hostapi = 0
+    sd.query_hostapis.return_value = {"default_output_device": 1}
+    return sd
+
+
+def test_output_device_index_soundmapper_by_default_named_device_by_index():
+    """Leer = Soundmapper (folgt dem Windows-Standard auch nach einem Wechsel), nicht device=None (Gerät vom Start)."""
+    with patch.dict("sys.modules", {"sounddevice": _fake_output_sd()}):
+        assert tts_module.output_device_index("") == 0
+        assert tts_module.output_device_index("Gibt es nicht") == 0
+        assert tts_module.output_device_index("Monitor (HDMI)") == 2
+    with patch.dict("sys.modules", {"sounddevice": None}):
+        assert tts_module.output_device_index("") is None          # Regel 10: ohne Audio kein Absturz
+
+
+def test_playback_goes_to_the_chosen_device_resolved_once_per_name():
+    svc = make_service(engine="piper", output_device="Monitor (HDMI)")
+    fake = _fake_output_sd()
+    fake.get_stream.return_value.active = False
+    with patch.dict("sys.modules", {"sounddevice": fake}):
+        assert svc._play_interruptible([0.0], 22050, None) is True
+        assert fake.play.call_args.kwargs["device"] == 2
+        svc._play_interruptible([0.0], 22050, None)
+        assert fake.query_devices.call_count == 1                   # nicht je Satz neu suchen
+        svc.output_device = ""                                       # Panel stellt live um
+        svc._play_interruptible([0.0], 22050, None)
+        assert fake.play.call_args.kwargs["device"] == 0

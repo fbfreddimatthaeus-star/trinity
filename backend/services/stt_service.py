@@ -35,6 +35,9 @@ FRAME_SAMPLES = int(SAMPLE_RATE * FRAME_MS / 1000)
 # eine eigene Zeile "Standard-Mikrofon (Windows)" an, sie hier zusätzlich zu
 # listen wäre nur Verwirrung (dasselbe Gerät unter drei Namen).
 _VIRTUAL_INPUT_PREFIXES = ("microsoft soundmapper", "primärer soundaufnahmetreiber", "primary sound capture")
+# 2026-11-22 (Stimme): dasselbe für Ausgabegeräte — die Weiterleitung aufs Windows-Standardgerät heißt im Panel
+# „Windows-Standard“ (TTSService nutzt dafür den Soundmapper, siehe tts_service.output_device_index)
+_VIRTUAL_OUTPUT_PREFIXES = ("microsoft soundmapper", "primärer soundtreiber", "primary sound driver")
 
 
 def list_input_devices() -> list[dict]:
@@ -43,13 +46,20 @@ def list_input_devices() -> list[dict]:
     MME) — sounddevice listet dasselbe Mikrofon sonst einmal je Host-API
     (MME/DirectSound/WASAPI/WDM-KS, real 9 Einträge für ein einziges Headset).
     Nach Namen dedupliziert. Leere Liste bei jedem Fehler (Regel 4/10)."""
+    return list_audio_devices("input")
+
+
+def list_audio_devices(direction: str = "input") -> list[dict]:
+    """list_input_devices() für "input" oder "output" (2026-11-22: Ausgabegerät der Stimme)."""
+    channels = f"max_{direction}_channels"
+    virtual = _VIRTUAL_INPUT_PREFIXES if direction == "input" else _VIRTUAL_OUTPUT_PREFIXES
     try:
         import sounddevice as sd
 
         devices = sd.query_devices()
         default_api = sd.default.hostapi
         try:
-            default_index = sd.query_hostapis(default_api).get("default_input_device", -1)
+            default_index = sd.query_hostapis(default_api).get(f"default_{direction}_device", -1)
         except Exception:  # noqa: BLE001
             default_index = -1
     except Exception as exc:  # noqa: BLE001
@@ -61,7 +71,7 @@ def list_input_devices() -> list[dict]:
     # gespeicherten Wert, resolve_input_device() gleicht per Präfix ab) wird
     # der volle Name bevorzugt.
     all_input_names = [
-        str(d.get("name", "")).strip() for d in devices if d.get("max_input_channels", 0) > 0
+        str(d.get("name", "")).strip() for d in devices if d.get(channels, 0) > 0
     ]
 
     def _full_name(name: str) -> str:
@@ -73,10 +83,10 @@ def list_input_devices() -> list[dict]:
     result: list[dict] = []
     seen: set[str] = set()
     for index, device in enumerate(devices):
-        if device.get("max_input_channels", 0) <= 0 or device.get("hostapi") != default_api:
+        if device.get(channels, 0) <= 0 or device.get("hostapi") != default_api:
             continue
         name = str(device.get("name", "")).strip()
-        if not name or name.lower().startswith(_VIRTUAL_INPUT_PREFIXES):
+        if not name or name.lower().startswith(virtual):
             continue
         name = _full_name(name)
         if name in seen:
@@ -92,17 +102,23 @@ def resolve_input_device(name: str | None) -> int | None:
     existiert (Headset abgesteckt), fällt mit Warnung auf das Standardgerät
     zurück statt die Aufnahme zu verhindern. Namen statt Indizes, weil sich
     Indizes nach Neustart/Umstecken verschieben."""
+    return resolve_audio_device(name, "input")
+
+
+def resolve_audio_device(name: str | None, direction: str = "input") -> int | None:
+    """resolve_input_device() für "input" oder "output" (2026-11-22: Ausgabegerät der Stimme)."""
     if not name or not str(name).strip():
         return None
     wanted = str(name).strip()
-    devices = list_input_devices()
+    devices = list_audio_devices(direction)
     for entry in devices:
         if entry["name"] == wanted:
             return entry["index"]
     for entry in devices:  # MME kürzt lange Namen auf 31 Zeichen
         if entry["name"].startswith(wanted) or wanted.startswith(entry["name"]):
             return entry["index"]
-    logger.warning("Konfiguriertes Mikrofon '%s' nicht gefunden — nutze das Windows-Standardgerät", wanted)
+    logger.warning("Konfiguriertes %s '%s' nicht gefunden — nutze das Windows-Standardgerät",
+                   "Mikrofon" if direction == "input" else "Ausgabegerät", wanted)
     return None
 
 

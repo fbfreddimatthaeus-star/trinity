@@ -3,6 +3,7 @@ lokale Modelle und Cloud-Anbieter mit Key, soweit die Datenschleuse den Weg für
 from __future__ import annotations
 
 import json
+from unittest.mock import MagicMock
 
 from backend.services import config
 from backend.tests.test_main_panels import ask, make_core
@@ -159,3 +160,36 @@ def test_chain_set_saves_only_allowed_unique_targets(monkeypatch):
     assert reply["ok"] is True and "llama3.1:8b" in reply["message"]
     assert saved == {"front_door": {"chains": {"denken": good}}}
     assert [e["model"] for e in _chains(core)["denken"]["chain"]] == ["llama3.1:8b", "qwen2.5:7b"]
+
+
+# ---- 2026-11-22 (Nutzer: „ich kann Trinity nicht hören“): Ausgabegerät der Stimme + Testsatz ----
+def test_output_device_is_a_device_choice_saved_and_applied_live(monkeypatch):
+    from backend import main as main_module
+
+    devices = [{"name": "Kopfhörer (G435)", "index": 3, "default": True}, {"name": "Monitor (HDMI)", "index": 4, "default": False}]
+    monkeypatch.setattr(main_module, "list_audio_devices", lambda direction="input": devices if direction == "output" else [])
+    core = make_core()
+    item = {s["key"]: s for s in ask(core, {"type": "settings_get"})[0]["settings"]}["tts.output_device"]
+    assert item["kind"] == "choice" and item["options"] == ["", "Kopfhörer (G435)", "Monitor (HDMI)"] and item["value"] == ""
+    assert ask(core, {"type": "settings_update", "key": "tts.output_device", "value": "Monitor (HDMI)"})[0]["ok"] is True
+    assert core.tts.output_device == "Monitor (HDMI)"
+    assert json.loads(config.SETTINGS_PATH.read_text(encoding="utf-8"))["tts"]["output_device"] == "Monitor (HDMI)"
+    for bad in ("Zeile\nzwei", "<script>", 42):
+        assert ask(core, {"type": "settings_update", "key": "tts.output_device", "value": bad})[0]["ok"] is False
+    devices.pop()                                                   # Monitor abgesteckt: bleibt sichtbar gewählt
+    item = {s["key"]: s for s in ask(core, {"type": "settings_get"})[0]["settings"]}["tts.output_device"]
+    assert item["options"] == ["", "Kopfhörer (G435)", "Monitor (HDMI)"] and item["value"] == "Monitor (HDMI)"
+
+
+def test_voice_test_speaks_on_the_device_or_says_why_it_stays_silent():
+    core = make_core()
+    core.say_when_idle = MagicMock()
+    core.voice_muted = True
+    muted = ask(core, {"type": "tts_test"})[0]
+    assert muted["type"] == "tts_test_result" and muted["ok"] is False and "stummgeschaltet" in muted["message"]
+    core.say_when_idle.assert_not_called()
+    core.voice_muted = False
+    core.tts.output_device = ""
+    ok = ask(core, {"type": "tts_test"})[0]
+    assert ok["ok"] is True and "Windows-Standard" in ok["message"]
+    core.say_when_idle.assert_called_once_with(core.PREVIEW_TEXT["de"])

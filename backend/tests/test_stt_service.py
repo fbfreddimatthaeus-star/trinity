@@ -185,6 +185,28 @@ def test_resolve_input_device_exact_prefix_and_unknown():
         assert resolve_input_device("Gibt es nicht") is None  # Headset abgesteckt -> Standardgerät
 
 
+def test_output_devices_listed_and_resolved_like_inputs():
+    """2026-11-22 (Stimme): dieselbe Liste für Ausgabegeräte, ohne Soundmapper und Primären Soundtreiber."""
+    from backend.services.stt_service import list_audio_devices, resolve_audio_device
+
+    def out(name, hostapi=0):
+        return {"name": name, "max_input_channels": 0, "max_output_channels": 2, "hostapi": hostapi}
+
+    devices = [out("Microsoft Soundmapper - Output"), out("Kopfhörer (G435 Wireless Gaming"), _dev("Mikrofon (G435)"),
+               out("4 - C27F390 (AMD High Definitio"), out("Primärer Soundtreiber"),
+               out("Kopfhörer (G435 Wireless Gaming Headset)", hostapi=2)]
+    fake = _fake_sd(devices)
+    fake.query_hostapis.return_value = {"default_input_device": 2, "default_output_device": 1}
+    with patch.dict(sys.modules, {"sounddevice": fake}):
+        result = list_audio_devices("output")
+        assert result == [{"name": "Kopfhörer (G435 Wireless Gaming Headset)", "index": 1, "default": True},
+                          {"name": "4 - C27F390 (AMD High Definitio", "index": 3, "default": False}]
+        assert resolve_audio_device("Kopfhörer (G435 Wireless Gaming Headset)", "output") == 1
+        assert resolve_audio_device("4 - C27F390 (AMD High Definitio", "output") == 3
+        assert resolve_audio_device("Mikrofon (G435)", "output") is None          # Eingang ist kein Ausgabegerät
+        assert resolve_audio_device("", "output") is None
+
+
 def test_probe_input_device_true_when_stream_opens_false_when_not():
     fake = MagicMock()
     fake.InputStream.return_value = _fake_stream_cm()

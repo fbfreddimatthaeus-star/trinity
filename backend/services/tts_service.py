@@ -177,6 +177,28 @@ def _split_sentences(text: str, max_chars: int = 400) -> list[str]:
     return parts
 
 
+def output_device_index(name: str | None) -> int | None:
+    """2026-11-22 (Nutzer: „ich kann Trinity nicht hören“): `tts.output_device` -> sounddevice-Index. Ein Name wird
+    wie beim Mikrofon aufgelöst. Leer (oder ein abgestecktes Gerät) = Windows-Standard über den MME-Soundmapper: der
+    folgt dem Standardgerät beim Öffnen jedes Streams. device=None nimmt dagegen das Gerät, das beim Start Standard
+    war (PortAudio merkt es sich) — real gefunden: Trinity sprach weiter ins Headset, die Windows-Stimme woanders."""
+    from backend.services.stt_service import resolve_audio_device
+
+    index = resolve_audio_device(name, "output")
+    if index is not None:
+        return index
+    try:
+        import sounddevice as sd
+
+        for i, device in enumerate(sd.query_devices()):
+            if (device.get("max_output_channels", 0) > 0 and device.get("hostapi") == sd.default.hostapi
+                    and str(device.get("name", "")).lower().startswith(("microsoft soundmapper", "microsoft sound mapper"))):
+                return i
+    except Exception as exc:  # noqa: BLE001 — Regel 10: ohne Audio bleibt es beim Standard von PortAudio
+        logger.debug("Soundmapper nicht gefunden: %s", exc)
+    return None
+
+
 def _add_ffmpeg_dll_search_dirs() -> None:
     """Python 3.8+ durchsucht unter Windows PATH NICHT mehr automatisch nach
     Abhängigkeiten geladener DLLs (nur noch os.add_dll_directory()-Einträge,
@@ -244,6 +266,9 @@ class TTSService:
         # Anhang D.7 (Nutzer-Entscheidung 2026-11-09): Piper ist Standard für Deutsch, Windows-Stimme der Rückfall
         self.piper_voice = piper_voices.DEFAULT_VOICE
         self.missing_voice: str | None = None       # 2026-11-12: Sprache, für die zuletzt keine Stimme da war
+        # 2026-11-22: Ausgabegerät (Name, leer = Windows-Standard), live gesetzt vom Settings-Panel
+        self.output_device = str(cfg_get(settings, "tts.output_device", "") or "")
+        self._output_resolved: tuple[str, int | None] | None = None
         self._piper = None
         self._piper_loaded_voice = None
         self._piper_lock = threading.Lock()
@@ -595,11 +620,21 @@ class TTSService:
     # ------------------------------------------------------------------
     # Wiedergabe (unterbrechbar, für XTTS-Rohsamples)
     # ------------------------------------------------------------------
+    def output_index(self) -> int | None:
+        """Index des Ausgabegeräts, je eingestelltem Namen nur einmal aufgelöst (sonst je Satz eine Warnung).
+        shortcut: PortAudio liest die Geräteliste nur beim Start, ein neu angestecktes Gerät braucht einen
+        Backend-Neustart; erst nötig, wenn Nutzer Geräte im Betrieb wechseln (dann sd._terminate/_initialize)."""
+        name = self.output_device
+        if self._output_resolved is None or self._output_resolved[0] != name:
+            self._output_resolved = (name, output_device_index(name))
+            logger.info("Sprachausgabe über: %s (Index %s)", name or "Windows-Standard", self._output_resolved[1])
+        return self._output_resolved[1]
+
     def _play_interruptible(self, audio, sample_rate: int, interrupt_event: threading.Event | None) -> bool:
         import sounddevice as sd
 
         stopped = threading.Event()
-        sd.play(audio, sample_rate)
+        sd.play(audio, sample_rate, device=self.output_index())
         try:
             while sd.get_stream().active:
                 if interrupt_event is not None and interrupt_event.is_set():

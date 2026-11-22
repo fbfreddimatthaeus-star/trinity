@@ -27,3 +27,15 @@ describe("Settings-Panel: Diagnose-Paket", () => {
     assert.match(panels, /settingsRefs\.diagOpen\.hidden = !data\.ok;/);
   });
 });
+
+// 2026-11-22 (Nutzer: „ich kann Trinity nicht hören“): Ausgabegerät + Testsatz im Settings-Panel
+describe("Settings-Panel: Ausgabegerät der Stimme", () => {
+  it("Knopf „Stimme testen“ schickt tts_test, das Panel zeigt tts_test_result, leer heißt Windows-Standard", () => {
+    assert.match(panels, /text: "Stimme testen"/);
+    assert.match(panels, /ctx\.send\(\{ type: "tts_test" \}\)/);
+    assert.match(backend, /"tts_test":\s*"_ws_tts_test"/);
+    assert.match(panels, /"dev_mode_result", "tts_test_result",/);
+    assert.match(panels, /data\.type === "tts_test_result"/);
+    assert.match(panels, /"tts\.output_device" \? "Windows-Standard"/);
+  });
+});

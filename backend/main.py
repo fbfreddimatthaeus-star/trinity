@@ -101,7 +101,7 @@ from backend.services.specialists import (
     data_gate_active,
     fast_local_reason,
 )
-from backend.services.stt_service import STTService, list_input_devices, probe_input_device
+from backend.services.stt_service import STTService, list_audio_devices, list_input_devices, probe_input_device
 from backend.services.task_manager import (CANCELLED, COMPLETED, FAILED, TaskCancelled, TaskManager, UsageExecutor,
                                            failure_text)
 from backend.services.telegram_service import TelegramService
@@ -316,6 +316,9 @@ PANEL_SETTINGS: dict[str, tuple] = {
     # Anhang D.7: Tempo und Tonhöhe der Stimme, live
     "tts.rate": (("langsam", "normal", "schnell"), True, "normal"),
     "tts.pitch": (("tief", "normal", "hoch"), True, "normal"),
+    # 2026-11-22 (Nutzer: „ich kann Trinity nicht hören“): Gerätename, leer = Windows-Standard. Das Panel zeigt die
+    # Geräteliste (_ws_settings_get); ein unbekannter Name fällt beim Abspielen auf den Standard zurück.
+    "tts.output_device": (re.compile(r'[^\x00-\x1f<>"|?*]{0,120}'), True, ""),
     "vision.enabled": (bool, True, False),
     "image_gen.enabled": (bool, True, False),
     "web_research.enabled": (bool, True, False),
@@ -394,6 +397,7 @@ PANEL_WS_HANDLERS = {
     "identity_get": "_ws_identity_get",
     "settings_get": "_ws_settings_get",
     "settings_update": "_ws_settings_update",
+    "tts_test": "_ws_tts_test",               # 2026-11-22: Testsatz über das gewählte Ausgabegerät
     "memory_get": "_ws_memory_get",
     # 2026-11-18 (Zieldatei 27.2): Memory Explorer im Memory-Panel — PROTOTYP
     "memory_explore": "_ws_memory_explore",
@@ -4105,7 +4109,27 @@ class TrinityCore:
              "kind": "text" if isinstance(allowed, re.Pattern) else ("choice" if isinstance(allowed, tuple) else "bool")}
             for key, (allowed, live, default) in PANEL_SETTINGS.items()
         ]
+        # 2026-11-22: das Ausgabegerät prüft die Text-Regel, im Panel steht aber die Geräteliste („“ = Windows-Standard)
+        outputs = [d["name"] for d in await self._in_executor(list_audio_devices, "output")]
+        for item in items:
+            if item["key"] == "tts.output_device":
+                chosen = item["value"] or ""
+                item.update(kind="choice", value=chosen,
+                            options=[""] + outputs + ([chosen] if chosen and chosen not in outputs else []))
         await self._reply(ws, {"type": "settings_info", "settings": items})
+
+    async def _ws_tts_test(self, ws, data) -> None:
+        """2026-11-22: Testsatz über das eingestellte Ausgabegerät; sagt, wohin, und warum es still bleibt."""
+        device = self.tts.output_device or "Windows-Standard"
+        silent = ("Trinity läuft im Text-Modus ohne Stimme." if getattr(self, "text_only", False) else
+                  "Die Stimme ist stummgeschaltet. Schalte sie im HUD wieder ein." if getattr(self, "voice_muted", False)
+                  else "")
+        if silent:
+            await self._reply(ws, {"type": "tts_test_result", "ok": False, "device": device, "message": silent})
+            return
+        self.say_when_idle(self.PREVIEW_TEXT["de"])
+        await self._reply(ws, {"type": "tts_test_result", "ok": True, "device": device,
+                               "message": f"Testsatz über: {device}. Nichts gehört? Wähle ein anderes Gerät."})
 
     def _apply_live_setting(self, key: str, value) -> None:
         targets = {
@@ -4129,7 +4153,7 @@ class TrinityCore:
         target = targets.get(key)
         if target is not None:
             setattr(target[0], target[1], value)
-        elif key in ("tts.rate", "tts.pitch"):
+        elif key in ("tts.rate", "tts.pitch", "tts.output_device"):
             setattr(self.tts, key.split(".")[1], value)
         elif key.startswith("layout."):
             self.settings.setdefault("layout", {})[key.split(".", 1)[1]] = value

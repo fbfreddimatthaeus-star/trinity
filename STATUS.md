@@ -4,6 +4,36 @@
 >
 > **Seit 2026-11-07 ist diese Datei ein Überblick über den aktuellen Stand** (Nutzer-Anweisung). Die ausführliche Historie vom 07.09. bis 07.11. (4.900 Zeilen, mit allen Messungen und Befunden) steht in Git: `git show 4a3882a:STATUS.md`. Neue Einträge kommen kurz unter „Verlauf“: Datum, Änderung, Tests, offen, nächster Schritt. Überholtes fliegt raus, statt sich zu stapeln.
 
+## Stand 2026-11-22, Ausgabegerät der Stimme
+
+- **Dein Befund:** „ich kann trinity nicht hören“.
+- **Befund in den Logs der gelöschten Installation** (Papierkorb, nur gelesen): Die Antworten wurden vollständig abgespielt, ohne Fehler und ohne Stummschaltung. Trinity hat also gesprochen, nur wohl auf dem falschen Gerät.
+- **Ursache (wahrscheinlich, nicht sicher bewiesen):** Die Stimme (Piper, kokoro) spielte über `sounddevice` mit `device=None`. PortAudio nimmt dann das Gerät, das **beim Start** Windows-Standard war, und merkt es sich. Wechselt das Standardgerät danach (Headset aus, Monitor-Lautsprecher an), spricht Trinity weiter auf das alte Gerät. Die kurzen Hinweise der Windows-Stimme und die Signaltöne folgen dagegen immer dem aktuellen Standardgerät.
+- **Fix:**
+  - Neue Einstellung `tts.output_device`, im Settings-Panel als „Ausgabegerät der Stimme“ mit Geräteliste.
+  - Leer heißt „Windows-Standard“. Dann spielt die Stimme über den MME-Soundmapper, der dem aktuellen Standardgerät folgt, statt über `device=None`.
+  - Ein abgestecktes oder unbekanntes Gerät fällt auf den Soundmapper zurück.
+  - Die Einstellung wirkt sofort, ohne Neustart.
+  - Knopf „Stimme testen“ spricht einen Testsatz und meldet, auf welchem Gerät. Ist die Stimme stummgeschaltet oder läuft Trinity im Text-Modus, sagt er das, statt still zu bleiben.
+- **Gemessen** (leiser 440-Hz-Ton über `TTSService._play_interruptible`, Pegel am Windows-Standardgerät, Standard ist das G435-Headset):
+  - Grundpegel 0.
+  - „Windows-Standard“ (Soundmapper, Index 2): Spitze 0,08.
+  - G435: Spitze 0,08.
+  - Monitor C27F390: 0, der Ton geht also wirklich woanders hin.
+- **Nicht getestet:** ein Wechsel des Windows-Standardgeräts im laufenden Betrieb. Dafür hätte ich deine Windows-Einstellung ändern müssen.
+- **Grenzen:**
+  - Die Windows-Stimme (Rückfall) und die Signaltöne spielen immer auf dem Windows-Standardgerät, die Einstellung gilt für sie nicht.
+  - Ein neu angestecktes Gerät erscheint erst nach einem Neustart von Trinity in der Liste, weil PortAudio die Geräte nur beim Start liest.
+  - Im Einrichtungs-Assistenten gibt es keine Auswahl, nur im Settings-Panel.
+- **Tests:**
+  - Backend 4089 grün, 1 übersprungen.
+  - Electron 712/712.
+  - Neu: Geräteliste und Zuordnung für Ausgabegeräte, Soundmapper als Standard, Gerät je Name nur einmal aufgelöst, Panel-Einstellung mit Liste und Prüfregel, Testknopf stumm und laut.
+  - Dateiscan 0 Funde. Hashes von `settings.json`, `interactions.json` und Faktendatei unverändert.
+- **Annahme:** Ein gespeicherter Gerätename, der gerade fehlt, bleibt im Panel sichtbar gewählt, damit er nach dem Anstecken wieder greift.
+- **Wirkt in der Installation erst mit einem neuen Setup.**
+- **Nächster Schritt:** Prüfen, ob du Trinity mit dem neuen Stand hörst; danach entscheiden, ob ein neues Setup gebaut und hochgeladen wird.
+
 ## Stand 2026-11-22, Klicks und Mausrad im HUD
 
 - **Dein Befund:** „die meisten buttons und scrollabschnitte und das meißte interaktive“ lassen sich nicht bedienen.
