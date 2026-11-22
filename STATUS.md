@@ -35,7 +35,8 @@
   - F6 Models: „Status je Dienst“ wurde nach einigen Sekunden leer („Kein Dienststatus vom Backend.“). Ursache: Die Ampel fürs Display (`_service_status_loop`, alle 25 s) sendet denselben Typ `service_status` ohne Dienstliste. Das Panel übernimmt jetzt nur Nachrichten mit Liste (Test in `panels.test.js`). Nach 30 s stehen weiter 12 Karten.
   - Nicht geändert: Das Datenschutz-Panel zeigt im Sandkasten die Pfade des Projektordners, weil der Sandkasten `PROJECT_ROOT` nicht umbiegt. In einer normalen Installation stimmen die Pfade.
   - Tests: Electron 709/709. Dateiscan 0 Funde. Hashes unverändert.
-- **Nächster Schritt:** Auftrag erledigt. Der neue Setup liegt in `C:\Users\Frederik\trinity-build\out-probe` (Beta 22.11.2026, 1db15f3, signiertes `latest.json`). Hochladen und Merge nach `main` nur auf deine Anweisung.
+  - Weitere Schreiber unter den Programmordnern gesucht: Im Entwicklerordner liegt nach Wochen Betrieb außer `__pycache__` und `results/` nichts Unversioniertes unter `backend`, `tools`, `electron/renderer` und `electron/test`. Die Vorprüfungen des Trainingslagers schreiben nach `.selfdev/`, außerhalb.
+- **Nächster Schritt:** Auftrag erledigt. Der Setup in `C:\Users\Frederik\trinity-build\out-probe` ist nur ein Probe-Build: Sein `latest.json` kennt keine Vorversion (`previous_build: null`), damit gäbe es keine Rückkehr. Für ein Release neu nach `C:\Users\Frederik\trinity-build\out` bauen, dort zeigt `latest.json` auf 17.11. und wird zur Vorversion. Bauen fürs Release, Hochladen und Merge nach `main` nur auf deine Anweisung.
 
 ## Stand 2026-11-21, achter Auftrag (Trinity Personal, Zieldatei 35–45)
 
