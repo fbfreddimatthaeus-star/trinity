@@ -42,6 +42,7 @@
     });
     return P.section("Quellen", [
       h("div", { class: "sp-muted sp-small", text: info.note || "Nur freigegebene Quellen erscheinen hier. Abwählen blendet sie aus und hält nichts Neues mehr fest." }),
+      h("div", { class: "sp-muted sp-small", text: "Die Freigabe gilt auch für das Panel „Zusammenhänge“." }),
       ...boxes.map(([key, box]) => h("label", { class: "sp-row" }, [box, h("span", { text: labels[key] })])),
       h("button", { class: "sp-btn", type: "button", text: "Freigabe speichern", on: { click: () => {
         const sources = {};

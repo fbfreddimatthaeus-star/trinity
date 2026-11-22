@@ -317,7 +317,28 @@
     - Für Routinen gibt es kein Szenario.
     - Die Befehle im Chat gibt es nur auf Deutsch.
     - Ein alter Stand lässt sich vergleichen, aber nicht zurückholen.
-- **Nächster Schritt:** Schritt 12, Wissensgraph, nur aus Quellen abgeleitet (36.3).
+- **Schritt 12, Zusammenhänge als Wissensgraph aus Quellen (36.3), PROTOTYP:**
+  - Neu: `backend/services/knowledge_graph.py`. Der Graph wird bei jedem Öffnen aus den Quellen berechnet und nirgends gespeichert. Löschen oder Korrigieren in einer Quelle wirkt deshalb sofort, es bleibt keine abgeleitete Kopie liegen (36.5, 44).
+    - Quellen sind dieselben wie bei der Zeitleiste (Ziele, Entscheidungs-Akten, Lernziele) und hängen an derselben Freigabe im Panel „Zeitleiste“. Ohne Freigabe bleibt der Graph leer.
+    - Nur im Kontext Personal und nur in den sichtbaren Bereichen. Inhalte kommen nie in den Gesprächskontext, nur ins Panel.
+    - Jede Beziehung nennt ihre Grundlage, die Datei im Vault. Zwei Arten: „steht in der Datei“ (Ziel hat Teilziel, Teilziel wartet auf Teilziel, Notiz im Zielordner, Entscheidung oder Lernziel gehört zu einem Bereich) und „Link in der Datei“ (Obsidian-Link `[[…]]` in Ziel, Notiz, Entscheidungs-Akte oder Lernziel).
+    - Keine Schlussfolgerungen: keine ähnlichen Themen, keine vermuteten Personen, keine Vorschläge eines Modells.
+    - Höchstens 300 Einträge und 900 Beziehungen. Beim Kürzen bleiben Bereiche, Ziele, Entscheidungen und Lernziele vor Teilzielen und Notizen, das Panel zeigt „Gekürzt“.
+    - Einstellung `knowledge_graph.enabled`. In der Datenübersicht steht „Zusammenhänge (Wissensgraph)“ mit dem Hinweis, dass nichts gespeichert wird.
+  - Panel „Zusammenhänge“ (neuer Knopf in der Leiste): Übersicht nach Art mit der Zahl der Beziehungen, ein Eintrag zeigt seine Beziehungen in beide Richtungen mit Grundlage, von dort geht es zum verbundenen Eintrag. Eine Liste, kein 3D-Graph (4.2). Das Panel „Zeitleiste“ sagt bei der Freigabe, dass sie auch hier gilt.
+  - Tests:
+    - Neu: `backend/tests/test_graph_36.py` mit 9 Tests und `electron/test/graph.test.js` mit 4 Tests, grün.
+    - Electron 709/709.
+    - Volle Backend-Suite: 4082 passed, 1 skipped.
+    - Dateiscan 0 Funde. Hashes von `settings.json`, `interactions.json` und der Fakten-Datei unverändert. Ein Test prüft per Hash über den ganzen Test-Vault, dass der Graph nichts schreibt.
+  - Gefundene Fehler: keine.
+  - Nicht gebaut und Annahmen:
+    - Kein Befehl im Chat, die Zusammenhänge gibt es nur im Panel.
+    - Ziele haben kein Bereichs-Feld, Bereichs-Beziehungen gibt es deshalb nur für Entscheidungen und Lernziele.
+    - Sessions und Fakten sind keine Quellen (wie bei der Zeitleiste).
+    - Links auf Notizen außerhalb der freigegebenen Quellen stehen nur mit ihrem Namen da, Trinity öffnet sie nicht.
+    - Nach einer Änderung der Freigabe rechnet das Panel erst beim nächsten Öffnen oder mit „Neu berechnen“ neu.
+- **Nächster Schritt:** Abschlussbericht Trinity Personal (Schritte 0–12) und Abgleich-Dokument nachziehen.
 
 ## Stand 2026-11-21, siebter Auftrag (Rest der Zieldatei)
 

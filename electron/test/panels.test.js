@@ -16,7 +16,7 @@ const html = read("renderer/index.html");
 const app = read("renderer/app.js");
 const preload = read("preload.js");
 const mainJs = read("main.js");
-const PANEL_FILES = ["renderer/panels.js", "renderer/panel-models.js", "renderer/panel-connect.js", "renderer/panel-skills.js", "renderer/panel-goals.js", "renderer/panel-learning.js", "renderer/panel-timeline.js", "renderer/panel-extensions.js", "renderer/panel-discover.js", "renderer/panel-wallet.js", "renderer/panel-sleep.js", "renderer/panel-languages.js", "renderer/panel-junior.js", "renderer/panel-workflows.js", "renderer/panel-traces.js", "renderer/panel-agents.js"];
+const PANEL_FILES = ["renderer/panels.js", "renderer/panel-models.js", "renderer/panel-connect.js", "renderer/panel-skills.js", "renderer/panel-goals.js", "renderer/panel-learning.js", "renderer/panel-timeline.js", "renderer/panel-graph.js", "renderer/panel-extensions.js", "renderer/panel-discover.js", "renderer/panel-wallet.js", "renderer/panel-sleep.js", "renderer/panel-languages.js", "renderer/panel-junior.js", "renderer/panel-workflows.js", "renderer/panel-traces.js", "renderer/panel-agents.js"];
 const panelSources = Object.fromEntries(PANEL_FILES.map((f) => [f, read(f)]));
 const allPanels = Object.values(panelSources).join("\n");
 
@@ -30,7 +30,7 @@ function railButtons() {
 describe("index.html — jeder Rail-Button öffnet ein Panel", () => {
   it("alle Buttons der linken Leiste haben data-panel (kein toter Knopf mehr) — außer Workspace = Build-Mode", () => {
     const buttons = railButtons();
-    assert.equal(buttons.length, 21, "Meldungen, Workspace, Agenten, Skills, Junior, Ziele, Schlaf, Lernen, Zeitleiste, Workflows, Models, Wallet, Memory, Traces, Entdecken, Add-ons, Settings, Identity, Connections, Privacy, Sprachen");
+    assert.equal(buttons.length, 22, "Meldungen, Workspace, Agenten, Skills, Junior, Ziele, Schlaf, Lernen, Zeitleiste, Zusammenhänge, Workflows, Models, Wallet, Memory, Traces, Entdecken, Add-ons, Settings, Identity, Connections, Privacy, Sprachen");
     for (const b of buttons.filter((b) => !/id="workspace-btn"/.test(b))) assert.match(b, /data-panel="[a-z]+"/, b);
   });
 
@@ -42,7 +42,7 @@ describe("index.html — jeder Rail-Button öffnet ein Panel", () => {
 
   it("die Panel-IDs sind genau die registrierten Panels", () => {
     const ids = railButtons().filter((b) => /data-panel=/.test(b)).map((b) => b.match(/data-panel="([a-z]+)"/)[1]).sort();
-    assert.deepEqual(ids, ["agents", "connect", "discover", "extensions", "goals", "identity", "junior", "languages", "learning", "memory", "models", "notices", "privacy", "settings", "skills", "sleep", "timeline", "traces", "wallet", "workflows"]);
+    assert.deepEqual(ids, ["agents", "connect", "discover", "extensions", "goals", "graph", "identity", "junior", "languages", "learning", "memory", "models", "notices", "privacy", "settings", "skills", "sleep", "timeline", "traces", "wallet", "workflows"]);
     for (const id of ids) {
       assert.match(allPanels, new RegExp(`register\\(\\s*"${id}"`), `Panel ${id} ist nicht registriert`);
     }
@@ -65,7 +65,7 @@ describe("index.html — jeder Rail-Button öffnet ein Panel", () => {
   it("lädt die Panel-Skripte nach builder-view.js und vor app.js", () => {
     const at = (src) => html.indexOf(`src="${src}"`);
     assert.ok(at("builder-view.js") < at("panels.js"));
-    for (const f of ["panel-models.js", "panel-connect.js", "panel-skills.js", "panel-goals.js", "panel-wallet.js", "panel-sleep.js", "panel-learning.js", "panel-timeline.js", "panel-extensions.js", "panel-languages.js", "panel-junior.js", "panel-traces.js", "panel-workflows.js", "panel-agents.js"]) {
+    for (const f of ["panel-models.js", "panel-connect.js", "panel-skills.js", "panel-goals.js", "panel-wallet.js", "panel-sleep.js", "panel-learning.js", "panel-timeline.js", "panel-graph.js", "panel-extensions.js", "panel-languages.js", "panel-junior.js", "panel-traces.js", "panel-workflows.js", "panel-agents.js"]) {
       assert.ok(at("panels.js") < at(f) && at(f) < at("app.js"), f);
     }
   });
@@ -88,7 +88,7 @@ describe("Panels — Sicherheits- und Stil-Disziplin", () => {
 
   it("jeder in panel-*.js benutzte P.<helfer> wird von panels.js exportiert", () => {
     const exported = panelSources["renderer/panels.js"].match(/window\.TrinityPanels = \{([^}]+)\}/)[1].split(",").map((s) => s.trim());
-    for (const file of ["renderer/panel-models.js", "renderer/panel-connect.js", "renderer/panel-skills.js", "renderer/panel-goals.js", "renderer/panel-wallet.js", "renderer/panel-sleep.js", "renderer/panel-learning.js", "renderer/panel-timeline.js", "renderer/panel-extensions.js", "renderer/panel-languages.js", "renderer/panel-junior.js", "renderer/panel-traces.js", "renderer/panel-workflows.js", "renderer/panel-agents.js"]) {
+    for (const file of ["renderer/panel-models.js", "renderer/panel-connect.js", "renderer/panel-skills.js", "renderer/panel-goals.js", "renderer/panel-wallet.js", "renderer/panel-sleep.js", "renderer/panel-learning.js", "renderer/panel-timeline.js", "renderer/panel-graph.js", "renderer/panel-extensions.js", "renderer/panel-languages.js", "renderer/panel-junior.js", "renderer/panel-traces.js", "renderer/panel-workflows.js", "renderer/panel-agents.js"]) {
       const used = new Set([...panelSources[file].matchAll(/\bP\.([a-zA-Z]+)\b/g)].map((m) => m[1]));
       for (const name of used) assert.ok(exported.includes(name), `${file} nutzt P.${name}, panels.js exportiert es nicht`);
     }

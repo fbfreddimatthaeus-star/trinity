@@ -84,6 +84,7 @@ from backend.services.model_router import ModelRouter, interactive_turn
 from backend.services.presence_service import PresenceService, halt_command
 from backend.services.decision_record import DecisionRecords
 from backend.services.knowledge_center import KnowledgeCenter
+from backend.services.knowledge_graph import KnowledgeGraph
 from backend.services.personal_learning import PersonalLearning
 from backend.services.personal_timeline import PersonalTimeline
 from backend.services.proactive_agent import ProactiveAgent
@@ -533,6 +534,8 @@ PANEL_WS_HANDLERS = {
     "timeline_update": "_ws_timeline_update",
     "timeline_compare": "_ws_timeline_compare",
     "timeline_scenario": "_ws_timeline_scenario",
+    # 2026-11-22 — Zusammenhänge (Zieldatei 36.3): aus freigegebenen Quellen berechnet, nichts gespeichert.
+    "graph_get": "_ws_graph_get",
     # 2026-11-11 — Git bei Bedarf für die Selbstentwicklung in der Setup-Installation (git_tools.py)
     "git_status": "_ws_git_status",
     "git_install": "_ws_git_install",
@@ -966,6 +969,7 @@ class TrinityCore:
         self.orchestrator.timeline = self.timeline
         for service in (self.goal_agent, self.decision_records, self.learning):
             service.version_hook = self.timeline.record
+        self.knowledge_graph = KnowledgeGraph(settings, self.timeline)
         self.proactive_agent = ProactiveAgent(
             settings, self.budget_guard, memory_service=self.memory, goal_agent=self.goal_agent,
             decision_records=self.decision_records,
@@ -5520,6 +5524,12 @@ class TrinityCore:
         b = data.get("b") if isinstance(data.get("b"), dict) else None
         result = await self._in_executor(self.timeline.run_scenario, data.get("id"), a, b)
         await self._reply(ws, {"type": "timeline_scenario_result", **result})
+
+    # --- Zusammenhänge (Zieldatei 36.3, PROTOTYP 2026-11-22) ----------------------------------------
+    async def _ws_graph_get(self, ws, data) -> None:  # noqa: ARG002
+        """Wissensgraph aus den in der Zeitleiste freigegebenen Quellen — nur lesend, jede Beziehung mit Datei."""
+        info = await self._in_executor(self.knowledge_graph.info)
+        await self._reply(ws, {"type": "graph_info", **info})
 
     # 2026-11-11 (Nutzer-Entscheidung „Git bei Bedarf laden“): Settings → Selbstentwicklung
     async def _ws_git_status(self, ws, data) -> None:  # noqa: ARG002

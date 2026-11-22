@@ -289,6 +289,9 @@
     "versions_enabled": true,
     "scenarios_enabled": true
   },
+  "knowledge_graph": {
+    "enabled": true
+  },
   "goal_engine": {
     "enabled": true,
     "review_interval_hours": 24,

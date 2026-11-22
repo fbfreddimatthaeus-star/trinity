@@ -80,6 +80,8 @@ def stores(*, vault: Path | None, project_root: Path, code_index: Path | None, f
         entry("memory", "Gedächtnis (Vault)", vault, skip=("rag_index", ".trash", ".obsidian", ".git")),
         entry("memory", "Zeitleiste und Versionen", vault / "Zeitleiste" if vault else None,
               note="nur freigegebene Quellen; alte Stände in .versionen, einzeln löschbar"),
+        entry("derived", "Zusammenhänge (Wissensgraph)", None,
+              note="nicht gespeichert, wird beim Öffnen aus den freigegebenen Quellen berechnet"),
         entry("derived", "Suchindex des Gedächtnisses", memory_index, note="wird aus dem Vault neu erzeugt"),
         entry("derived", "Suchindex der Wissenszentrale", vault / "rag_index" / "knowledge" if vault else None,
               note="Auszüge aus den Quellen, wird beim Einlesen neu erzeugt"),
