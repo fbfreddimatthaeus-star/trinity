@@ -114,7 +114,12 @@
   - Kein Modell, kein Agent, kein Log sieht das Datum (Log nur `profile_settings` mit Aktion). Keine Übernahme aus settings.json, `setup.age_group` bleibt Rückfall. Unlesbares Profil wird nie überschrieben.
   - Offen: Setup fragt kein Geburtsdatum; Profil-Altersgruppe schaltet nur Junior ein, `prompt_block` und Setup-Anzeige nutzen weiter `setup.age_group`; keine weiteren Felder; Export im Klartext; `keystore.purge` lässt `profile.key` stehen; rechtliche Prüfung.
   - Tests: gezielte Backend-Dateien 103 grün (neu: `test_profile.py`, 6 Tests). Electron 790/790 (`junior.test.js` +1).
-- **Nächster Schritt:** Schritt 5h, Wallet ausblenden: Rail, Befehlspalette, Pfeiltasten, Setup, Hilfe, Display; Code und Tests bleiben.
+- **Schritt 5h erledigt (PROTOTYP):** Wallet zurückgestellt (nicht in 1.0, Zieldatei 58). Rail-Knopf in jeder Navigation verborgen (`hidden`), Befehlspalette und Pfeiltasten überspringen ihn.
+  - Setup: Schritt „wallet“ weder im Erststart noch unter „Einrichtung öffnen“ (`DEFERRED_STEPS` in `setup-logic.js`), als einzelner Schritt weiter aufrufbar. Hilfe und Ziele-Panel sagen „zurückgestellt (nicht in 1.0)“.
+  - Display zeigt das Wallet wie bisher nur bei `wallet.enabled`. `wallet.enabled` bleibt aus, Zahlungen aus. Kein Code, kein Test gelöscht.
+  - Offen: Wer das Wallet früher eingeschaltet hat, erreicht das Panel nicht mehr; ausschalten über `wallet.enabled` in settings.json.
+  - Tests: Electron 790/790 (`setup-wizard`, `setup-permissions`, `wallet-ui` angepasst). 5h ändert kein Backend. Die volle Backend-Suite vor diesem Commit hat das System wegen Speichermangel abgebrochen; sie steht noch aus.
+- **Nächster Schritt:** keiner im Auftrag. 59.2 Schritte 6 und 7 nur auf deine Anweisung; kein Merge nach `main`.
 
 ## Stand 2026-11-22, Ausgabegerät der Stimme
 

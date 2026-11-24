@@ -234,7 +234,7 @@
   .rail-btn:hover{background:var(--surface-2);color:var(--text);}
   .rail-btn:hover svg{color:var(--text-muted);}
   .rail-btn:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;}
-  /* all:unset + display:flex überstimmt sonst das hidden-Attribut (Workspace ohne Builder, Wallet in navigation_v2) */
+  /* all:unset + display:flex überstimmt sonst das hidden-Attribut (Workspace ohne Builder, Wallet zurückgestellt) */
   .rail-btn[hidden]{display:none;}
   /* Produktreife Schritt 2: geplante Einträge sind sichtbar, aber nicht bedienbar (Zieldatei 12: GEPLANT) */
   .rail-btn.rail-planned{opacity:.5;cursor:default;}
@@ -1003,7 +1003,8 @@
               <svg viewBox="0 0 256 256" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M223.68,66.15,135.68,18h0a15.88,15.88,0,0,0-15.36,0l-88,48.17a16,16,0,0,0-8.32,14v95.64a16,16,0,0,0,8.32,14l88,48.17a15.88,15.88,0,0,0,15.36,0l88-48.17a16,16,0,0,0,8.32-14V80.18A16,16,0,0,0,223.68,66.15ZM128,32h0l80.34,44L128,120,47.66,76ZM40,90l80,43.78v85.79L40,175.82Zm96,129.57V133.82L216,90v85.78Z"></path></svg>
               <span class="rail-label">Models</span>
             </button>
-            <button class="rail-btn" type="button" data-panel="wallet" aria-pressed="false" id="wallet-btn" title="Wallet">
+            <!-- Produktreife 5h: Wallet zurückgestellt (nicht in 1.0, Zieldatei 58), Knopf verborgen, Panel-Code bleibt -->
+            <button class="rail-btn" type="button" data-panel="wallet" aria-pressed="false" id="wallet-btn" title="Wallet" hidden>
               <svg viewBox="0 0 256 256" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M216,64H56a8,8,0,0,1,0-16H192a8,8,0,0,0,0-16H56A24,24,0,0,0,32,56V184a24,24,0,0,0,24,24H216a16,16,0,0,0,16-16V80A16,16,0,0,0,216,64Zm0,128H56a8,8,0,0,1-8-8V78.63A23.84,23.84,0,0,0,56,80H216Zm-48-60a12,12,0,1,1,12,12A12,12,0,0,1,168,132Z"></path></svg>
               <span class="rail-label">Wallet</span>
             </button>

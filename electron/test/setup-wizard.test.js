@@ -40,13 +40,16 @@ describe("Wizard-Trigger: nur einmal, nur was noch fehlt (Reihenfolge nach Anhan
       behavior: { address: "du", tone: "locker", length: "kurz", humor: true, name: "" } },
   };
 
-  it("frische Installation zeigt Willkommen, Hardware, Verhalten, Aussehen, Mikrofon, Stimme, Schlüssel, Berechtigungen, Wallet", () => {
+  it("frische Installation zeigt Willkommen, Hardware, Verhalten, Aussehen, Mikrofon, Stimme, Schlüssel, Berechtigungen (Wallet zurückgestellt)", () => {
     assert.equal(logic.wizardNeeded(FRESH, nothingExists), true);
     assert.deepEqual(logic.stepsNeeded(FRESH, nothingExists),
-      ["welcome", "hardware", "behavior", "appearance", "microphone", "tts", "api_key", "permissions", "wallet"]);
+      ["welcome", "hardware", "behavior", "appearance", "microphone", "tts", "api_key", "permissions"]);
   });
 
-  it("das Wallet (Zieldatei 4.6) wird nur frischen Installationen einmal angeboten, öffnet den Assistenten nie allein", () => {
+  it("das Wallet (Zieldatei 4.6) ist zurückgestellt: nie angeboten, nur als einzelner Schritt, öffnet den Assistenten nie allein", () => {
+    assert.deepEqual(logic.DEFERRED_STEPS, ["wallet"]);
+    assert.ok(!logic.stepsForMode({ setup: { completed: true } }, "all").includes("wallet"));
+    assert.deepEqual(logic.stepsForMode({ setup: { completed: true } }, "wallet"), ["wallet"]);   // Code bleibt
     assert.deepEqual(logic.stepsNeeded({ ...DONE, setup: { ...DONE.setup, age_confirmed: false } }), ["welcome"]);
     assert.ok(!logic.stepsNeeded({ ...FRESH, setup: { ...FRESH.setup, wallet_seen: true } }, nothingExists).includes("wallet"));
     const done = { setup: { age_confirmed: true, operating_mode: "local", behavior: { address: "du", tone: "locker", length: "kurz", humor: true } },
@@ -98,7 +101,7 @@ describe("Wizard-Trigger: nur einmal, nur was noch fehlt (Reihenfolge nach Anhan
 
 describe("Modi: Ersteinrichtung, alles nochmal, einzelner Schritt", () => {
   it("'all' zeigt alle vier Schritte unabhängig vom Inhalt", () => {
-    assert.deepEqual(logic.stepsForMode({ setup: { completed: true } }, "all"), logic.ALL_STEPS);
+    assert.deepEqual(logic.stepsForMode({ setup: { completed: true } }, "all"), logic.ALL_STEPS.filter((s) => s !== "wallet"));
   });
   it("ein einzelner Schritt (Link 'Setup öffnen' bei fehlendem Key) zeigt nur diesen", () => {
     assert.deepEqual(logic.stepsForMode(FRESH, "api_key"), ["api_key"]);

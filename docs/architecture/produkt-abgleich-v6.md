@@ -124,6 +124,12 @@ dem Löschen.
 | Setup, Hilfe, Display | Verweise sichtbar | Ausgeblendet bzw. als „zurückgestellt (nicht in 1.0)“ gekennzeichnet |
 | Autonome Zahlungen | aus | Aus. Gehören nicht zu P1 (59.2 Schritt 5). |
 
+Stand 5h (PROTOTYP): Der Rail-Knopf trägt `hidden` in jeder Navigation, Befehlspalette
+und Pfeiltasten überspringen ihn. Der Assistent bietet den Schritt „wallet“ nicht mehr
+an, auch nicht unter „Einrichtung öffnen“ (`DEFERRED_STEPS`). Hilfe und Ziele-Panel
+sagen „zurückgestellt (nicht in 1.0)“. Die Display-Ecke zeigt das Wallet weiter nur,
+wenn es an ist. Kein Code und kein Test gelöscht.
+
 ## 6. Design (55)
 
 | Punkt | Vorher | Soll (Schritt 3) |

@@ -19,10 +19,10 @@ appearance: { preset: "titanium" }, stt: { input_device: "Mikro" }, tts: { engin
 api_providers: { groq: { api_key: "@keystore" } } };
 
 describe("Setup-Schritt Berechtigungen (27.1 Punkt 9)", () => {
-  it("kommt bei einer frischen Installation vor dem Wallet, sonst nie von selbst", () => {
+  it("kommt bei einer frischen Installation als letzter Schritt (Wallet zurückgestellt), sonst nie von selbst", () => {
     const steps = logic.stepsNeeded(FRESH);
     assert.ok(steps.indexOf("permissions") > steps.indexOf("api_key"));
-    assert.equal(steps.indexOf("permissions") + 1, steps.indexOf("wallet"));
+    assert.equal(steps.at(-1), "permissions");
     assert.ok(!logic.stepsNeeded({ ...FRESH, setup: { operating_mode: "mixed" } }).includes("permissions"));
     assert.deepEqual(logic.stepsNeeded(DONE), []);
     assert.equal(logic.wizardNeeded(DONE), false);

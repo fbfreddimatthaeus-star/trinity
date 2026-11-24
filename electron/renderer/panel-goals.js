@@ -46,7 +46,7 @@
   function budgetRow(ctx, goal, send) {
     const current = wallet.budgets[goal.slug];
     if (!wallet.enabled) {
-      return h("div", { class: "sp-muted sp-small", text: "Budget: geht, sobald das Wallet an ist (Panel Wallet)." });
+      return h("div", { class: "sp-muted sp-small", text: "Budget: zurückgestellt (nicht in 1.0), das Wallet ist aus." });
     }
     const input = h("input", { class: "sp-input", type: "number", attrs: { min: "0", max: "10000", step: "0.5",
       "aria-label": `Budget für ${goal.title} in Euro`, placeholder: "€" } });

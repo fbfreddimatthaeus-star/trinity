@@ -22,6 +22,8 @@ const Appearance = require("./renderer/appearance");
 // Betriebsmodell, Verhalten, Aussehen, Mikrofon und Stimme, Schlüssel. Der Gedächtnis-Ordner steht nicht in D.4 — im
 // Erststart reicht der Standard (das Backend legt ihn an), „Einrichtung öffnen“ zeigt ihn weiter.
 const ALL_STEPS = ["welcome", "hardware", "behavior", "appearance", "microphone", "tts", "api_key", "vault", "permissions", "wallet"];
+// zurückgestellt (nicht in 1.0, Produktreife 5h): nur noch als einzelner Schritt aufrufbar, nie in „Einrichtung öffnen“
+const DEFERRED_STEPS = ["wallet"];
 // Junior-Modus (Zieldatei 8.4, 2026-11-12): Altersgruppe als Selbstauskunft. Die Eltern-PIN wird wie im Backend
 // gespeichert (backend/services/junior.py: PBKDF2-SHA256, PIN_ITERATIONS) — nie im Klartext.
 const JUNIOR_GROUPS = ["16-17", "u16"];
@@ -112,9 +114,8 @@ function stepsNeeded(settings, _opts = {}) {
   // Zieldatei 27.1 Punkt 9: Berechtigungen einmal zeigen, wie das Wallet nur bei einer frischen Installation — der
   // Schritt erklärt und schaltet nichts ein, später über „Einrichtung öffnen“
   if (steps.includes("hardware")) steps.push("permissions");
-  // Zieldatei 4.6: Wallet einmal anbieten, nur bei einer frischen Installation (Betriebsmodell noch nie gewählt) — allein
-  // öffnet es den Assistenten nie; sonst über „Einrichtung öffnen“ oder das Panel Wallet
-  if (steps.includes("hardware") && setup.wallet_seen !== true) steps.push("wallet");
+  // Zieldatei 4.6: das Wallet ist zurückgestellt (nicht in 1.0, Produktreife 5h) — der Schritt bleibt im Code, der
+  // Assistent bietet ihn nicht mehr an (DEFERRED_STEPS)
   return steps;
 }
 
@@ -126,7 +127,7 @@ function wizardNeeded(settings, opts) {
 // mode: "first-run" (nur fehlende Schritte), "all" (alle, z.B. "Einrichtung
 // erneut öffnen"), oder ein einzelner Schritt (z.B. "api_key" vom Link im Chat).
 function stepsForMode(settings, mode, opts) {
-  if (mode === "all") return [...ALL_STEPS];
+  if (mode === "all") return ALL_STEPS.filter((step) => !DEFERRED_STEPS.includes(step));
   if (ALL_STEPS.includes(mode)) return [mode];
   return stepsNeeded(settings, opts);
 }
@@ -353,6 +354,7 @@ module.exports = {
   hashJuniorPin,
   DEFAULT_VAULT_PATH,
   ALL_STEPS,
+  DEFERRED_STEPS,
   TERMS_VERSION,
   BEHAVIOR_OPTIONS,
   validBehavior,

@@ -26,7 +26,7 @@ describe("Wallet im HUD", () => {
     assert.match(panel, /ctx\.send\(\{ type: "wallet_check", answers \}\)/);
     assert.ok(!/type: "wallet_pay|type: "payment_request/.test(panel));                // keine Zahlung aus dem Panel
     assert.ok(!/\.innerHTML\s*=/.test(panel));
-    assert.match(read("index.html"), /data-panel="wallet"/);
+    assert.match(read("index.html"), /data-panel="wallet" aria-pressed="false" id="wallet-btn" title="Wallet" hidden>/);   // 5h: verborgen
   });
 
   it("Karte: nur letzte 4 Ziffern sichtbar, Eingaben werden nach dem Senden geleert, Entfernen mit Rückfrage", () => {
@@ -61,7 +61,7 @@ describe("Wallet im HUD", () => {
     assert.match(goals, /type: "budget_set", goal: goal\.slug, eur, title: goal\.title/);
     assert.match(goals, /window\.confirm\(`Trinity darf für/);
     assert.match(goals, /ctx\.send\(\{ type: "wallet_budgets_get" \}\)/);
-    assert.match(goals, /Budget: geht, sobald das Wallet an ist/);
+    assert.match(goals, /Budget: zurückgestellt \(nicht in 1\.0\), das Wallet ist aus/);
     assert.ok(!/\.innerHTML\s*=/.test(goals));
   });
 });
