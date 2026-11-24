@@ -60,6 +60,7 @@ from backend.services import personal_areas
 from backend.services import workflows
 from backend.services import ops_center
 from backend.services import unified_search
+from backend.services import provenance
 from backend.services import agent_runner
 from backend.services import backup as backup_service
 from backend.services import memory_explorer
@@ -204,7 +205,16 @@ def _halted(core) -> bool:
 
 # Beta 3.2/3.3: diese Felder darf eine Trinity-`message` zusätzlich zum Text tragen (Beschriftung
 # unter der Antwort, siehe TrinityCore._answer_meta) — alles andere wird nie mitgesendet.
-ANSWER_META_KEYS = ("model_label", "tokens", "tokens_in", "turn_id")
+# 5c: `feedback`/`basis` sagen dem HUD, ob 👍/👎 bzw. „Grundlage“ zur turn_id gehören (beide Schalter getrennt)
+ANSWER_META_KEYS = ("model_label", "tokens", "tokens_in", "turn_id", "feedback", "basis")
+
+
+def _with_basis(result, context) -> dict:
+    """5c: die Verweise aus get_context ans Modell-Ergebnis hängen (nur, wenn beides ein dict ist)."""
+    if isinstance(result, dict) and isinstance(context, dict) and isinstance(context.get("basis"), dict):
+        return {**result, "basis": context["basis"]}
+    return result
+
 
 # Beta (Sicherheit): WebSocket-Verbindungen aus einem Browser tragen einen
 # Origin-Header der besuchten Webseite. Erlaubt sind nur Clients OHNE Origin
@@ -332,6 +342,8 @@ PANEL_SETTINGS: dict[str, tuple] = {
     "ui.feedback_buttons": (bool, True, False),
     # Produktreife Schritt 2 (Zieldatei 53, PROTOTYP): linke Leiste nach acht Bereichen; das HUD lädt nach dem Speichern neu
     "ui.navigation_v2": (bool, True, False),
+    # Produktreife Schritt 5c (Zieldatei 46.5, PROTOTYP): Ansicht „Grundlage“ an jeder Antwort
+    "ui.answer_provenance": (bool, True, False),
     "jev.enabled": (bool, True, True),
     "goal_engine.enabled": (bool, True, True),
     "fugu.ensemble.enabled": (bool, True, True),
@@ -469,6 +481,7 @@ PANEL_WS_HANDLERS = {
     "model_assign": "_ws_model_assign",   # 2026-11-17: Rollen zuweisen (Setup und Models-Panel)
     "chain_set": "_ws_chain_set",
     "discover_get": "_ws_discover_get",
+    "provenance_get": "_ws_provenance_get",       # Produktreife 5c: Ansicht „Grundlage“ einer Antwort
     "traces_get": "_ws_traces_get",               # Vorschlag a (2026-11-16): Antwort-Traces im Bereich Verlauf
     "context_get": "_ws_context_get",             # Vorschlag c (2026-11-16): Kontext Personal/Work (ADR 0001)
     "context_set": "_ws_context_set",
@@ -1132,6 +1145,9 @@ class TrinityCore:
         # 2026-09-25 (Fugu): 👍/👎 unter Trinitys Antworten — jede Antwort trägt dann
         # eine turn_id, das Feedback wird zur stärksten Lernquelle des Routers.
         self.feedback_buttons = bool(cfg_get(settings, "ui.feedback_buttons", False))
+        # Produktreife 5c (46.5): je Antwort nur Verweise auf ihre Grundlage, nur im Speicher (die letzten 50)
+        self.answer_provenance = bool(cfg_get(settings, "ui.answer_provenance", False))
+        self._provenance = provenance.ProvenanceStore()
         self._answer_tls = threading.local()  # Beschriftung der Antwort, die DIESER Thread zuletzt erzeugte
         # Vorschlag a (2026-11-16, Zieldatei 21.2 „History/Traces“): Modell, Schleuse, Dauer je Antwort — ohne Inhalte,
         # nur im Speicher (ein Neustart leert die Liste), Abfrage über traces_get
@@ -1368,22 +1384,7 @@ class TrinityCore:
         try:
             if not cfg_get(self.settings, "ui.answer_traces", True):
                 return
-            from backend.services.data_gate import DataGate
-
-            source = result.get("source")
-            cloud_model = ""
-            if isinstance(source, str) and source.startswith("cloud-"):
-                cloud_model = (self.cloud.last_usage() or {}).get("model", "")
-            label = user_messages.model_label(source, getattr(self.llm, "model", ""), cloud_model)
-            if isinstance(source, str) and source.startswith("ollama-"):
-                where, gate = "lokal", "lokal, nichts gesendet"
-            elif source == "claude" or (isinstance(source, str) and source.startswith("cloud-")):
-                where = "cloud"
-                gate = (f"durchgelassen, bereinigt nach Regel „{DataGate.policy_for(intent)}“"
-                        if cfg_get(self.settings, "data_gate.enabled", True) else "gesendet (Schleuse aus)")
-            else:
-                where, gate = "ohne", "nichts gesendet"
-                label = "Rechnung" if result.get("computed") else ("Fehlertext" if source == "fallback" else None)
+            label, where, gate = self._answer_route(intent, result)
             self._answer_traces.append({
                 "at": datetime.now().strftime("%H:%M:%S"), "intent": str(intent or "chat"), "model": label,
                 "where": where, "gate": gate, "ms": round((time.monotonic() - started) * 1000),
@@ -1391,6 +1392,46 @@ class TrinityCore:
             })
         except Exception as exc:  # noqa: BLE001 — Regel 4: ein Trace darf nie eine Antwort verhindern
             logger.debug("Antwort-Trace fehlgeschlagen: %s", exc)
+
+    def _answer_route(self, intent: str, result: dict) -> tuple[str | None, str, str]:
+        """Modell-Beschriftung, Weg und Schleusen-Entscheid einer Antwort (Trace und Grundlage)."""
+        from backend.services.data_gate import DataGate
+
+        source = result.get("source")
+        cloud_model = ""
+        if isinstance(source, str) and source.startswith("cloud-"):
+            cloud_model = (self.cloud.last_usage() or {}).get("model", "")
+        label = user_messages.model_label(source, getattr(self.llm, "model", ""), cloud_model)
+        if isinstance(source, str) and source.startswith("ollama-"):
+            return label, "lokal", "lokal, nichts gesendet"
+        if source == "claude" or (isinstance(source, str) and source.startswith("cloud-")):
+            gate = (f"durchgelassen, bereinigt nach Regel „{DataGate.policy_for(intent)}“"
+                    if cfg_get(self.settings, "data_gate.enabled", True) else "gesendet (Schleuse aus)")
+            return label, "cloud", gate
+        label = "Rechnung" if result.get("computed") else ("Fehlertext" if source == "fallback" else None)
+        return label, "ohne", "nichts gesendet"
+
+    def _mark_turn(self, meta: dict) -> None:
+        """turn_id für 👍/👎 (ui.feedback_buttons) und/oder die Grundlage (ui.answer_provenance)."""
+        if not (self.feedback_buttons or self.answer_provenance):
+            return
+        meta["turn_id"] = uuid.uuid4().hex[:12]
+        flags = {"turn_id": meta["turn_id"]}
+        if self.feedback_buttons:
+            flags["feedback"] = True
+        if self.answer_provenance:
+            flags["basis"] = True
+        self._answer_tls.meta = {**(self._answer_tls.meta or {}), **flags}
+
+    def _record_basis(self, intent: str, result: dict, turn_id: str | None, documents: list | None = None) -> None:
+        """5c (46.5): die Verweise dieser Antwort merken — nie Inhalte, nie ein Absturz deswegen."""
+        if not (self.answer_provenance and turn_id):
+            return
+        try:
+            label, where, _gate = self._answer_route(intent, result)
+            self._provenance.put(turn_id, provenance.entry(intent, label, where, result, documents))
+        except Exception as exc:  # noqa: BLE001 — Regel 4
+            logger.debug("Grundlage nicht gemerkt: %s", exc)
 
     def _take_answer_meta(self) -> dict:
         """Holt (und leert) die Beschriftung der zuletzt in DIESEM Thread erzeugten Antwort."""
@@ -1788,10 +1829,11 @@ class TrinityCore:
             result.get("fast") or result.get("computed")) else None
         if isinstance(decision, RoutingDecision):
             meta["routing"] = decision.model_dump()
-        if self.feedback_buttons and result.get("source") != "fallback":
-            meta["turn_id"] = uuid.uuid4().hex[:12]
-            self._answer_tls.meta = {**(self._answer_tls.meta or {}), "turn_id": meta["turn_id"]}
+        if result.get("source") != "fallback":
+            self._mark_turn(meta)
         self._record_trace(task_type, result, started, meta.get("turn_id"))
+        self._record_basis(task_type, result, meta.get("turn_id"))
+        result = {k: v for k, v in result.items() if k != "basis"}
         if meta:
             self_optimize.log_interaction(text, result["text"], intent=task_type, source=result["source"], meta=meta)
         else:
@@ -1879,7 +1921,8 @@ class TrinityCore:
         if context.get("confidential") and cfg_get(self.settings, "data_gate.conversation_memory", False):
             kwargs["local_only"] = True   # 36.6: ein vertraulicher Fakt im Kontext geht nie zu einem Cloud-Rückfall
         with interactive_turn():  # 2.3: Timeouts dieser (vom Nutzer gestellten) Anfrage sichtbar machen
-            return self.router.ask(system_prompt, [{"role": "user", "content": text}], **kwargs)
+            result = self.router.ask(system_prompt, [{"role": "user", "content": text}], **kwargs)
+        return _with_basis(result, context)
 
     def _followup_reference(self, text: str) -> str:
         """Tagestest-Befund „anschluss-ohne-signalwort“ (27.–31.10., echt): „Wie alt ist er geworden?“ nach Einstein ->
@@ -3233,10 +3276,13 @@ class TrinityCore:
         decision = last_decision() if callable(last_decision) and "lokal" in route else None
         if isinstance(decision, RoutingDecision):
             meta["routing"] = decision.model_dump()
-        if self.feedback_buttons and result.get("source") not in ("fallback", "orchestrator"):
-            meta["turn_id"] = uuid.uuid4().hex[:12]
-            self._answer_tls.meta = {**(self._answer_tls.meta or {}), "turn_id": meta["turn_id"]}
+        if result.get("source") not in ("fallback", "orchestrator"):
+            self._mark_turn(meta)
         self._record_trace("vision" if "bild" in route else "document", result, started, meta.get("turn_id"))
+        self._record_basis("vision" if "bild" in route else "document", result, meta.get("turn_id"),
+                           [{"name": att.name, "kind": att.kind, "route": route, "excerpt": bool(excerpt)}
+                            for att in items])
+        result = {k: v for k, v in result.items() if k != "basis"}
         self_optimize.log_interaction(logged_user, result["text"], intent="default", source=result["source"], meta=meta)
         self.memory.log_message("user", logged_user)
         self._file_talk.append(str(logged_user).strip())
@@ -3271,7 +3317,8 @@ class TrinityCore:
         if on_chunk is not None:
             kwargs["on_chunk"] = on_chunk
         with interactive_turn():
-            return self.router.ask(system_prompt, [{"role": "user", "content": question}], **kwargs)
+            result = self.router.ask(system_prompt, [{"role": "user", "content": question}], **kwargs)
+        return _with_basis(result, context)
 
     def _document_via_cloud(self, documents: list, text: str) -> dict | None:
         """Große Datei -> Gemini, durch die Datenschleuse (task_type "document": nur document_providers, bereinigt,
@@ -4150,6 +4197,7 @@ class TrinityCore:
             "ui.show_model_label": (self, "show_model_label"),
             "ui.show_token_count": (self, "show_token_count"),
             "ui.feedback_buttons": (self, "feedback_buttons"),
+            "ui.answer_provenance": (self, "answer_provenance"),
             "jev.enabled": (self.decision_engine, "enabled"),
             "goal_engine.enabled": (self.goal_agent, "enabled"),
             "fugu.ensemble.enabled": (self.fugu, "enabled"),
@@ -6026,6 +6074,28 @@ class TrinityCore:
         enabled = bool(cfg_get(self.settings, "ui.answer_traces", True))
         items = list(reversed(self._answer_traces)) if enabled else []
         await self._reply(ws, {"type": "traces_info", "enabled": enabled, "items": items})
+
+    async def _ws_provenance_get(self, ws, data) -> None:
+        """5c (46.5): die Grundlage einer Antwort, aufgelöst nach den Regeln von JETZT (Kontext, Lebensbereich,
+        Datenklasse). Liest nur, ändert nichts."""
+        turn_id = data.get("turn_id")
+        reply = {"type": "provenance_info", "turn_id": turn_id if isinstance(turn_id, str) else "", "ok": False}
+        if not isinstance(turn_id, str) or not re.fullmatch(r"[A-Za-z0-9]{6,32}", turn_id):
+            await self._reply(ws, {**reply, "turn_id": "", "message": "Ungültige Antwort-Kennung."})
+            return
+        if not self.answer_provenance:
+            await self._reply(ws, {**reply, "message": "Die Grundlage ist ausgeschaltet (ui.answer_provenance)."})
+            return
+        entry = self._provenance.get(turn_id)
+        if entry is None:
+            await self._reply(ws, {**reply, "message": provenance.UNKNOWN_TURN})
+            return
+        info = await self._in_executor(provenance.describe, entry, self.memory.facts(), self.memory.fact_origins(),
+                                       self.context, self.memory.area)
+        await self._reply(ws, {**reply, "ok": True, **info,
+                               "context_label": workflows.CONTEXT_LABELS.get(self.context, self.context),
+                               "answer_context_label": workflows.CONTEXT_LABELS.get(info["answer_context"],
+                                                                                    info["answer_context"])})
 
     def _context_message(self) -> dict:
         """Kontext und Datenraum fürs HUD — beim Work-Kontext nur der Ordnername, nie ein ganzer Pfad."""

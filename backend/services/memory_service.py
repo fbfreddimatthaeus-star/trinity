@@ -1045,12 +1045,14 @@ class MemoryService:
         self._write(self._transcript_path(), content)
 
     def _recall(self, current_message: str, older: list[dict], context_id: str = "personal",
-                confidential_ok: bool = False) -> tuple[str, bool]:
+                confidential_ok: bool = False, refs: list | None = None) -> tuple[str, bool]:
         """Rückblick auf heute; findet der nichts und fragt der Nutzer nach früher, die Langzeit-Erinnerung (nur
         Abschnitte, die die Fakt-Regeln einhalten, _gate_recall_hits). Zweiter Wert: ein vertraulicher steht darin."""
         today = self._recall_today(current_message, older)
         text = current_message or ""
         if today or self.long_term is None or _OPENING_ASK_RE.search(text):
+            if today and refs is not None:
+                refs.append({"kind": "heute"})      # 46.5: nur der Verweis, nie der Wortlaut
             return today, False
         if not (_LONG_BACK_RE.search(text) or _LOOK_BACK_RE.search(text)):
             return "", False
@@ -1058,6 +1060,9 @@ class MemoryService:
                                                      context_id, confidential_ok)
         if not hits:
             return "", False
+        if refs is not None:
+            refs.extend({"kind": "langzeit", "date": str(h.get("date") or ""), "file": str(h.get("file") or "")}
+                        for h in hits)
         return "\n".join([LONG_RECALL_HEADER] + [f"({h['date'] or 'ohne Datum'}) {h['text'][:MAX_LONG_RECALL_CHARS]}"
                                                  for h in hits]), confidential
 
@@ -1127,7 +1132,9 @@ class MemoryService:
             messages, flags = [m for m, file_talk in zip(messages, flags) if not file_talk], []
         file_ids = {id(m) for m, file_talk in zip(messages, flags) if file_talk}
         active = messages[-8:]
-        recall, recall_confidential = self._recall(current_message, messages[:-8], context_id, confidential_ok)
+        recall_refs: list = []
+        recall, recall_confidential = self._recall(current_message, messages[:-8], context_id, confidential_ok,
+                                                   recall_refs)
 
         def _build(active_subset: list[dict]) -> str:
             # Live-Test 2026-10-27 (echt): ohne klare Überschriften zählte das Modell Trinitys eigene Aussagen aus
@@ -1185,6 +1192,12 @@ class MemoryService:
             "combined": combined,
             "estimated_tokens": estimated_tokens,
             "confidential": (confidential and bool(facts)) or recall_confidential,
+            # Produktreife 5c (Zieldatei 46.5): nur Verweise auf das, was im Kontext stand — Fakt-Schlüssel (Hash),
+            # Datum und Datei früherer Gespräche, nie deren Text; aufgelöst wird erst beim Öffnen der Grundlage
+            "basis": {"context": context_id, "area": self.area,
+                      "facts": [fact_key(line[2:].strip()) for line in (facts or "").splitlines()
+                                if line.startswith("- ")],
+                      "session": bool(summary), "messages": len(active), "recall": recall_refs},
         }
 
 def _cap_summary(text: str, limit: int = SUMMARY_MAX_CHARS) -> str:

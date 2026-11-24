@@ -84,7 +84,7 @@ describe("Beschriftung — Verdrahtung", () => {
   });
 
   it("nur Trinitys Antworten bekommen die Zeile, nie die Nachricht des Nutzers", () => {
-    assert.match(appSrc, /if \(data\.role === "trinity"\) \{\s*\r?\n\s*renderAnswerMeta\(bubble, data\);\s*\r?\n\s*renderFeedback\(bubble, data\);\s*\r?\n\s*\}/);
+    assert.match(appSrc, /if \(data\.role === "trinity"\) \{\s*\r?\n\s*renderAnswerMeta\(bubble, data\);\s*\r?\n\s*renderFeedback\(bubble, data\);\s*\r?\n\s*renderBasis\(bubble, data\);\s*\r?\n\s*\}/);  // 5c: Grundlage
   });
 
   it("eine erneute Beschriftung ersetzt die alte statt sich zu stapeln", () => {

@@ -475,6 +475,7 @@
     "show_token_count": true,
     "feedback_buttons": true,
     "navigation_v2": false,
+    "answer_provenance": false,
     "system_load": true,
     "answer_traces": true
   },

@@ -316,6 +316,7 @@
   function renderFeedback(bubble, data) {
     bubble.querySelectorAll(".msg-feedback").forEach((old) => old.remove());
     if (typeof data.turn_id !== "string" || !/^[a-z0-9]{6,32}$/i.test(data.turn_id)) return;
+    if (!data.feedback) return;   // 5c: die turn_id kann auch nur der Grundlage gehören
     const wrap = document.createElement("div");
     wrap.className = "msg-feedback";
     // Produktreife Schritt 3: Phosphor-Daumen statt Emoji, der Name steht in title/aria-label
@@ -336,6 +337,41 @@
       wrap.appendChild(button);
     }
     bubble.appendChild(wrap);
+  }
+
+  // Produktreife 5c (Zieldatei 46.5, PROTOTYP) — Knopf „Grundlage“ unter Antworten mit `basis` (ui.answer_provenance),
+  // nur in der neuen Navigation. Ein Klick holt provenance_get, die Ansicht erscheint unter genau dieser Antwort.
+  const basisBubbles = new Map();
+  function renderBasis(bubble, data) {
+    bubble.querySelectorAll(".msg-basis-btn, .msg-basis").forEach((old) => old.remove());
+    if (!data.basis || typeof data.turn_id !== "string" || !/^[a-z0-9]{6,32}$/i.test(data.turn_id)) return;
+    if (!document.getElementById("panel")?.classList.contains("nav-v2")) return;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "msg-basis-btn";
+    button.textContent = "Grundlage";
+    button.setAttribute("aria-expanded", "false");
+    button.addEventListener("click", () => {
+      const open = bubble.querySelector(".msg-basis");
+      if (open) {
+        open.remove();
+        button.setAttribute("aria-expanded", "false");
+        return;
+      }
+      basisBubbles.set(data.turn_id, bubble);
+      send({ type: "provenance_get", turn_id: data.turn_id });
+    });
+    bubble.appendChild(button);
+  }
+
+  function showBasis(data) {
+    const bubble = basisBubbles.get(data.turn_id);
+    if (!bubble) return;
+    basisBubbles.delete(data.turn_id);
+    bubble.querySelectorAll(".msg-basis").forEach((old) => old.remove());
+    const view = window.TrinityAnswerBasis?.render(document, data);
+    if (view) bubble.appendChild(view);
+    bubble.querySelector(".msg-basis-btn")?.setAttribute("aria-expanded", "true");
   }
 
   // --------------------------------------------------------------
@@ -387,6 +423,7 @@
       el.textContent = data.text; // autoritative Endfassung, ersetzt evtl. verlorene/doppelte Deltas
       renderAnswerMeta(el, data);
       renderFeedback(el, data);
+      renderBasis(el, data);
       activeStreams.delete(data.stream_id);
       transcript.scrollTop = transcript.scrollHeight;
       return;
@@ -395,6 +432,7 @@
     if (data.role === "trinity") {
       renderAnswerMeta(bubble, data);
       renderFeedback(bubble, data);
+      renderBasis(bubble, data);
     }
   }
 
@@ -855,6 +893,7 @@
       if (data.type === "context_info") contextBar?.apply(data.context);
       if (data.type === "context_info") palette?.setContext(data.context);
       if (data.type === "search_results") palette?.setRemote(data);
+      if (data.type === "provenance_info") showBasis(data);
       if (data.type === "context_info") contextBar?.showAreas(data);
       if (data.type === "area_error") {   // abgelehnt: Auswahl springt zurück, der Grund steht im Verlauf
         contextBar?.showAreas();

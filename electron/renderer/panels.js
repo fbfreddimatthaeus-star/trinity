@@ -384,6 +384,7 @@
       // 2026-10-28 (Fähigkeiten-Test): diese fünf standen nur mit ihrem Schlüssel da
       "ui.feedback_buttons": ["Daumen unter Antworten", "Daumen hoch/runter bewerten Antworten — daraus lernt das Routing."],
       "ui.navigation_v2": ["Navigation nach Bereichen (Prototyp)", "Linke Leiste mit acht Hauptbereichen statt der bisherigen Gruppen. Das HUD lädt dafür neu."],
+      "ui.answer_provenance": ["Grundlage unter Antworten (Prototyp)", "Knopf „Grundlage“: welche Fakten, Gespräche und Anhänge im Kontext standen. Nur mit Navigation nach Bereichen."],
       "jev.enabled": ["Jev (lokale Entscheidungen)", "Das lokale Modell prüft Befehle und was zu Groq darf."],
       "goal_engine.enabled": ["Ziele", "Langzeit-Ziele mit Teilzielen und Vorschlägen."],
       "fugu.ensemble.enabled": ["Gründlich nachdenken", "„Denk gründlich nach“: mehrere Modelle planen, antworten, prüfen."],

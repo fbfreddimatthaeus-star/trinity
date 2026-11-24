@@ -81,7 +81,14 @@
   - Gefundener Fehler beim Bau: Ein Dokument-Treffer hätte nur das Original geöffnet, die Fehlermeldung von `knowledge_opened` wäre ohne offenes Panel Wissen verloren gegangen. Ziel jetzt `{panel: "memory", action: "knowledge_open"}`.
   - Offen: Zeitleiste, Projekte, Integrationen und Einstellungen sind keine Quellen. Keine Suche über beide Kontexte zugleich. Treffer öffnen nur ihr Panel, nicht den einzelnen Eintrag (`ref` wird mitgeliefert, aber noch nicht genutzt). Die Notizsuche liest den Vault bei jeder Anfrage (im Code als `shortcut:` vermerkt).
 - **Tests nach Schritt 5b:** Backend 4103 grün, 1 übersprungen (neu: `test_unified_search.py`, 4 Tests, darunter der Leck-Test). Electron 763/763 (neu: `unified-search.test.js`, 10 Tests). Dateiscan 0 Funde. Hash der echten Dateien unverändert.
-- **Nächster Schritt:** Schritt 5c, Provenance: zu jeder Antwort nur Verweise speichern (verwendete Fakten, Wissenstreffer, Langzeit-Abruf, Recherche-Quellen), dazu eine Ansicht „Grundlage“ an der Antwort. Aufbauend auf `_record_trace` und `answer-meta.js`.
+- **Schritt 5c erledigt (PROTOTYP):** Answer Provenance (46.5) mit Knopf „Grundlage“ unter Antworten, nur mit `ui.navigation_v2` und `ui.answer_provenance` (Standard aus).
+  - `get_context` liefert `basis` mit Verweisen (Faktschlüssel aus `usable_facts`, Langzeit-Abruf, Sitzung, Nachrichtenzahl), nie Text. `backend/services/provenance.py` hält die letzten 50 Antworten nur im Speicher. Neuer WS-Typ `provenance_get` → `provenance_info`.
+  - Auflösung beim Ansehen nach den Regeln von jetzt: geheim, anderer Kontext, anderer Lebensbereich und Gelöschtes zeigen keinen Text. Abgelaufenes trägt eine Warnung. Ohne Quelle steht „Antwort ohne belegte Quelle“. Dazu der Hinweis, dass eine Modellbegründung kein Beleg ist. Anhänge erscheinen mit Name, Weg und „nur passende Stellen“.
+  - Daumen erscheinen nur noch mit `feedback` in der Antwort, weil die `turn_id` jetzt auch der Grundlage gehören kann.
+  - Sichtprüfung im Sandkasten (CDP, Box-Settings): echte Rundreise zum Backend („keine Grundlage mehr gespeichert“). Die eingespielte Ansicht zeigt Fakt, versteckten Eintrag, Gespräch und die Kontextwarnung. Keine Konsolenfehler.
+  - Offen: Recherche-Quellen (URLs) sind zurückgestellt. Wissenstreffer stehen nicht im Chat-Kontext, deshalb fehlen sie hier. Nach einem Neustart ist nichts mehr gespeichert. Sicherheitsrelevant: Der Chat ruft `get_context` ohne `context_id=self.context` auf. Fakten im Kontext entstehen also nicht kontextgetrennt; die Ansicht filtert erst beim Anzeigen.
+  - Tests: gezielte Backend-Dateien 772 grün (neu: `test_provenance.py`, 6 Tests). Electron 767/767 (neu: `answer-basis.test.js`, 3 Tests; ein Pin in `block3.test.js` angepasst).
+- **Nächster Schritt:** Schritt 5d, Action Preview: eine gemeinsame Vorschau (Schritte, Dateien, Dienste, Kosten, Umkehrbarkeit). Die Freigabe ist an einen Plan-Hash gebunden, das Backend lehnt eine Abweichung ab.
 
 ## Stand 2026-11-22, Ausgabegerät der Stimme
 
