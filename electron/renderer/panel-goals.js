@@ -334,7 +334,7 @@
       ctx.send({ type: "goal_decide", proposal_id: data.id, approve });
     };
     return h("div", { class: "msg goal-card", attrs: { role: "status" } }, [
-      h("div", { class: "goal-card-title", text: `🎯 ${data.goal_title}` }),
+      h("div", { class: "goal-card-title" }, [P.icon("target", { size: 14 }), `${data.goal_title}`]),
       h("div", { class: "goal-card-text", text: `Vorschlag: ${data.title} (${KIND_LABEL[data.kind] || data.kind}, ~${data.effort_minutes || 30} min)` }),
       data.rationale ? h("div", { class: "sp-muted sp-small", text: data.rationale }) : null,
       h("div", { class: "sp-row" }, [

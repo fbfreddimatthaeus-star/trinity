@@ -44,7 +44,7 @@ describe("Dateien im Chat — Prüfung vor dem Senden", () => {
     assert.equal(Attach.formatSize(512), "512 B");
     assert.equal(Attach.formatSize(12 * 1024), "12 KB");
     assert.equal(Attach.formatSize(1.5 * MB), "1,5 MB");
-    assert.equal(Attach.chipLabel("bericht.pdf", 2048), "📎 bericht.pdf (2 KB)");
+    assert.equal(Attach.chipLabel("bericht.pdf", 2048), "bericht.pdf (2 KB)");
   });
 
   it("Base64 stückweise — auch für Dateien über der Stückgröße und mit allen Bytewerten", () => {
@@ -62,7 +62,7 @@ describe("Dateien im Chat — Prüfung vor dem Senden", () => {
 });
 
 describe("Dateien im Chat — Verdrahtung im HUD", () => {
-  it("index.html: 📎-Knopf, verstecktes Dateifeld, Chip-Leiste; attachments.js vor app.js", () => {
+  it("index.html: Büroklammer-Knopf, verstecktes Dateifeld, Chip-Leiste; attachments.js vor app.js", () => {
     assert.match(htmlSrc, /id="attach-btn"[^>]*aria-label="Datei anhängen"/);
     assert.match(htmlSrc, /<input id="attach-input" type="file" multiple hidden \/>/);
     assert.match(htmlSrc, /id="attach-bar" hidden/);

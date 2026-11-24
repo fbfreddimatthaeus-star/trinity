@@ -1,0 +1,50 @@
+/* Design-Tokens Trinity (Zieldatei 55.3–55.8, Produktreife Schritt 3, 2026-11-24).
+   Eine Datei für alle vier Fenster (index, setup, shell, display), geladen vor dem Seiten-<style>.
+   Die Grundwerte (--bg, --surface, --text, --accent …) setzen weiter die Seiten und appearance.js
+   (HUD auf #panel, sonst :root); hier stehen nur die semantischen Namen darüber, das Raster, die
+   Radius-Skala, die Statusfarben und „Bewegung reduzieren“. Komponenten: docs/product/komponenten.md. */
+
+:root{
+  /* Raster: 4-px-Grundeinheit, zulässig 4/8/12/16/24/32/40 (55.5) */
+  --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px; --space-6:24px; --space-8:32px; --space-10:40px;
+  /* Radius-Skala: Chip/Control, Karte, schwebende Fläche — keine weiteren Rundungen (55.5) */
+  --radius-sm:4px; --radius-md:8px; --radius-lg:14px;
+  --control-h:32px;
+  /* Statusfarben, auf jeder Fläche jedes Presets ≥ 4,5:1 (Test design-tokens); nie ohne Text oder Icon (55.7) */
+  --danger:#D98A7A; --success:#8FBF9F; --warning:#D9B979;
+}
+
+/* Semantische Namen (55.3). Auf :root UND #panel, damit sie die Theme-Werte des jeweiligen Elements
+   lesen: eine benutzerdefinierte Eigenschaft erbt sonst den auf :root schon aufgelösten Wert. */
+:root, #panel{
+  --accent-soft:color-mix(in srgb, var(--accent) 12%, transparent);
+  --accent-line:color-mix(in srgb, var(--accent) 50%, transparent);
+  --color-app-bg:var(--bg);               /* Hintergrund der Anwendung */
+  --color-workspace:var(--surface);       /* primäre Arbeitsfläche */
+  --color-raised:var(--surface-2);        /* erhöhte Fläche, aktive Zeilen */
+  --color-overlay:var(--elevated);        /* Dialog, Popover, Menü */
+  --color-text-primary:var(--text);
+  --color-text-secondary:var(--text-muted);
+  --color-text-meta:var(--text-meta);
+  --color-text-disabled:var(--text-faint);
+  --color-border:var(--border);
+  --color-divider:var(--line);
+  --color-accent:var(--accent);
+  --color-focus:var(--accent);
+  --color-success:var(--success);
+  --color-warning:var(--warning);
+  --color-error:var(--danger);
+  --color-info:var(--accent-hi);
+}
+
+/* „Bewegung reduzieren“ vollständig respektieren (55.8): gilt für jede CSS-Animation und jeden Übergang.
+   Canvas-Zeichnungen erreicht das nicht; der Core (core.js) prüft die Einstellung selbst. */
+@media (prefers-reduced-motion: reduce){
+  *, *::before, *::after{
+    animation-duration:.01ms !important; animation-iteration-count:1 !important;
+    transition-duration:.01ms !important; scroll-behavior:auto !important;
+  }
+}
+
+/* Icons: eine Familie (Phosphor regular, icons.js), Textgröße, Farbe aus currentColor (55.7) */
+.icon{display:inline-block;flex-shrink:0;vertical-align:-0.125em;}

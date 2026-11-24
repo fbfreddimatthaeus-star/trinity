@@ -24,7 +24,7 @@
   }
 
   function chipLabel(name, size) {
-    return `📎 ${String(name || "Datei")} (${formatSize(size)})`;
+    return `${String(name || "Datei")} (${formatSize(size)})`;
   }
 
   // Welche der neuen Dateien zu den schon angehängten passen — der Rest mit Grund.

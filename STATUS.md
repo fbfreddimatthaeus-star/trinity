@@ -40,7 +40,17 @@
   - Sichtprüfung im Sandkasten (CDP, Box-Settings mit `navigation_v2: true`, echte settings.json unberührt): acht Gruppen, Wallet weg, Palette mit den neuen Bereichsnamen, Kontext-Knopf klappt die rechte Leiste ein, Einstellungen öffnet das Panel, Gespräch fokussiert die Eingabe, keine Konsolenfehler.
   - Offen: „Operations Center“ wird in der breiten Leiste mit „geplant“ abgeschnitten (Tooltip zeigt den Namen).
 - **Tests nach Schritt 2:** Backend 4090 grün, 1 übersprungen. Electron 729/729. Dateiscan 0 Funde. Hash der echten settings.json, interactions.json und Fakten unverändert.
-- **Nächster Schritt:** Schritt 3, `tokens.css` mit semantischen Namen, 4-px-Raster, Radius-Skala, Komponentenklassen. Emoji 👍👎🎓📎 durch Phosphor ersetzen, `prefers-reduced-motion` überall.
+- **Schritt 3 erledigt (PROTOTYP):** Tokens, Komponenten, Icons.
+  - `electron/renderer/tokens.css`, geladen von allen vier Fenstern (HUD, Setup, Shell, Display): semantische Namen aus 55.3 als Aliase der Theme-Werte, Raster 4/8/12/16/24/32/40, Radius 4/8/14, Statusfarben Erfolg/Warnung/Fehler, „Bewegung reduzieren“ für jede CSS-Animation.
+  - Die Aliase stehen auf `:root, #panel`, sonst ignorieren sie den Theme-Wechsel im HUD.
+  - Statusfarben auf jeder Fläche jedes Presets mindestens 4,5:1 (Erfolg ≥ 6,6, Warnung ≥ 7,2, Fehler ≥ 5,1).
+  - HUD-Komponenten ergänzt: `.sp-btn.ghost`, `.sp-badge.ok`, `.sp-badge.info`; `.sp-badge.warn` nutzt jetzt die Warnfarbe.
+  - `electron/renderer/icons.js` (Phosphor regular als Inline-SVG). Ersetzt: 👍👎 an Antworten, 🎓 in Aufgabenleiste, Skills und Display, 📎 an Anhängen, 🎯 bei Zielen, 🧠 im Models-Panel. Die Textzeile der Aufgabenleiste (Display) hat jetzt kein Icon mehr.
+  - Komponentenliste mit Varianten, Zuständen und Tastatur: `docs/product/komponenten.md`.
+  - Annahme: Die Grundwerte (`--bg`, `--accent` …) bleiben je Seite stehen. Sie gelten bis zum ersten Skript, `appearance.js` bleibt die Quelle der Presets, Tests verankern sie.
+  - Offen: Tabelle, Tabs, Toast als gemeinsame Komponente; `aria-live` je Panel-Statuszeile. Canvas-Animationen außer dem Core prüfen „Bewegung reduzieren“ nicht selbst.
+- **Tests nach Schritt 3:** Backend 4090 grün, 1 übersprungen. Electron 740/740 (neu: `design-tokens.test.js`, 10 Tests). Dateiscan 0 Funde. Hash der echten Dateien unverändert.
+- **Nächster Schritt:** Schritt 4, alle Panels den acht Bereichen zuordnen: Zuordnung in `navigation-v2.js` vervollständigen, Pfeiltasten und Befehlspalette folgen den Bereichen, Wallet bleibt draußen.
 
 ## Stand 2026-11-22, Ausgabegerät der Stimme
 

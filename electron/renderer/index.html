@@ -24,6 +24,7 @@
      als Preset im Panel „Aussehen“ wählbar (appearance.js). -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src ws://localhost:8765 blob: data:;" />
 <link rel="stylesheet" href="fonts/fonts.css" />
+<link rel="stylesheet" href="tokens.css" />
 <title>Trinity</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -298,7 +299,9 @@
     font:400 10.5px/14px var(--font-mono);letter-spacing:.04em;text-transform:uppercase;color:var(--text-muted);white-space:nowrap;}
   .sp-badge.on{border-color:var(--accent-line);color:var(--accent-hi);}
   .sp-badge.off{color:var(--text-faint);}
-  .sp-badge.warn{border-color:var(--accent-line);color:var(--accent-hi);}
+  .sp-badge.warn{border-color:color-mix(in srgb, var(--color-warning) 50%, transparent);color:var(--color-warning);}
+  .sp-badge.ok{border-color:color-mix(in srgb, var(--color-success) 50%, transparent);color:var(--color-success);}
+  .sp-badge.info{border-color:var(--accent-line);color:var(--color-info);}
   .sp-badge.err{border-color:color-mix(in srgb, var(--danger) 55%, transparent);color:var(--danger);}
   .sp-badge.cyan{border-color:var(--accent-line);color:var(--accent-hi);}
   .sp-btn{all:unset;box-sizing:border-box;cursor:pointer;padding:6px 12px;border-radius:var(--r-chip);border:1px solid var(--line-card);
@@ -310,6 +313,8 @@
   .sp-btn[hidden]{display:none;} /* all:unset hebt sonst das hidden-Attribut auf */
   .sp-btn.primary{border-color:var(--accent-line);color:var(--accent-hi);background:transparent;}
   .sp-btn.primary:hover:not(:disabled){background:var(--accent-soft);border-color:var(--accent);}
+  .sp-btn.ghost{border-color:transparent;background:transparent;color:var(--text-muted);}
+  .sp-btn.ghost:hover:not(:disabled){background:var(--surface-2);border-color:transparent;color:var(--text);}
   .sp-btn.danger:hover:not(:disabled){border-color:color-mix(in srgb, var(--danger) 60%, transparent);color:var(--danger);}
   .sp-input,.sp-select{box-sizing:border-box;min-width:0;padding:7px 10px;border-radius:var(--r-chip);border:1px solid var(--line-card);
     background:var(--bg);color:var(--text);font:400 13px/18px var(--font-sans);outline:none;transition:border-color var(--t-hover) var(--ease);}
@@ -342,7 +347,7 @@
   .sp-progress > div{height:100%;width:0;background:var(--accent);transition:width var(--t-core) var(--ease);}
   .sp-range{width:100%;accent-color:var(--accent);}
   .sp-soon{display:flex;flex-direction:column;gap:10px;align-items:flex-start;}
-  .sp-soon-icon{font-size:22px;line-height:1;}
+  .sp-soon-icon{display:flex;color:var(--text-meta);}
   .sp-feed li{display:flex;gap:8px;font-size:12px;}
   .sp-feed .dir{font-family:var(--font-mono);color:var(--accent-hi);flex-shrink:0;}
   .sp-dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--text-faint);flex-shrink:0;}
@@ -350,7 +355,7 @@
 
   /* Karten im Verlauf (Learn Mode, Goal Engine, Fugu) */
   .msg.skill-card,.msg.goal-card{align-self:stretch;border:1px solid var(--accent-line);background:var(--surface);display:flex;flex-direction:column;gap:6px;}
-  .skill-card-title,.goal-card-title{font:500 13px/18px var(--font-sans);color:var(--accent-hi);}
+  .skill-card-title,.goal-card-title{display:flex;align-items:center;gap:6px;font:500 13px/18px var(--font-sans);color:var(--accent-hi);}
   .skill-card-text,.goal-card-text{font-size:13px;color:var(--text);}
   .sp-check{display:flex;align-items:flex-start;gap:8px;font-size:13px;cursor:pointer;overflow-wrap:anywhere;}
   .sp-check input{accent-color:var(--accent);margin-top:3px;flex-shrink:0;}
@@ -487,7 +492,7 @@
   .msg-meta{margin-top:6px;font:400 10.5px/14px var(--font-mono);letter-spacing:.04em;color:var(--text-meta);}
   .msg-feedback{margin-top:6px;display:flex;gap:4px;opacity:.5;transition:opacity var(--t-hover) var(--ease);}
   .msg.trinity:hover .msg-feedback,.msg-feedback.rated{opacity:1;}
-  .msg-feedback button{background:none;border:1px solid var(--line-card);border-radius:var(--r-chip);padding:0 6px;font-size:11px;color:var(--text-muted);cursor:pointer;}
+  .msg-feedback button{background:none;border:1px solid var(--line-card);border-radius:var(--r-chip);padding:2px 6px;font-size:11px;color:var(--text-muted);cursor:pointer;display:inline-flex;align-items:center;}
   .msg-feedback button[aria-pressed="true"]{border-color:var(--accent-line);color:var(--accent-hi);}
 
   .spinner{display:inline-block;flex-shrink:0;width:12px;height:12px;border:1.5px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .9s linear infinite;}
@@ -511,7 +516,7 @@
   .task-row.paused,.task-row.blocked{opacity:.7;}
   .task-row.completed .task-time{color:var(--accent-hi);}
   .task-row.failed .task-time,.task-row.cancelled .task-time{color:var(--danger);}
-  .task-icon{font-size:13px;line-height:1;}
+  .task-icon{display:inline-flex;color:var(--text-meta);}
   .task-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--font-sans);}
   .task-step,.task-time{color:var(--text-meta);white-space:nowrap;}
   .task-track{height:3px;border-radius:2px;background:var(--surface-2);overflow:hidden;position:relative;}
@@ -523,7 +528,7 @@
     border:1px solid var(--line-card);box-shadow:0 16px 40px rgba(0,0,0,.45);display:flex;flex-direction:column;gap:10px;color:var(--text);-webkit-app-region:no-drag;}
   #task-details[hidden]{display:none;}
   .td-head{display:flex;align-items:center;justify-content:space-between;gap:10px;}
-  .td-title{font:500 14px/20px var(--font-sans);}
+  .td-title{display:flex;align-items:center;gap:6px;font:500 14px/20px var(--font-sans);}
   .td-close{all:unset;cursor:pointer;color:var(--text-faint);padding:2px 6px;border-radius:var(--r-chip);}
   .td-close:hover{color:var(--text);background:var(--surface-2);}
   .td-meta,.td-step{font:400 11.5px/16px var(--font-mono);color:var(--text-meta);}
@@ -1231,7 +1236,8 @@
 
   <script src="waveform.js"></script>
   <script src="answer-meta.js"></script>
-  <script src="task-bar.js"></script>
+  <script src="icons.js"></script>
+<script src="task-bar.js"></script>
   <script src="context-bar.js"></script>
   <script src="inbox.js"></script>
   <script src="command-palette.js"></script>

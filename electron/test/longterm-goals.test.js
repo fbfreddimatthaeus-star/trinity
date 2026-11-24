@@ -1,7 +1,7 @@
 "use strict";
 
 // Oberfläche der Langzeit-Ziele (2026-09-25): Ziele-Panel (Goal Engine),
-// 👍/👎 unter Antworten (Lernsignal für den Fugu-Router), Abschnitt
+// Daumen hoch/runter unter Antworten (Lernsignal für den Fugu-Router), Abschnitt
 // "Fugu · Jev · Colibri" im Models-Panel. Statische Quellcode-Prüfung wie
 // panels.test.js; das echte Verhalten ist live per CDP geprüft (STATUS.md).
 
@@ -72,12 +72,12 @@ describe("Ziele-Panel", () => {
   });
 });
 
-describe("👍/👎 unter Antworten", () => {
+describe("Daumen hoch/runter unter Antworten (Phosphor statt Emoji, Produktreife Schritt 3)", () => {
   it("nur bei gültiger turn_id, per createElement, schickt WS feedback", () => {
     assert.match(app, /function renderFeedback\(bubble, data\)/);
     assert.match(app, /\/\^\[a-z0-9\]\{6,32\}\$\/i\.test\(data\.turn_id\)/);
     assert.match(app, /send\(\{ type: "feedback", turn_id: data\.turn_id, rating \}\)/);
-    assert.match(app, /\["up", "👍", "Gute Antwort"\], \["down", "👎", "Schlechte Antwort"\]/);
+    assert.match(app, /\["up", "thumbs-up", "Gute Antwort"\], \["down", "thumbs-down", "Schlechte Antwort"\]/);
     assert.match(backend, /"feedback":\s*"_ws_feedback"/);
     assert.match(backend, /ANSWER_META_KEYS = \([^)]*"turn_id"/);
   });

@@ -325,7 +325,7 @@ describe("Models/Connect/Skills — IPC und Inhalte", () => {
     assert.match(src, /type: "learn_start"/);
     assert.match(src, /type: "learn_cancel"/);
     assert.match(src, /class: "sp-progress"/);
-    assert.match(src, /🎓 Skill erworben/);
+    assert.match(src, /P\.icon\("graduation-cap", \{ size: 14 \}\), `Skill erworben: /);
     for (const action of ["skill_details", "skill_activate", "skill_delete"]) assert.match(src, new RegExp(`type: "${action}"`));
   });
 

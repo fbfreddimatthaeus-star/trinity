@@ -540,7 +540,7 @@
     }
     const model = data.model ? ` (${data.model})` : "";
     const round = data.round && data.round > 1 ? ` · Runde ${data.round}` : "";
-    bubble.textContent = `🧠 ${data.mode === "colibri" ? "Colibri" : "Fugu"}: ${PHASES[data.phase] || data.phase}${model}${round} …`;
+    bubble.textContent = `${data.mode === "colibri" ? "Colibri" : "Fugu"}: ${PHASES[data.phase] || data.phase}${model}${round} …`;
   }
 
   async function save(ctx, patch, key, onSuccess) {

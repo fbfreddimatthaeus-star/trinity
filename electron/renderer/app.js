@@ -310,7 +310,7 @@
     bubble.appendChild(line);
   }
 
-  // 2026-09-25 (Fugu) — 👍/👎 unter Antworten, die eine turn_id tragen (Backend
+  // 2026-09-25 (Fugu) — Daumen hoch/runter unter Antworten, die eine turn_id tragen (Backend
   // schickt sie nur mit ui.feedback_buttons). Das Feedback (WS `feedback`) ist die
   // stärkste Lernquelle des gelernten Routers; ein zweiter Klick ändert die Wertung.
   function renderFeedback(bubble, data) {
@@ -318,10 +318,13 @@
     if (typeof data.turn_id !== "string" || !/^[a-z0-9]{6,32}$/i.test(data.turn_id)) return;
     const wrap = document.createElement("div");
     wrap.className = "msg-feedback";
-    for (const [rating, label, title] of [["up", "👍", "Gute Antwort"], ["down", "👎", "Schlechte Antwort"]]) {
+    // Produktreife Schritt 3: Phosphor-Daumen statt Emoji, der Name steht in title/aria-label
+    for (const [rating, icon, title] of [["up", "thumbs-up", "Gute Antwort"], ["down", "thumbs-down", "Schlechte Antwort"]]) {
       const button = document.createElement("button");
       button.type = "button";
-      button.textContent = label;
+      const svg = window.TrinityIcons?.svg(document, icon, { size: 14 });
+      if (svg) button.appendChild(svg);
+      else button.textContent = title;
       button.title = title;
       button.setAttribute("aria-label", title);
       button.setAttribute("aria-pressed", "false");
@@ -396,7 +399,7 @@
   }
 
   // --------------------------------------------------------------
-  // 2026-10-27 (Nutzer-Auftrag) — Dateien im Chat: 📎-Knopf, Drag & Drop aufs Fenster,
+  // 2026-10-27 (Nutzer-Auftrag) — Dateien im Chat: Büroklammer-Knopf, Drag & Drop aufs Fenster,
   // Einfügen (Strg+V). Der Inhalt geht als Base64 mit der Nachricht (`attachments`), das
   // Backend liest ihn (backend/services/attachments.py) und hält die Datei ein paar Züge im
   // Gespräch — solange zeigt die Leiste sie als "im Gespräch" mit ✕ (WS `attachments`).
@@ -421,7 +424,8 @@
     remove.title = removeLabel;
     remove.setAttribute("aria-label", removeLabel);
     remove.addEventListener("click", onRemove);
-    chip.append(name, remove);
+    const clip = window.TrinityIcons?.svg(document, "paperclip", { size: 14 }); // statt des früheren Emoji im Text
+    chip.append(...[clip, name, remove].filter(Boolean));
     return chip;
   }
 

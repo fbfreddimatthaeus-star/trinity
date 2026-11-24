@@ -11,7 +11,7 @@
 //   Tiefe, Tags; je Skill "Details anzeigen" (`skill_details`), "Kontext
 //   aktivieren" (`skill_activate` — geht dann in jede Antwort ein) und
 //   "Löschen" (`skill_delete`, landet im Vault-Papierkorb Skills/.trash).
-// - `learn_complete` -> "🎓 Skill erworben"-Karte im Verlauf (auch wenn das
+// - `learn_complete` -> "Skill erworben"-Karte im Verlauf (auch wenn das
 //   Panel zu ist) + pulsierender Punkt am Rail-Button, solange gelernt wird.
 (() => {
   const P = window.TrinityPanels;
@@ -152,7 +152,7 @@
     const incomplete = (data.incomplete_subtopics || []).length;
     const doubts = [...(data.uncertainties || []), ...(data.contradictions || []).map((c) => `Widerspruch: ${c}`)].slice(0, 5);
     return h("div", { class: "msg skill-card", attrs: { role: "status" } }, [
-      h("div", { class: "skill-card-title", text: `🎓 Skill erworben: ${data.topic}` }),
+      h("div", { class: "skill-card-title" }, [P.icon("graduation-cap", { size: 14 }), `Skill erworben: ${data.topic}`]),
       h("div", { class: "sp-muted sp-small", text: `${data.duration_minutes} min${incomplete ? ` · ${incomplete} Unterthema(en) unvollständig` : ""}${data.status === "cancelled" ? " · abgebrochen" : ""} · ${data.result_label || "Zusammenfassung"}` }),
       h("div", { class: "sp-muted sp-small", text: `${data.assessment || "Einschätzung"}: ${ASSESSMENT_TITLE}` }),
       summary ? h("div", { class: "skill-card-text", text: summary }) : null,

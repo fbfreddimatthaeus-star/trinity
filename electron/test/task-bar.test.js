@@ -10,6 +10,7 @@ const path = require("node:path");
 
 const ROOT = path.join(__dirname, "..");
 const TaskBar = require(path.join(ROOT, "renderer", "task-bar.js"));
+const Icons = require(path.join(ROOT, "renderer", "icons.js"));
 const read = (name) => fs.readFileSync(path.join(ROOT, "renderer", name), "utf-8");
 const taskBarSrc = read("task-bar.js");
 const appSrc = read("app.js");
@@ -49,6 +50,7 @@ function fakeDocument() {
       };
       return node;
     },
+    createElementNS(ns, tag) { return Object.assign(this.createElement(tag), { namespaceURI: ns }); },
   };
   return doc;
 }
@@ -58,8 +60,8 @@ function texts(node) {
 }
 
 describe("Aufgaben-Leiste — Formatierung", () => {
-  it("Zeile wie im Auftrag: Icon, Aufgabe, Balken, Schritt, Restzeit", () => {
-    assert.equal(TaskBar.line(LEARN, NOW), "🎓 Lernen: Quantencomputing ████████░░ 4/6 · ~12 min");
+  it("Zeile wie im Auftrag: Aufgabe, Balken, Schritt, Restzeit (Text ohne Emoji, Produktreife Schritt 3)", () => {
+    assert.equal(TaskBar.line(LEARN, NOW), "Lernen: Quantencomputing ████████░░ 4/6 · ~12 min");
   });
 
   it("Balken, Restzeit und Kurzform des Schritts", () => {
@@ -79,10 +81,11 @@ describe("Aufgaben-Leiste — Formatierung", () => {
     const done = TaskBar.format({ ...LEARN, status: "completed", progress: 1 }, NOW);
     assert.equal(done.time, "fertig");
     assert.equal(done.active, false);
-    assert.equal(TaskBar.format({ task_type: "neu", description: "X" }, NOW).icon, "⚙️");
+    assert.equal(TaskBar.format({ task_type: "neu", description: "X" }, NOW).icon, "gear");
+    assert.equal(TaskBar.format(LEARN, NOW).icon, "graduation-cap");
     assert.equal(TaskBar.format(null), null);
     assert.equal(TaskBar.line({ task_type: "codegen", description: "Code: Primzahl", progress: null,
-      current_step: "Schreibe Code" }, NOW), "💻 Code: Primzahl Schreibe Code");
+      current_step: "Schreibe Code" }, NOW), "Code: Primzahl Schreibe Code");
   });
 });
 
@@ -97,7 +100,11 @@ describe("Aufgaben-Leiste — Zeilen und Details", () => {
     assert.equal(bar.hidden, false);
     assert.equal(bar.children.length, 2);
     assert.equal(bar.children[0].tagName, "BUTTON");
-    assert.deepEqual(texts(bar.children[0]), ["🎓", "Lernen: Quantencomputing", "4/6", "~12 min"]);
+    assert.deepEqual(texts(bar.children[0]), ["Lernen: Quantencomputing", "4/6", "~12 min"]);
+    const svg = bar.children[0].children[0].children[0];             // Phosphor-Icon statt Emoji (55.7)
+    assert.equal(svg.tagName, "SVG");
+    assert.equal(svg.attributes["aria-hidden"], "true");
+    assert.equal(svg.children[0].attributes.d, Icons.PATHS["graduation-cap"]);
     assert.equal(bar.children[0].children[2].children[0].style.width, "80%");
     assert.match(bar.children[1].children[2].children[0].className, /indeterminate/);
     bar.children[1].click();
@@ -122,7 +129,7 @@ describe("Aufgaben-Leiste — Zeilen und Details", () => {
       onClose: () => calls.push(["close"]),
     }, NOW);
     const all = texts(panel);
-    assert.ok(all.includes("🎓 Lernen: Quantencomputing"));
+    assert.ok(all.includes("Lernen: Quantencomputing"));
     assert.ok(all.includes("läuft · 80 % · seit 09:45 · noch etwa 12 min"));
     assert.ok(all.includes("Unterthema 4 von 6: Quantenverschränkung"));
     const log = panel.children.find((c) => c.className === "td-updates");

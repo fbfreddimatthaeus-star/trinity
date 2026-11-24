@@ -129,6 +129,8 @@ dem Löschen.
 | Icons | Phosphor als Inline-SVG in der Rail, daneben Emoji 👍👎 (`app.js`), 🎓 (`task-bar.js`, `panel-skills.js`, `display.js`), 📎 (`attachments.js`) | Phosphor als Inline-SVG statt Emoji. Typografische Zeichen ✓ ✗ ✕ bleiben, sie sind Text und keine Emoji. |
 | Bewegung | teilweise `prefers-reduced-motion` | Überall beachtet |
 
+Umgesetzt in Schritt 3 (2026-11-24): `electron/renderer/tokens.css`, `icons.js`, Komponentenliste `docs/product/komponenten.md`. Die Grundwerte (`--bg`, `--accent` …) bleiben je Seite als Wert vor dem ersten Skript; `appearance.js` bleibt die Quelle der Presets.
+
 ## 7. Plan und Reihenfolge (59.2, Schritte 1–5)
 
 1. Dieses Dokument.

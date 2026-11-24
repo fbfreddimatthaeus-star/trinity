@@ -38,6 +38,11 @@
     return el;
   }
 
+  // Phosphor-Icon (icons.js, Zieldatei 55.7) oder null, wenn icons.js fehlt — h() überspringt null
+  function icon(name, opts) {
+    return window.TrinityIcons?.svg(document, name, opts) || null;
+  }
+
   function clear(el) {
     while (el && el.firstChild) el.removeChild(el.firstChild);
   }
@@ -79,7 +84,7 @@
         ctx.body.appendChild(
           section("In Arbeit", [
             h("div", { class: "sp-soon" }, [
-              h("div", { class: "sp-soon-icon", text: def.icon || "🛠️", attrs: { "aria-hidden": "true" } }),
+              h("div", { class: "sp-soon-icon" }, [icon(def.icon || "wrench", { size: 22 })]),
               h("div", { text: def.description }),
               h("ul", { class: "sp-list" }, (def.bullets || []).map((b) => h("li", { text: `• ${b}` }))),
               def.hint ? h("div", { class: "sp-muted", text: def.hint }) : null,
@@ -377,7 +382,7 @@
       "ui.show_model_label": ["Modell unter Antworten", "z.B. „qwen2.5:7b · lokal“."],
       "ui.show_token_count": ["Token-Zahl unter Antworten", "Länge der Antwort in Tokens."],
       // 2026-10-28 (Fähigkeiten-Test): diese fünf standen nur mit ihrem Schlüssel da
-      "ui.feedback_buttons": ["Daumen unter Antworten", "👍/👎 bewerten Antworten — daraus lernt das Routing."],
+      "ui.feedback_buttons": ["Daumen unter Antworten", "Daumen hoch/runter bewerten Antworten — daraus lernt das Routing."],
       "ui.navigation_v2": ["Navigation nach Bereichen (Prototyp)", "Linke Leiste mit acht Hauptbereichen statt der bisherigen Gruppen. Das HUD lädt dafür neu."],
       "jev.enabled": ["Jev (lokale Entscheidungen)", "Das lokale Modell prüft Befehle und was zu Groq darf."],
       "goal_engine.enabled": ["Ziele", "Langzeit-Ziele mit Teilzielen und Vorschlägen."],
@@ -1437,6 +1442,6 @@
   // Alles, was panel-*.js über `P.<name>` nutzt, muss hier stehen (geprüft in
   // electron/test/panels.test.js — real gefunden: fehlte `section`, brachen
   // Skills/Models/Connections beim Öffnen mit "P.section is not a function").
-  window.TrinityPanels = { register, create, h, clear, comingSoon, section, badge, status, switchInput, formatDate };
+  window.TrinityPanels = { register, create, h, icon, clear, comingSoon, section, badge, status, switchInput, formatDate };
   registerCorePanels();
 })();

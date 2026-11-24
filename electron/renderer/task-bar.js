@@ -1,20 +1,23 @@
 (function (root, factory) {
   // Läuft im Browser (window.TrinityTaskBar — HUD und Ambient Display) UND in Node (require), damit die
   // Formatierung ohne Browser testbar ist (electron/test/task-bar.test.js).
+  // Icons (Produktreife Schritt 3): icons.js; ohne sie (Ambient Display lädt sie nicht) bleibt die Zeile Text.
   if (typeof module === "object" && module.exports) {
-    module.exports = factory();
+    module.exports = factory(require("./icons.js"));
   } else {
-    root.TrinityTaskBar = factory();
+    root.TrinityTaskBar = factory(root.TrinityIcons);
   }
-})(typeof self !== "undefined" ? self : this, function () {
+})(typeof self !== "undefined" ? self : this, function (Icons) {
   // 2026-10-31 (Nutzer-Auftrag „Presence Layer + Worker Layer“) — Aufgaben-Leiste: was Trinity gerade im
   // Hintergrund tut. Das Backend schickt alle 2 s `task_update {tasks:[{task_id, task_type, description, status,
   // progress, current_step, started_at, estimated_completion, updates, cancellable, pausable}]}` (neueste oben).
-  // Beispielzeile: "🎓 Lernen: Quantencomputing ████████░░ 4/6 · ~12 min". Klick öffnet die Details
+  // Beispielzeile: "[Icon] Lernen: Quantencomputing ████████░░ 4/6 · ~12 min". Klick öffnet die Details
   // (alle Meldungen, Fortschritt, Abbrechen/Pause/Weiter). Alles per createElement/textContent, nie innerHTML.
+  // Phosphor-Namen statt Emoji (Zieldatei 55.7). Das Emoji, das das Backend in `icon` mitschickt, gilt nicht mehr.
   const ICONS = {
-    learn: "🎓", research: "🔎", codegen: "💻", self_develop: "🛠️", challenge: "🏋️", deep: "🧠",
-    image_gen: "🎨", vision: "👁️", file_analysis: "📄", projection: "🖥️", indexing: "🗂️",
+    learn: "graduation-cap", research: "magnifying-glass", codegen: "code", self_develop: "wrench",
+    challenge: "barbell", deep: "brain", image_gen: "palette", vision: "eye", file_analysis: "file-text",
+    projection: "monitor", indexing: "folders",
   };
   const STATUS_TEXT = {
     running: "läuft", paused: "pausiert", blocked: "blockiert", completed: "fertig", failed: "fehlgeschlagen",
@@ -68,7 +71,7 @@
     const progress = isProgress(task.progress) ? clamp01(task.progress) : null;
     return {
       id: typeof task.task_id === "string" ? task.task_id : "",
-      icon: ICONS[task.task_type] || (typeof task.icon === "string" ? task.icon : "⚙️"),
+      icon: ICONS[task.task_type] || "gear",
       label: description,
       bar: bar(progress),
       progress,
@@ -79,11 +82,11 @@
     };
   }
 
-  // Eine Zeile als Text (Ambient Display, Tests): "🎓 Lernen: Quantencomputing ████████░░ 4/6 · ~12 min"
+  // Eine Zeile als Text (Ambient Display, Tests): "Lernen: Quantencomputing ████████░░ 4/6 · ~12 min"
   function line(task, nowMs) {
     const f = format(task, nowMs);
     if (!f) return "";
-    const parts = [`${f.icon} ${f.label}`];
+    const parts = [f.label];
     if (f.bar) parts.push(f.bar);
     const tail = [f.step, f.time].filter(Boolean).join(" · ");
     if (tail) parts.push(tail);
@@ -95,6 +98,13 @@
     if (className) node.className = className;
     if (text !== undefined && text !== null) node.textContent = String(text);
     return node;
+  }
+
+  function iconNode(doc, className, name) {
+    const wrap = el(doc, "span", className);
+    const icon = Icons && Icons.svg(doc, name, { size: 14 });
+    if (icon) wrap.appendChild(icon);
+    return wrap;
   }
 
   function progressNode(doc, progress) {
@@ -124,7 +134,7 @@
       row.type = "button";
       row.title = "Details anzeigen";
       row.dataset.taskId = f.id;
-      row.appendChild(el(doc, "span", "task-icon", f.icon));
+      row.appendChild(iconNode(doc, "task-icon", f.icon));
       row.appendChild(el(doc, "span", "task-label", f.label));
       row.appendChild(progressNode(doc, f.progress));
       row.appendChild(el(doc, "span", "task-step", f.step));
@@ -157,7 +167,9 @@
       return;
     }
     const head = el(doc, "div", "td-head");
-    head.appendChild(el(doc, "span", "td-title", `${f.icon} ${f.label}`));
+    const title = iconNode(doc, "td-title", f.icon);
+    title.appendChild(el(doc, "span", "", f.label));
+    head.appendChild(title);
     const close = el(doc, "button", "td-close", "✕");
     close.type = "button";
     close.setAttribute("aria-label", "Details schließen");

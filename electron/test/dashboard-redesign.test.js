@@ -63,7 +63,7 @@ describe("index.html — CSP: Fonts liegen lokal, das HUD lädt nichts von auße
 
   it("die Schriften kommen aus renderer/fonts/: jede Datei existiert, Lizenztext liegt daneben", () => {
     const links = [...htmlSrc.matchAll(/<link[^>]+rel=["']stylesheet["'][^>]+href=["']([^"']+)["']/g)].map((m) => m[1]);
-    assert.deepEqual(links, ["fonts/fonts.css"]);
+    assert.deepEqual(links, ["fonts/fonts.css", "tokens.css"]); // tokens.css: lokale Design-Tokens (Produktreife Schritt 3)
     const fontsDir = path.join(ROOT, "renderer", "fonts");
     const css = fs.readFileSync(path.join(fontsDir, "fonts.css"), "utf-8");
     const urls = [...css.matchAll(/url\(([^)]+)\)/g)].map((m) => m[1]);

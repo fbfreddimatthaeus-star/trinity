@@ -18,7 +18,7 @@
   const displayTasks = document.getElementById("display-tasks");
 
   // 2026-10-31: Hintergrund-Aufgaben in der Ecke unten rechts (Kosten + Jobs), je eine Textzeile
-  // "🎓 Lernen: Quantencomputing ████████░░ 4/6 · ~12 min" — nur laufende/pausierte, höchstens drei
+  // "Lernen: Quantencomputing ████████░░ 4/6 · ~12 min" — nur laufende/pausierte, höchstens drei
   function renderDisplayTasks(tasks) {
     if (!displayTasks || !window.TrinityTaskBar) return;
     while (displayTasks.firstChild) displayTasks.removeChild(displayTasks.firstChild);
