@@ -95,7 +95,13 @@
   - Sichtprüfung im Sandkasten (CDP): Vorschau mit allen Abschnitten und 1 unumkehrbaren Schritt. Ein falscher Hash wird abgelehnt, die Vorschau bleibt. Kein echter Start, keine Konsolenfehler.
   - Offen: Schritte einzeln entfernen oder ändern geht nicht (nur Thema ändern → neue Vorschau). Kein Vergleich Ist gegen Plan nach der Ausführung. Selbstentwicklung (`code_confirm`, Telegram, Dashboard) ist nicht an Vorschau und Hash gebunden. Die Vorschau wird nicht gespeichert. Das Datum im Dateipfad ändert den Hash um Mitternacht.
   - Tests: gezielte Backend-Dateien 157 grün (neu: `test_action_preview.py`, 4 Tests). Electron 771/771 (neu: `action-preview.test.js`, 3 Tests).
-- **Nächster Schritt:** Schritt 5e, System Health: letzter Wert mit Zeitstempel oder „unbekannt“, Schwere, Ursache, nächster Schritt; `#nav2-health-btn` öffnet ein eigenes Panel.
+- **Schritt 5e erledigt (PROTOTYP):** System Health (46.7) als Panel „Systemzustand“ im Bereich System (`#nav2-health-btn`, nur mit `ui.navigation_v2`).
+  - `backend/services/health.py` prüft nur lesend: Ollama, eingerichtete Anbieter, Vault, Speicherplatz, Arbeitsspeicher, Aufgaben, Sicherung, Version. WS-Typ `health_get` → `health_info`.
+  - Jeder Punkt hat Stufe (Kritisch, Warnung, Unbekannt, Information, In Ordnung), Zeitpunkt, Ursache, Betroffenes und nächsten Schritt. Nie geprüft oder zu alt (Anbieter 7 Tage, Update 2 Tage) gilt als Unbekannt, nie als in Ordnung. Sortiert nach Dringlichkeit, nie ein Key.
+  - Sicherung gilt erst nach bestandener Prüfung der neuesten Kopie als in Ordnung; `backup_check` und `update_check` merken das Ergebnis im Speicher.
+  - Offen: keine geführte Wiederherstellung; letzte Prüfungen nach Neustart weg; Hintergrunddienste nur über Aufgaben (kein Scheduler, Telegram, Wake-Word); keine Kompatibilitätsliste; kein automatisches Neuprüfen; Anbieter nur über den letzten Klick-Test.
+  - Tests: gezielte Backend-Dateien 59 grün (neu: `test_health.py`, 4 Tests). Electron 778/778 (neu: `panel-health.test.js`, 3 Tests; Hilfe 22 → 23).
+- **Nächster Schritt:** Schritt 5f, Global Capture: eigener Shortcut (nicht Super+J), Konfliktmeldung, Standard aus, Knopf `#tb-capture`.
 
 ## Stand 2026-11-22, Ausgabegerät der Stimme
 

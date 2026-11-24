@@ -156,15 +156,12 @@ describe("apply — Leiste umbauen", () => {
     assert.equal(railButtons().find((b) => b.attrs["data-panel"] === "settings").clicks, 1);
   });
 
-  it("Operations Center ist ein echtes Panel; Health und Capture sind sichtbar, aber gesperrt", () => {
+  it("Operations Center und Systemzustand sind echte Panels; Capture ist sichtbar, aber gesperrt", () => {
     const { byId } = fakeDocument();
-    assert.equal(byId("nav2-ops-btn").disabled, false);
-    assert.equal(byId("nav2-ops-btn").attrs["data-panel"], "ops");
-    assert.doesNotMatch(byId("nav2-ops-btn").attrs.title, /geplant/);
-    for (const id of ["nav2-health-btn"]) {
-      assert.equal(byId(id).disabled, true, id);
-      assert.equal(byId(id).attrs["aria-disabled"], "true", id);
-      assert.match(byId(id).attrs.title, /geplant/);
+    for (const [id, panel] of [["nav2-ops-btn", "ops"], ["nav2-health-btn", "health"]]) {
+      assert.equal(byId(id).disabled, false, id);
+      assert.equal(byId(id).attrs["data-panel"], panel);
+      assert.doesNotMatch(byId(id).attrs.title, /geplant/);
     }
     assert.equal(byId("tb-capture").disabled, true);
   });
@@ -251,7 +248,7 @@ describe("Verdrahtung", () => {
 describe("Tastatur und Befehlspalette folgen den Bereichen (Produktreife Schritt 4)", () => {
   const Keyboard = require(path.join(__dirname, "..", "renderer", "keyboard-nav.js"));
   const Palette = require(path.join(__dirname, "..", "renderer", "command-palette.js"));
-  const PLANNED = ["#nav2-health-btn"];
+  const PLANNED = [];
   const reachable = Nav.AREAS.flatMap((a) => a.items).filter((k) => !PLANNED.includes(k));
   const areaOf = (key) => Nav.AREAS.find((a) => a.items.includes(key))?.label;
 

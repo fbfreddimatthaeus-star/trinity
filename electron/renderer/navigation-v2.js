@@ -24,7 +24,7 @@
     { label: "Automationen", items: ["workflows"] },
     { label: "Builder", items: ["#workspace-btn"] },
     { label: "System", items: ["models", "connect", "privacy", "settings", "identity", "languages", "junior",
-      "extensions", "discover", "#nav2-health-btn"] },
+      "extensions", "discover", "health"] },
   ];
   // Zieldatei 58: nicht in 1.0. Der Code bleibt, die neue Navigation führt nicht hin.
   const DEFERRED = ["wallet"];

@@ -58,6 +58,7 @@ from backend.services import audio_mute, card_pay, crypto_pay, day_cycle, provid
 from backend.services import notice_store
 from backend.services import personal_areas
 from backend.services import workflows
+from backend.services import health as health_view
 from backend.services import ops_center
 from backend.services import unified_search
 from backend.services import provenance
@@ -496,6 +497,7 @@ PANEL_WS_HANDLERS = {
     "workflow_decide": "_ws_workflow_decide",
     "workflow_cancel": "_ws_workflow_cancel",
     "ops_get": "_ws_ops_get",                     # Produktreife 5a (Zieldatei 46.4): Operations Center
+    "health_get": "_ws_health_get",               # Produktreife 5e (Zieldatei 46.7): System Health, nur lesend
     "search_query": "_ws_search_query",           # Produktreife 5b (Zieldatei 46.3, 53.5): Unified Search
     # 2026-11-18 (Zieldatei 27.3, 28.1): Agentenverwaltung und Audit-Protokoll der Policy Engine (ADR 0003)
     "agents_get": "_ws_agents_get",
@@ -4534,7 +4536,14 @@ class TrinityCore:
                                   data.get("derived") is True)
 
     async def _ws_backup_check(self, ws, data) -> None:
-        await self._backup_action(ws, "check", self.backup.check, str(data.get("name") or ""))
+        def check(name: str) -> dict:
+            result = self.backup.check(name)
+            # 46.7: nur die letzte Prüfung im Speicher, für „Integrität der letzten Sicherung“ im Panel Systemzustand
+            self._backup_last_check = {"name": name, "ok": bool(result.get("ok")),
+                                       "at": datetime.now().isoformat(timespec="seconds")}
+            return result
+
+        await self._backup_action(ws, "check", check, str(data.get("name") or ""))
 
     def _backup_plan(self, name: str) -> dict:
         """44.4 vor einer Migration (PROTOTYP 2026-11-21): Inhalt und Pfade aus dem Backup, dazu was auf diesem Gerät
@@ -5649,7 +5658,9 @@ class TrinityCore:
             info = updater.check(self.settings)
         except Exception as exc:  # noqa: BLE001 — eine Prüfung im Hintergrund darf nie etwas abbrechen
             logger.warning("Update-Prüfung fehlgeschlagen: %s", exc)
+            self._note_update_check({"error": f"Prüfung fehlgeschlagen ({type(exc).__name__})"})
             return False
+        self._note_update_check(info)
         latest = info.get("latest") or {}
         if not info.get("available") or not latest.get("build") \
                 or latest["build"] == getattr(self, "_update_announced", None):
@@ -5668,6 +5679,7 @@ class TrinityCore:
                 self.settings, found.get("compat") if found.get("available") else None)
             found["previous_incompatible"] = updater.incompatible_here(
                 self.settings, found.get("previous_compat") if found.get("previous") else None)
+            self._note_update_check(found)
             return found
 
         info = await self._in_executor(gather)
@@ -6200,6 +6212,35 @@ class TrinityCore:
 
     async def _ws_workflows_get(self, ws, data) -> None:  # noqa: ARG002
         await self._reply(ws, self._workflows_message())
+
+    def _note_update_check(self, info: dict) -> None:
+        """46.7: Ergebnis der letzten Update-Prüfung (nur im Speicher) für das Panel Systemzustand."""
+        latest = info.get("latest") if isinstance(info.get("latest"), dict) else {}
+        self._update_last = {"at": datetime.now().isoformat(timespec="seconds"), "available": bool(info.get("available")),
+                             "latest": latest.get("version") or latest.get("build"), "error": info.get("error"),
+                             "incompatible": bool(info.get("incompatible"))}
+
+    def _health_report(self) -> dict:
+        """46.7 (PROTOTYP): nur lesende Prüfungen, kein Modell laden, kein Cloud-Aufruf, kein Key in der Antwort."""
+        from backend.services import updater
+
+        now = datetime.now()
+        guard = self.local.memory_guard
+        level, available = guard.status() if guard.enabled else ("off", guard.available_gb())
+        items = [
+            health_view.ollama(self.local.health(), self.router.primary_model, now),
+            *health_view.providers(self.cloud.status(), provider_tests.load(), now),
+            health_view.vault(self.memory.vault_path, now),
+            health_view.disk(config_module.PROJECT_ROOT, now),
+            health_view.ram(level, available, now),
+            health_view.tasks(self.task_manager.history(), now),
+            health_view.backup(self.backup.enabled, self.backup.list(), getattr(self, "_backup_last_check", None), now),
+            health_view.version(updater.installed(), getattr(self, "_update_last", None), now),
+        ]
+        return health_view.report(items, now)
+
+    async def _ws_health_get(self, ws, data) -> None:  # noqa: ARG002
+        await self._reply(ws, await self._in_executor(self._health_report))
 
     async def _ws_ops_get(self, ws, data) -> None:  # noqa: ARG002
         """46.4: Aufgaben und Workflows des aktuellen Kontexts in einer Liste, Zustände nach ops_center.STATES."""

@@ -16,7 +16,7 @@ const html = read("renderer/index.html");
 const app = read("renderer/app.js");
 const preload = read("preload.js");
 const mainJs = read("main.js");
-const PANEL_FILES = ["renderer/panels.js", "renderer/panel-models.js", "renderer/panel-connect.js", "renderer/panel-skills.js", "renderer/panel-goals.js", "renderer/panel-learning.js", "renderer/panel-timeline.js", "renderer/panel-graph.js", "renderer/panel-extensions.js", "renderer/panel-discover.js", "renderer/panel-wallet.js", "renderer/panel-sleep.js", "renderer/panel-languages.js", "renderer/panel-junior.js", "renderer/panel-workflows.js", "renderer/panel-traces.js", "renderer/panel-ops.js", "renderer/panel-agents.js"];
+const PANEL_FILES = ["renderer/panels.js", "renderer/panel-models.js", "renderer/panel-connect.js", "renderer/panel-skills.js", "renderer/panel-goals.js", "renderer/panel-learning.js", "renderer/panel-timeline.js", "renderer/panel-graph.js", "renderer/panel-extensions.js", "renderer/panel-discover.js", "renderer/panel-wallet.js", "renderer/panel-sleep.js", "renderer/panel-languages.js", "renderer/panel-junior.js", "renderer/panel-workflows.js", "renderer/panel-traces.js", "renderer/panel-ops.js", "renderer/panel-health.js", "renderer/panel-agents.js"];
 const panelSources = Object.fromEntries(PANEL_FILES.map((f) => [f, read(f)]));
 const allPanels = Object.values(panelSources).join("\n");
 
@@ -67,7 +67,7 @@ describe("index.html — jeder Rail-Button öffnet ein Panel", () => {
   it("lädt die Panel-Skripte nach builder-view.js und vor app.js", () => {
     const at = (src) => html.indexOf(`src="${src}"`);
     assert.ok(at("builder-view.js") < at("panels.js"));
-    for (const f of ["panel-models.js", "panel-connect.js", "panel-skills.js", "panel-goals.js", "panel-wallet.js", "panel-sleep.js", "panel-learning.js", "panel-timeline.js", "panel-graph.js", "panel-extensions.js", "panel-languages.js", "panel-junior.js", "panel-traces.js", "panel-ops.js", "panel-workflows.js", "panel-agents.js"]) {
+    for (const f of ["panel-models.js", "panel-connect.js", "panel-skills.js", "panel-goals.js", "panel-wallet.js", "panel-sleep.js", "panel-learning.js", "panel-timeline.js", "panel-graph.js", "panel-extensions.js", "panel-languages.js", "panel-junior.js", "panel-traces.js", "panel-ops.js", "panel-health.js", "panel-workflows.js", "panel-agents.js"]) {
       assert.ok(at("panels.js") < at(f) && at(f) < at("app.js"), f);
     }
   });
@@ -90,7 +90,7 @@ describe("Panels — Sicherheits- und Stil-Disziplin", () => {
 
   it("jeder in panel-*.js benutzte P.<helfer> wird von panels.js exportiert", () => {
     const exported = panelSources["renderer/panels.js"].match(/window\.TrinityPanels = \{([^}]+)\}/)[1].split(",").map((s) => s.trim());
-    for (const file of ["renderer/panel-models.js", "renderer/panel-connect.js", "renderer/panel-skills.js", "renderer/panel-goals.js", "renderer/panel-wallet.js", "renderer/panel-sleep.js", "renderer/panel-learning.js", "renderer/panel-timeline.js", "renderer/panel-graph.js", "renderer/panel-extensions.js", "renderer/panel-languages.js", "renderer/panel-junior.js", "renderer/panel-traces.js", "renderer/panel-ops.js", "renderer/panel-workflows.js", "renderer/panel-agents.js"]) {
+    for (const file of ["renderer/panel-models.js", "renderer/panel-connect.js", "renderer/panel-skills.js", "renderer/panel-goals.js", "renderer/panel-wallet.js", "renderer/panel-sleep.js", "renderer/panel-learning.js", "renderer/panel-timeline.js", "renderer/panel-graph.js", "renderer/panel-extensions.js", "renderer/panel-languages.js", "renderer/panel-junior.js", "renderer/panel-traces.js", "renderer/panel-ops.js", "renderer/panel-health.js", "renderer/panel-workflows.js", "renderer/panel-agents.js"]) {
       const used = new Set([...panelSources[file].matchAll(/\bP\.([a-zA-Z]+)\b/g)].map((m) => m[1]));
       for (const name of used) assert.ok(exported.includes(name), `${file} nutzt P.${name}, panels.js exportiert es nicht`);
     }
@@ -480,6 +480,23 @@ describe("Operations Center (Produktreife Schritt 5a, Zieldatei 46.4)", () => {
     const sent = new Set([...src.matchAll(/\{ type: "([a-z_]+)"/g)].map((m) => m[1]));
     assert.deepEqual([...sent].sort(), ["ops_get", "task_cancel", "task_pause", "task_resume", "task_retry", "workflow_cancel"]);
     assert.doesNotMatch(src, /workflow_(approve|reject|review)/);
+  });
+});
+
+describe("Systemzustand (Produktreife Schritt 5e, Zieldatei 46.7)", () => {
+  const src = panelSources["renderer/panel-health.js"];
+
+  it("ist ein echtes Panel im Bereich System, prüft beim Öffnen und auf Knopfdruck", () => {
+    assert.match(html, /class="rail-btn nav2-only"[^>]*data-panel="health"[^>]*id="nav2-health-btn"/);
+    assert.match(src, /register\("health"/);
+    assert.match(src, /messages: \["health_info"\]/);
+    assert.match(src, /open\(ctx\) \{[\s\S]*ctx\.send\(\{ type: "health_get" \}\);/);
+    assert.doesNotMatch(src, /GEPLANT|Kommt bald|comingSoon/);
+  });
+
+  it("nur lesend: schickt nichts außer health_get", () => {
+    const sent = new Set([...src.matchAll(/\{ type: "([a-z_]+)"/g)].map((m) => m[1]));
+    assert.deepEqual([...sent], ["health_get"]);
   });
 });
 
