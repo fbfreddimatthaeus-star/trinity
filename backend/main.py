@@ -60,6 +60,7 @@ from backend.services import personal_areas
 from backend.services import workflows
 from backend.services import health as health_view
 from backend.services import ops_center
+from backend.services import capture as capture_notes
 from backend.services import unified_search
 from backend.services import provenance
 from backend.services import agent_runner
@@ -347,6 +348,8 @@ PANEL_SETTINGS: dict[str, tuple] = {
     "ui.answer_provenance": (bool, True, False),
     # Produktreife Schritt 5d (Zieldatei 46.6, PROTOTYP): Vorschau vor dem Start, Freigabe an den Plan-Hash gebunden
     "ui.action_preview": (bool, True, False),
+    # Produktreife Schritt 5f (Zieldatei 46.2, PROTOTYP): Global Capture; das Tastenkürzel gilt nach einem Neustart
+    "capture.enabled": (bool, False, False),
     "jev.enabled": (bool, True, True),
     "goal_engine.enabled": (bool, True, True),
     "fugu.ensemble.enabled": (bool, True, True),
@@ -498,6 +501,7 @@ PANEL_WS_HANDLERS = {
     "workflow_cancel": "_ws_workflow_cancel",
     "ops_get": "_ws_ops_get",                     # Produktreife 5a (Zieldatei 46.4): Operations Center
     "health_get": "_ws_health_get",               # Produktreife 5e (Zieldatei 46.7): System Health, nur lesend
+    "capture_save": "_ws_capture_save",           # Produktreife 5f (Zieldatei 46.2): Global Capture, führt nie etwas aus
     "search_query": "_ws_search_query",           # Produktreife 5b (Zieldatei 46.3, 53.5): Unified Search
     # 2026-11-18 (Zieldatei 27.3, 28.1): Agentenverwaltung und Audit-Protokoll der Policy Engine (ADR 0003)
     "agents_get": "_ws_agents_get",
@@ -6241,6 +6245,31 @@ class TrinityCore:
 
     async def _ws_health_get(self, ws, data) -> None:  # noqa: ARG002
         await self._reply(ws, await self._in_executor(self._health_report))
+
+    def _capture_save(self, data: dict) -> dict:
+        """46.2: Notiz/Aufgabe als Zeile im Datenraum des aktiven Kontexts, Merken als Fakt (nur Personal).
+        Nichts wird ausgeführt oder an ein Modell gegeben; eine „Aufgabe“ ist nur so markiert."""
+        kind = str(data.get("kind") or "")
+        reply = {"type": "capture_saved", "kind": kind, "context": self.context,
+                 "context_label": workflows.CONTEXT_LABELS[self.context]}
+        if not cfg_get(self.settings, "capture.enabled", False):
+            return {**reply, "ok": False, "error": "Capture ist aus (capture.enabled), nichts gespeichert."}
+        if kind != "memory":
+            return {**reply, **capture_notes.append(workflows.data_dir(self.settings, self.context), kind,
+                                                    data.get("text"), datetime.now())}
+        fact = capture_notes.clean(data.get("text"))
+        if self.context != "personal":
+            return {**reply, "ok": False, "error": "Merken geht nur im Kontext Personal, nichts gespeichert."}
+        if not fact or len(fact) > capture_notes.MAX_FACT_CHARS:
+            return {**reply, "ok": False,
+                    "error": f"Ein Fakt braucht 1 bis {capture_notes.MAX_FACT_CHARS} Zeichen, nichts gespeichert."}
+        if self.memory.vault_path is None or not self.memory.vault_path.is_dir():
+            return {**reply, "ok": False, "error": "Vault nicht erreichbar, nichts gespeichert."}
+        ok = self.memory.append_fact(fact, source="remember")
+        return {**reply, "ok": ok, "target": "Fakten"} if ok else {**reply, "ok": False, "error": "Nicht gespeichert."}
+
+    async def _ws_capture_save(self, ws, data) -> None:
+        await self._reply(ws, await self._in_executor(self._capture_save, data))
 
     async def _ws_ops_get(self, ws, data) -> None:  # noqa: ARG002
         """46.4: Aufgaben und Workflows des aktuellen Kontexts in einer Liste, Zustände nach ops_center.STATES."""

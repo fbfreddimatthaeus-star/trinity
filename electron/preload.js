@@ -17,6 +17,9 @@ contextBridge.exposeInMainWorld("trinityAPI", {
   isBuilderEnabled: () => ipcRenderer.invoke("get-builder-enabled"),
   // Produktreife Schritt 2: Schalter, die das HUD beim Start braucht (ui.navigation_v2)
   getUiFlags: () => ipcRenderer.invoke("get-ui-flags"),
+  // Produktreife 5f (Zieldatei 46.2): Zustand des Capture-Kürzels und das Signal, den Dialog zu öffnen
+  getCaptureState: () => ipcRenderer.invoke("get-capture-state"),
+  onCaptureOpen: (callback) => ipcRenderer.on("capture-open", callback),
   // Beta-Vorbereitung 1.3: "Neustart"-Button bei "Trinity antwortet nicht" und
   // der Link "Setup öffnen" bei "Kein API Key hinterlegt". `mode`: "all" oder
   // ein einzelner Schritt ("api_key"); alles andere öffnet die Ersteinrichtung.

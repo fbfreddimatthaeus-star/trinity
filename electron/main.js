@@ -8,6 +8,7 @@ const { buildTelegramPatch } = require("./telegram-settings");
 const setupWindow = require("./setup-window");
 const appearanceMain = require("./appearance-main"); // Anhang D.6: Aussehen live an alle Fenster
 const { wizardNeeded } = require("./setup-logic");
+const capture = require("./capture"); // Produktreife 5f (Zieldatei 46.2): Global Capture
 
 let mainWindow = null;
 let tray = null;
@@ -156,6 +157,9 @@ function toggleBuilderViaHotkey() {
   mainWindow.webContents.send("toggle-builder");
 }
 
+// Produktreife 5f: Zustand des Capture-Kürzels fürs HUD (Konfliktmeldung statt stillem Überschreiben)
+let captureState = { enabled: false, shortcut: capture.DEFAULT_SHORTCUT, active: false, error: null };
+
 function registerHotkey() {
   // Win+J — zuverlaessiger Alternativ-Einstieg zum gesprochenen Wake-Word
   const ok = globalShortcut.register("Super+J", () => {
@@ -192,6 +196,16 @@ function registerHotkey() {
   } else {
     console.log(`Builder-Tastenkürzel aktiv: ${activeBuilderKey}`);
   }
+
+  // Produktreife 5f (Zieldatei 46.2, PROTOTYP): nur mit capture.enabled, eigenes Kürzel, nie Super+J oder das Builder-Kürzel
+  captureState = capture.setup(loadSettings().capture, ["Super+J", primaryKey, activeBuilderKey],
+    (key, fn) => globalShortcut.register(key, fn), () => {
+      if (!mainWindow) return;
+      mainWindow.show();
+      mainWindow.focus();
+      mainWindow.webContents.send("capture-open");
+    });
+  if (captureState.error) console.warn(`Capture: ${captureState.error}`);
 }
 
 function registerBuilderResizeHandlers() {
@@ -215,6 +229,7 @@ function registerBuilderResizeHandlers() {
   // hier schon immer serverseitig, siehe builderEnabled() oben).
   ipcMain.handle("get-builder-enabled", () => builderEnabled());
   ipcMain.handle("get-ui-flags", () => ({ navigation_v2: !!((loadSettings().ui || {}).navigation_v2) }));
+  ipcMain.handle("get-capture-state", () => captureState); // Produktreife 5f
   ipcMain.handle("get-ws-token", () => settingsIO.readWsToken()); // B7, auch für das Setup-Fenster
 }
 

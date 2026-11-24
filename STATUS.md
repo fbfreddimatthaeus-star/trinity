@@ -101,7 +101,14 @@
   - Sicherung gilt erst nach bestandener Prüfung der neuesten Kopie als in Ordnung; `backup_check` und `update_check` merken das Ergebnis im Speicher.
   - Offen: keine geführte Wiederherstellung; letzte Prüfungen nach Neustart weg; Hintergrunddienste nur über Aufgaben (kein Scheduler, Telegram, Wake-Word); keine Kompatibilitätsliste; kein automatisches Neuprüfen; Anbieter nur über den letzten Klick-Test.
   - Tests: gezielte Backend-Dateien 59 grün (neu: `test_health.py`, 4 Tests). Electron 778/778 (neu: `panel-health.test.js`, 3 Tests; Hilfe 22 → 23).
-- **Nächster Schritt:** Schritt 5f, Global Capture: eigener Shortcut (nicht Super+J), Konfliktmeldung, Standard aus, Knopf `#tb-capture`.
+- **Schritt 5f erledigt (PROTOTYP):** Global Capture (46.2) hinter `capture.enabled` (Standard aus), Knopf `#tb-capture` und eigenes Kürzel `capture.shortcut` (Standard Strg+Umschalt+Alt+N).
+  - `electron/capture.js` lehnt Super+J, das Builder-Kürzel, AltGr (Strg+Alt) und gängige Windows-/Programmkürzel ab. Ist das Kürzel belegt, meldet der Dialog das, Capture bleibt über den Knopf da.
+  - Dialog `capture-view.js`: Text, Art (Notiz, Aufgabe, Merken, Frage; Vorschlag nach festen Regeln, frei änderbar), Kontext und Ziel stehen vor dem Speichern da.
+  - `capture.py` + WS `capture_save` → `capture_saved`: Notiz/Aufgabe als Zeile in `Capture/JJJJ-MM-TT.md` im Datenraum des Kontexts; Merken nur in Personal als Fakt; „Frage“ kommt nur in die Chat-Eingabe. Nichts wird ausgeführt, kein Modell deutet den Text.
+  - Ohne Backend oder ohne Bestätigung (8 s) heißt es „nicht gespeichert“, der Text bleibt stehen.
+  - Offen: kein eigenes kompaktes Fenster, kein Modell-Vorschlag, kein Zwischenspeicher, keine Dateien/Links, „Aufgabe“ wird keine echte Aufgabe, Kürzel und Schalter erst nach Neustart, `Capture/` nicht in der Suche.
+  - Tests: gezielte Backend-Dateien 98 grün (neu: `test_capture.py`, 2 Tests). Electron 789/789 (neu: `capture.test.js`, 9 Tests).
+- **Nächster Schritt:** Schritt 5g, verschlüsseltes Junior-Profil: optionales Geburtsdatum, Altersgruppe daraus, Schlüssel über `keystore.py`, Export und Löschen, keine Übernahme aus der echten settings.json.
 
 ## Stand 2026-11-22, Ausgabegerät der Stimme
 

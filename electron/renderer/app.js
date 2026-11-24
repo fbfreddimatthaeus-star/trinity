@@ -48,7 +48,9 @@
   function send(obj) {
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify(obj));
+      return true;
     }
+    return false;   // Capture (5f) meldet dann „nicht gespeichert“
   }
   window.TrinityBuilder?.setSender(send);
 
@@ -616,6 +618,26 @@
       { group: "Aktionen", kind: "Aktion", label: "Build", keywords: "builder layout", run: () => document.getElementById("builder-link")?.click() },
     ],
   });
+  // Produktreife 5f (Zieldatei 46.2, PROTOTYP): Global Capture nur mit capture.enabled; „Frage“ landet nur in der Eingabe
+  const captureBtn = document.getElementById("tb-capture");
+  const capture = window.TrinityCapture?.create({
+    dialog: document.getElementById("capture"), input: document.getElementById("capture-input"),
+    kind: document.getElementById("capture-kind"), target: document.getElementById("capture-target"),
+    status: document.getElementById("capture-status"), save: document.getElementById("capture-save"),
+    cancel: document.getElementById("capture-cancel"),
+  }, {
+    send,
+    toChat: (text) => { textInput.value = text; hud?.fitInput(); focusInput(); },
+    notify: (text) => appendSystemNotice({ text, level: "ok" }),
+  });
+  window.trinityAPI?.getCaptureState?.().then((state) => {
+    if (!capture || !state?.enabled) return;
+    capture.setShortcut(state);
+    captureBtn.disabled = false;
+    captureBtn.title = state.active ? `Capture (${state.shortcut})` : `Capture — ${state.error}`;
+    captureBtn.addEventListener("click", () => capture.open());
+    window.trinityAPI.onCaptureOpen?.(() => capture.open());
+  }).catch(() => {});
   // Produktreife Schritt 2 (Zieldatei 53, PROTOTYP): Navigation nach acht Bereichen nur mit ui.navigation_v2 (Standard aus)
   window.trinityAPI?.getUiFlags?.().then((flags) => {
     if (flags?.navigation_v2) window.TrinityNavV2?.apply(document, { onChat: focusInput, onInbox: showInbox });
@@ -892,6 +914,7 @@
       if (data.type === "settings_saved" && data.ok && data.key === "ui.navigation_v2") location.reload();
       if (data.type === "context_info") contextBar?.apply(data.context);
       if (data.type === "context_info") palette?.setContext(data.context);
+      capture?.onMessage(data);   // 5f: Kontext fürs Ziel, Bestätigung capture_saved
       if (data.type === "search_results") palette?.setRemote(data);
       if (data.type === "provenance_info") showBasis(data);
       if (data.type === "context_info") contextBar?.showAreas(data);

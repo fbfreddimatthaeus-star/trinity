@@ -194,6 +194,10 @@
     border-radius:var(--r-chip);padding:2px 6px;}
   .cmdk-select:focus-visible{outline:2px solid var(--accent);outline-offset:1px;}
   .cmdk-status{padding:6px 14px 0;color:var(--text-faint);}
+  /* Produktreife 5f: Global Capture, kompakt (capture-view.js) */
+  .capture-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:10px 14px 0;font:400 12px/17px var(--font-sans);color:var(--text);}
+  .capture-input{min-height:64px;resize:vertical;}
+  .capture-row{align-items:center;}
   .cmdk-status[hidden]{display:none;}
   .cmdk-item .cmdk-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
   .cmdk-kind{flex-shrink:0;color:var(--text-faint);border:1px solid var(--line-card);border-radius:var(--r-chip);padding:0 5px;}
@@ -902,7 +906,7 @@
         <!-- Zieldatei 6.4: dauerhaft sichtbar, solange der Entwicklermodus an ist (dev-mode.js) -->
         <span class="tb-stat tb-devmode" id="stat-devmode" role="status" title="Trinity darf den eigenen Kern ändern — ausschalten im Panel Settings" hidden><b>Entwicklermodus</b><span id="stat-devmode-value"></span></span>
         <!-- Produktreife Schritt 2 (Zieldatei 53.2, PROTOTYP): nur mit ui.navigation_v2 sichtbar (navigation-v2.js) -->
-        <button class="tb-cmdk nav2-only" id="tb-capture" type="button" disabled hidden title="Capture — geplant (Schritt 5)">Capture</button>
+        <button class="tb-cmdk nav2-only" id="tb-capture" type="button" disabled hidden title="Capture ist aus (capture.enabled in settings.json)">Capture</button>
         <button class="tb-cmdk nav2-only" id="tb-inbox" type="button" hidden title="Inbox: Freigaben, Fragen und offene Aufgaben">Inbox<span class="rr-count" id="tb-count-inbox"></span></button>
         <button class="tb-cmdk nav2-only" id="tb-right" type="button" aria-pressed="true" hidden title="Kontextleiste rechts ein- oder ausklappen">Kontext</button>
         <button class="tb-cmdk nav2-only" id="tb-settings" type="button" hidden title="Einstellungen">Einstellungen</button>
@@ -1255,6 +1259,23 @@
       <button class="action-btn" id="loading-action" type="button" hidden>Neustart</button>
     </div>
 
+    <!-- Produktreife 5f (Zieldatei 46.2, PROTOTYP): Global Capture (capture-view.js) — hält fest, führt nie etwas aus -->
+    <div class="cmdk" id="capture" role="dialog" aria-modal="true" aria-labelledby="capture-title" hidden>
+      <div class="cmdk-box">
+        <div class="capture-head"><strong id="capture-title">Capture</strong><span class="meta" id="capture-target"></span></div>
+        <textarea class="cmdk-input capture-input" id="capture-input" rows="3" aria-label="Text" placeholder="Gedanke, Notiz oder Aufgabe"></textarea>
+        <div class="cmdk-filters capture-row">
+          <select class="cmdk-select" id="capture-kind" aria-label="Art">
+            <option value="note">Notiz</option><option value="task">Aufgabe (nur notiert)</option><option value="memory">Merken (Fakt)</option><option value="question">Frage an Trinity</option>
+          </select>
+          <button class="sp-btn" id="capture-save" type="button">Übernehmen</button>
+          <button class="sp-btn" id="capture-cancel" type="button">Abbrechen</button>
+        </div>
+        <div class="cmdk-status meta" id="capture-status" role="status" aria-live="polite"></div>
+        <div class="cmdk-foot meta">Strg+Enter übernehmen · Esc schließen · Trinity führt nichts davon aus</div>
+      </div>
+    </div>
+
     <!-- HUD Nocturne (Schritt H5): Befehlspalette (command-palette.js) — Bereiche, Panels und Aktionen per Tastatur -->
     <div class="cmdk" id="cmdk" role="dialog" aria-modal="true" aria-label="Befehlspalette" hidden>
       <div class="cmdk-box">
@@ -1288,6 +1309,7 @@
   <script src="context-bar.js"></script>
   <script src="inbox.js"></script>
   <script src="command-palette.js"></script>
+  <script src="capture-view.js"></script>
   <script src="attachments.js"></script>
   <script src="connection-state.js"></script>
   <script src="onboarding-view.js"></script>

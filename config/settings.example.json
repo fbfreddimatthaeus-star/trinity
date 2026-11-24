@@ -470,6 +470,10 @@
   "onboarding": {
     "completed": false
   },
+  "capture": {
+    "enabled": false,
+    "shortcut": "Ctrl+Shift+Alt+N"
+  },
   "ui": {
     "show_model_label": true,
     "show_token_count": true,
