@@ -50,7 +50,15 @@
   - Annahme: Die Grundwerte (`--bg`, `--accent` …) bleiben je Seite stehen. Sie gelten bis zum ersten Skript, `appearance.js` bleibt die Quelle der Presets, Tests verankern sie.
   - Offen: Tabelle, Tabs, Toast als gemeinsame Komponente; `aria-live` je Panel-Statuszeile. Canvas-Animationen außer dem Core prüfen „Bewegung reduzieren“ nicht selbst.
 - **Tests nach Schritt 3:** Backend 4090 grün, 1 übersprungen. Electron 740/740 (neu: `design-tokens.test.js`, 10 Tests). Dateiscan 0 Funde. Hash der echten Dateien unverändert.
-- **Nächster Schritt:** Schritt 4, alle Panels den acht Bereichen zuordnen: Zuordnung in `navigation-v2.js` vervollständigen, Pfeiltasten und Befehlspalette folgen den Bereichen, Wallet bleibt draußen.
+- **Schritt 4 erledigt (PROTOTYP):** alle Panels den acht Bereichen zugeordnet, Tastatur und Fokus bleiben.
+  - Die Zuordnung selbst stand schon mit Schritt 2 (`navigation-v2.js`, `AREAS`). Neu ist der Nachweis, dass Bedienung und Zuordnung übereinstimmen.
+  - Hervorhebung (53.2): Die Überschrift des Bereichs, in dem das offene Panel oder die Werkbank liegt, wird hell (`#panel.nav-v2 .rail-group:has(+ .rail-nav .rail-btn[aria-pressed="true"])`). Grundlage ist `aria-pressed`, das `panels.js` und `app.js` (Werkbank) schon setzen. Kein neues Skript.
+  - Neue Tests in `navigation-v2.test.js`: Pfeiltasten laufen die Bereiche in der Reihenfolge von `AREAS` ab und springen am Ende an den Anfang; die Befehlspalette führt jeden Eintrag unter seinem Bereich; Wallet und die geplanten Einträge (Operations Center, System Health) fehlen in beiden.
+  - Sichtprüfung im Sandkasten (CDP, Box-Settings): Skills offen → nur „Agenten“ hell (`rgb(233,233,237)`), alle anderen Bereiche gedämpft (`rgb(138,142,163)`). Tokens lösen auf `#panel` auf (`--color-app-bg` #161826, `--color-warning` #D9B979, `--space-4` 16px, `--radius-md` 8px). Keine Konsolenfehler.
+  - Annahme: Die Aktionen der Palette („Inbox zeigen“, „Eingabe fokussieren“ …) bleiben neben den Navigationseinträgen stehen. Sie sind die Ergebnisart „Aktion“ aus 53.5, keine doppelte Navigation.
+  - Offen: die Ansichten „Fokus“ und „Monitoring“ aus 53.4. Monitoring braucht Operations Center und System Health aus Schritt 5.
+- **Tests nach Schritt 4:** Backend 4090 grün, 1 übersprungen. Electron 743/743 (3 neue Tests). Dateiscan 0 Funde. Hash der echten Dateien unverändert.
+- **Nächster Schritt:** Schritt 5a, Operations Center: laufende, wartende und fehlgeschlagene Aufgaben an einer Stelle, Zustände aus den vorhandenen Quellen abgebildet, Wiederholungen mit `retry_of` sichtbar; ersetzt den geplanten Knopf `#nav2-ops-btn`.
 
 ## Stand 2026-11-22, Ausgabegerät der Stimme
 

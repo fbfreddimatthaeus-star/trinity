@@ -59,6 +59,7 @@ function fakeDocument(markup = html) {
     querySelectorAll(sel) {
       if (sel === ".rail-scroll > .rail-group") return groups;
       if (sel === ".rail-scroll > .rail-nav") return navs;
+      if (sel === ".rail-group, .rail-btn") return groups.flatMap((g, i) => [g, ...navs[i].children]);   // Dokumentreihenfolge
       throw new Error(`Selektor nicht nachgebaut: ${sel}`);
     },
     querySelector(sel) {
@@ -241,5 +242,37 @@ describe("Verdrahtung", () => {
     const example = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "config", "settings.example.json"), "utf-8"));
     assert.equal(example.ui.navigation_v2, false);
     assert.match(read("renderer/panels.js"), /"ui\.navigation_v2": \["Navigation nach Bereichen \(Prototyp\)"/);
+  });
+});
+
+describe("Tastatur und Befehlspalette folgen den Bereichen (Produktreife Schritt 4)", () => {
+  const Keyboard = require(path.join(__dirname, "..", "renderer", "keyboard-nav.js"));
+  const Palette = require(path.join(__dirname, "..", "renderer", "command-palette.js"));
+  const PLANNED = ["#nav2-ops-btn", "#nav2-health-btn"];
+  const reachable = Nav.AREAS.flatMap((a) => a.items).filter((k) => !PLANNED.includes(k));
+  const areaOf = (key) => Nav.AREAS.find((a) => a.items.includes(key))?.label;
+
+  it("Pfeiltasten laufen die Bereiche der Reihe nach ab, ohne Wallet und ohne Geplantes", () => {
+    const { doc, railButtons } = fakeDocument();
+    Nav.apply(doc, { storage: memoryStore() });
+    const order = railButtons().filter(Keyboard.usable).map(keyOf);
+    assert.deepEqual(order, reachable);
+    assert.equal(Keyboard.step(order.length, order.length - 1, "ArrowDown"), 0, "vom letzten Bereich zurück zum ersten");
+  });
+
+  it("die Palette führt jeden Eintrag unter seinem Bereich, Wallet und Geplantes fehlen", () => {
+    const { doc, railButtons } = fakeDocument();
+    Nav.apply(doc, { storage: memoryStore() });
+    const keyByTitle = new Map(railButtons().map((b) => [b.attrs.title, keyOf(b)]));
+    const entries = Palette.railEntries(doc.getElementById("rail-left"));
+    assert.deepEqual(entries.map((e) => keyByTitle.get(e.label)), reachable);
+    for (const e of entries) assert.equal(e.group, areaOf(keyByTitle.get(e.label)), e.label);
+    assert.ok(!entries.some((e) => /wallet/i.test(e.label)));
+  });
+
+  it("der Bereich des offenen Panels ist hervorgehoben (53.2), über aria-pressed von Panels und Werkbank", () => {
+    assert.match(html, /#panel\.nav-v2 \.rail-group:has\(\+ \.rail-nav \.rail-btn\[aria-pressed="true"\]\)\{color:var\(--text\);\}/);
+    assert.match(read("renderer/panels.js"), /btn\.setAttribute\("aria-pressed", active \? "true" : "false"\)/);
+    assert.match(read("renderer/app.js"), /workspaceBtn\?\.setAttribute\("aria-pressed", "true"\)/);
   });
 });

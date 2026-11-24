@@ -816,6 +816,8 @@
 #panel.nav2-right-hidden{--side-r:0px;}
 #panel.nav2-right-hidden .rail-right{display:none !important;}
 #panel.nav2-right-hidden #builder-layout{grid-template-columns:220px minmax(0,1fr);}
+/* Produktreife Schritt 4 (53.2): der Bereich des offenen Panels bzw. der Werkbank ist hervorgehoben (aria-pressed setzen panels.js und app.js) */
+#panel.nav-v2 .rail-group:has(+ .rail-nav .rail-btn[aria-pressed="true"]){color:var(--text);}
 @media (max-width:1365px){ #tb-capture,#tb-settings{display:none;} }
 .rr-sec.layout-hidden{display:none !important;}
 #panel.layout-dense{font-size:13px;line-height:19px;}
