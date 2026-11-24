@@ -59,6 +59,7 @@ from backend.services import notice_store
 from backend.services import personal_areas
 from backend.services import workflows
 from backend.services import ops_center
+from backend.services import unified_search
 from backend.services import agent_runner
 from backend.services import backup as backup_service
 from backend.services import memory_explorer
@@ -479,6 +480,7 @@ PANEL_WS_HANDLERS = {
     "workflow_decide": "_ws_workflow_decide",
     "workflow_cancel": "_ws_workflow_cancel",
     "ops_get": "_ws_ops_get",                     # Produktreife 5a (Zieldatei 46.4): Operations Center
+    "search_query": "_ws_search_query",           # Produktreife 5b (Zieldatei 46.3, 53.5): Unified Search
     # 2026-11-18 (Zieldatei 27.3, 28.1): Agentenverwaltung und Audit-Protokoll der Policy Engine (ADR 0003)
     "agents_get": "_ws_agents_get",
     "agent_save": "_ws_agent_save",
@@ -6128,6 +6130,15 @@ class TrinityCore:
         items = ops_center.build(self.task_manager.history(), self.workflows.snapshot(), self.context)
         await self._reply(ws, {"type": "ops_info", "context": self.context,
                                "context_label": workflows.CONTEXT_LABELS[self.context], "items": items})
+
+    async def _ws_search_query(self, ws, data) -> None:
+        """46.3/53.5: eine Suche über die Quellen des aktuellen Kontexts. `seq` kommt unverändert zurück, damit die
+        Palette eine überholte Antwort verwirft. Nur lesen, nichts anlegen."""
+        seq = data.get("seq") if isinstance(data.get("seq"), int) else 0
+        sources = [str(s)[:20] for s in data["sources"][:10]] if isinstance(data.get("sources"), list) else None
+        result = await self._in_executor(unified_search.search, self, self._str_field(data, "query"), sources,
+                                         self._str_field(data, "date_from", 10))
+        await self._reply(ws, {"type": "search_results", "seq": seq, **result})
 
     async def _ws_workflow_start(self, ws, data) -> None:
         if data.get("kind", "research") != "research":

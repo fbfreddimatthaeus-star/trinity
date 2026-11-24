@@ -553,16 +553,29 @@
     if (document.getElementById("panel").classList.contains("builder-active")) document.getElementById("mode-core-btn")?.click();
     textInput.focus();
   }
-  window.TrinityPalette?.create({
+  // Produktreife 5b: Treffer der Suche öffnen ihr Panel; Dokumente zusätzlich das Original (wie „Original öffnen“)
+  function openSearchHit(target) {
+    if (target?.panel) panels?.openPanel(target.panel, { focus: true });
+    if (target?.action === "knowledge_open") send({ type: "knowledge_open", id: target.id });
+  }
+  const palette = window.TrinityPalette?.create({
     dialog: document.getElementById("cmdk"), input: document.getElementById("cmdk-input"),
     list: document.getElementById("cmdk-list"), opener: document.getElementById("cmdk-btn"),
+    // Suche über die Quellen (Zieldatei 46.3, 53.5, PROTOTYP): nur mit navigation_v2, die Palette fragt über send
+    search: {
+      enabled: () => document.getElementById("panel").classList.contains("nav-v2"),
+      kind: document.getElementById("cmdk-kind"), range: document.getElementById("cmdk-range"),
+      source: document.getElementById("cmdk-source"), status: document.getElementById("cmdk-status"),
+      query: (payload) => send({ type: "search_query", ...payload }),
+      open: openSearchHit,
+    },
     entries: () => [
       ...window.TrinityPalette.railEntries(document.getElementById("rail-left")),
-      { group: "Aktionen", label: "Kontext wechseln (Personal / Work)", keywords: "privat arbeit", run: () => contextBar?.toggle() },
-      { group: "Aktionen", label: "Eingabe fokussieren", keywords: "chat schreiben nachricht", run: focusInput },
-      { group: "Aktionen", label: "Inbox zeigen", keywords: "offen freigabe frage", run: showInbox },
-      { group: "Aktionen", label: "Stage", keywords: "core ansicht", run: () => document.getElementById("mode-core-btn")?.click() },
-      { group: "Aktionen", label: "Build", keywords: "builder layout", run: () => document.getElementById("builder-link")?.click() },
+      { group: "Aktionen", kind: "Aktion", label: "Kontext wechseln (Personal / Work)", keywords: "privat arbeit", run: () => contextBar?.toggle() },
+      { group: "Aktionen", kind: "Aktion", label: "Eingabe fokussieren", keywords: "chat schreiben nachricht", run: focusInput },
+      { group: "Aktionen", kind: "Aktion", label: "Inbox zeigen", keywords: "offen freigabe frage", run: showInbox },
+      { group: "Aktionen", kind: "Aktion", label: "Stage", keywords: "core ansicht", run: () => document.getElementById("mode-core-btn")?.click() },
+      { group: "Aktionen", kind: "Aktion", label: "Build", keywords: "builder layout", run: () => document.getElementById("builder-link")?.click() },
     ],
   });
   // Produktreife Schritt 2 (Zieldatei 53, PROTOTYP): Navigation nach acht Bereichen nur mit ui.navigation_v2 (Standard aus)
@@ -840,6 +853,8 @@
       // navigation_v2 baut die Leiste beim Start um; umgeschaltet wird über einen Neustart des HUD
       if (data.type === "settings_saved" && data.ok && data.key === "ui.navigation_v2") location.reload();
       if (data.type === "context_info") contextBar?.apply(data.context);
+      if (data.type === "context_info") palette?.setContext(data.context);
+      if (data.type === "search_results") palette?.setRemote(data);
       if (data.type === "context_info") contextBar?.showAreas(data);
       if (data.type === "area_error") {   // abgelehnt: Auswahl springt zurück, der Grund steht im Verlauf
         contextBar?.showAreas();

@@ -76,6 +76,7 @@
 
     const search = doc.getElementById("cmdk-btn");
     if (search) search.textContent = "Suche · Strg+K";
+    doc.getElementById("cmdk-input")?.setAttribute("placeholder", "Bereich, Aktion oder Inhalt suchen");   // 5b
     panel.classList.add("nav-v2");
     return true;
   }

@@ -184,6 +184,9 @@
   "memory_explorer": {
     "enabled": true
   },
+  "unified_search": {
+    "enabled": true
+  },
   "contexts": {
     "work_dir": "",
     "work_providers": [],

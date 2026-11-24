@@ -29,6 +29,48 @@
     return -1;
   }
 
+  // Produktreife Schritt 5b (Zieldatei 46.3, 53.5, PROTOTYP hinter ui.navigation_v2): Suche über die Quellen.
+  // Die Palette fragt nicht selbst: app.js gibt `search.query` (schickt search_query) und `search.open` mit.
+  // Arten nach 53.5: Navigation und Aktion liefert die Palette, Objekt und Dokument das Backend.
+  const LOCAL_KINDS = ["Navigation", "Aktion"];
+  const DAY_MS = 86400000;
+
+  // Zeitraum in Tagen -> frühestes Datum (JJJJ-MM-TT); 0 oder leer = ohne Grenze
+  function dateFrom(days, now = Date.now()) {
+    const n = Number(days);
+    return n > 0 ? new Date(now - n * DAY_MS).toISOString().slice(0, 10) : "";
+  }
+
+  // search_results -> Einträge (nur die gewählte Art); Herkunft und Datum stehen in der Meta-Zeile
+  function remoteEntries(data, kind = "") {
+    const out = [];
+    for (const g of data?.groups || []) {
+      for (const hit of g.hits || []) {
+        if (kind && hit.kind !== kind) continue;
+        const origin = hit.origin && hit.origin !== hit.category ? hit.origin : "";
+        out.push({
+          group: g.category, label: hit.title, kind: hit.kind, snippet: hit.snippet || "", target: hit.target,
+          meta: [hit.category, origin, hit.date, hit.status].filter(Boolean).join(" · "),
+        });
+      }
+    }
+    return out;
+  }
+
+  // Statuszeile: „Keine Treffer“ und „nicht verfügbar“ bleiben getrennt (53.5), dazu der Kontext der Suche
+  function statusText(data) {
+    if (!data) return "";
+    if (data.message) return data.message;
+    const groups = data.groups || [];
+    const empty = groups.filter((g) => g.status === "empty").map((g) => g.category);
+    const off = groups.filter((g) => g.status === "unavailable").map((g) => `${g.category} (${g.reason})`);
+    return [
+      data.context_label ? `Kontext ${data.context_label}` : "",
+      empty.length ? `Keine Treffer in: ${empty.join(", ")}` : "",
+      off.length ? `Nicht verfügbar: ${off.join(", ")}` : "",
+    ].filter(Boolean).join(" · ");
+  }
+
   // Knöpfe der linken Leiste -> Einträge; der Bereich ist die letzte Gruppen-Überschrift davor.
   function railEntries(rail) {
     if (!rail) return [];
@@ -46,13 +88,22 @@
     return out;
   }
 
-  function create({ doc, dialog, input, list, opener, entries } = {}) {
+  function create({ doc, dialog, input, list, opener, entries, search } = {}) {
     const d = doc || (typeof document !== "undefined" ? document : null);
-    if (!d || !dialog || !input || !list) return { open() {}, close() {}, toggle() {}, isOpen: () => false };
+    const noop = () => false;
+    if (!d || !dialog || !input || !list) return { open() {}, close() {}, toggle() {}, isOpen: noop, setRemote: noop, setContext() {} };
     let pool = [];
     let shown = [];
     let active = 0;
     let returnFocus = null;
+    // Suche (5b): seq macht jede ältere Antwort ungültig; ohne bekannten Kontext wird nichts gezeigt
+    const s = search || null;
+    let seq = 0;
+    let context = "";
+    let remote = [];
+    let timer = null;
+    const searchOn = () => !!(s && (typeof s.enabled === "function" ? s.enabled() : s.enabled));
+    const kindFilter = () => (searchOn() && s.kind?.value) || "";
 
     const isOpen = () => !dialog.hidden;
 
@@ -71,7 +122,9 @@
         li.setAttribute("role", "option");
         li.setAttribute("aria-selected", String(i === active));
         li.appendChild(el("span", "cmdk-label", entry.label));
-        if (entry.group) li.appendChild(el("span", "cmdk-group meta", entry.group));
+        if (searchOn()) li.appendChild(el("span", "cmdk-kind meta", entry.kind || "Navigation"));
+        if (entry.meta || entry.group) li.appendChild(el("span", "cmdk-group meta", entry.meta || entry.group));
+        if (entry.snippet) li.setAttribute("title", entry.snippet);
         li.addEventListener("mousedown", (e) => e.preventDefault()); // Fokus bleibt im Suchfeld
         li.addEventListener("click", () => run(i));
         list.appendChild(li);
@@ -85,10 +138,54 @@
       }
     }
 
-    function update() {
-      shown = filter(pool, input.value);
-      active = 0;
+    function update(keepActive = false) {
+      const kind = kindFilter();
+      const local = kind && !LOCAL_KINDS.includes(kind) ? [] : filter(pool, input.value);
+      shown = [...local.filter((e) => !kind || (e.kind || "Navigation") === kind), ...remote];
+      active = keepActive ? Math.max(0, Math.min(active, shown.length - 1)) : 0;
       render();
+    }
+
+    function setStatus(text) {
+      if (!s?.status) return;
+      s.status.textContent = text;
+      s.status.hidden = !text;
+    }
+
+    // Eingabe oder Filter geändert: alte Treffer weg, nach einer kurzen Pause neu fragen
+    function refresh() {
+      remote = [];
+      clearTimeout(timer);
+      seq += 1;
+      update();
+      const query = input.value.trim();
+      if (!searchOn() || query.length < 2 || LOCAL_KINDS.includes(kindFilter())) return setStatus("");
+      setStatus("Suche …");
+      const mine = seq;
+      timer = setTimeout(() => {
+        try {
+          s.query({ seq: mine, query, sources: s.source?.value ? [s.source.value] : [], date_from: dateFrom(s.range?.value) });
+        } catch (err) {
+          console.error(err);
+        }
+      }, s.delay ?? 250);
+    }
+
+    // Antwort des Backends: nur die zur letzten Anfrage und zum angezeigten Kontext
+    function setRemote(data) {
+      if (!searchOn() || !isOpen() || data?.seq !== seq || !context || data.context !== context) return false;
+      remote = remoteEntries(data, kindFilter()).map((e) => ({ ...e, run: () => s.open?.(e.target) }));
+      setStatus(statusText(data));
+      update(true);
+      return true;
+    }
+
+    // Kontextwechsel: Treffer des alten Kontexts verschwinden sofort, laufende Antworten verfallen
+    function setContext(ctx) {
+      if ((ctx || "") === context) return;
+      context = ctx || "";
+      if (isOpen()) refresh();
+      else seq += 1;
     }
 
     function open() {
@@ -103,12 +200,17 @@
       input.value = "";
       dialog.hidden = false;
       opener?.setAttribute("aria-expanded", "true");
+      remote = [];
+      setStatus("");
       update();
       input.focus();
     }
 
     function close() {
       if (!isOpen()) return;
+      clearTimeout(timer);
+      seq += 1;
+      remote = [];
       dialog.hidden = true;
       opener?.setAttribute("aria-expanded", "false");
       returnFocus?.focus?.();
@@ -127,7 +229,27 @@
       }
     }
 
-    input.addEventListener("input", update);
+    input.addEventListener("input", refresh);
+    // mit Suche: Tab wandert im Kreis durch Suchfeld und Filter, der Fokus bleibt im Dialog
+    const focusables = () => [input, s?.kind, s?.range, s?.source].filter(Boolean);
+    function cycle(e) {
+      const all = focusables();
+      const at = all.indexOf(d.activeElement);
+      all[(at + (e.shiftKey ? -1 : 1) + all.length) % all.length].focus();
+    }
+    for (const sel of [s?.kind, s?.range, s?.source]) {
+      sel?.addEventListener("change", () => { refresh(); });
+      sel?.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          close();
+        } else if (e.key === "Tab") {
+          e.preventDefault();
+          cycle(e);
+        }
+      });
+    }
     input.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -137,7 +259,8 @@
         e.preventDefault();
         run(active);
       } else if (e.key === "Tab") {
-        e.preventDefault(); // das Suchfeld ist das einzige Bedienelement im Dialog
+        e.preventDefault(); // ohne Suche ist das Suchfeld das einzige Bedienelement im Dialog
+        if (searchOn()) cycle(e);
       } else {
         const next = move(shown.length, active, e.key);
         if (next < 0) return;
@@ -157,8 +280,8 @@
       else open();
     });
 
-    return { open, close, toggle: () => (isOpen() ? close() : open()), isOpen };
+    return { open, close, toggle: () => (isOpen() ? close() : open()), isOpen, setRemote, setContext };
   }
 
-  return { filter, move, railEntries, create };
+  return { filter, move, railEntries, create, dateFrom, remoteEntries, statusText };
 });

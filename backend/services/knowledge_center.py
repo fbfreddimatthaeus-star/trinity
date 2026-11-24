@@ -435,8 +435,9 @@ class KnowledgeCenter:
                 and s["rights"]["search"] and problem(self.settings, s, self.vault_path) is None]
 
     def search(self, query: str = "", name: str = "", date_from: str = "", date_to: str = "", kind: str = "",
-               limit: int = 10) -> dict[str, Any]:
-        """Direkte Funde. Ohne `query` eine Liste nach Name/Datum/Art (neueste zuerst)."""
+               limit: int = 10, by_meaning: bool = True) -> dict[str, Any]:
+        """Direkte Funde. Ohne `query` eine Liste nach Name/Datum/Art (neueste zuerst). `by_meaning=False`: ohne
+        Suche nach Bedeutung (kein Embedding-Modell), für die Suche in der Befehlspalette (Produktreife 5b)."""
         empty = {"results": [], "note": DIRECT_NOTE, "semantic": False}
         if not self.enabled:
             return {**empty, "message": "Die Wissenszentrale ist aus oder es gibt keinen Vault."}
@@ -461,7 +462,8 @@ class KnowledgeCenter:
                         if words and all(w in part.lower() for w in words):
                             hits[doc_id] = {"match": "Wortlaut", "part": n, "score": 0.99}
                             break
-                semantic = self._semantic(query, [d for d in docs if docs[d].get("semantic")], limit)
+                semantic = self._semantic(query, [d for d in docs if docs[d].get("semantic")], limit) \
+                    if by_meaning else {}
                 for doc_id, (n, score) in semantic.items():
                     hits.setdefault(doc_id, {"match": "Bedeutung", "part": n, "score": score})
                 order = sorted(hits, key=lambda d: -hits[d]["score"])

@@ -187,6 +187,16 @@
     font:400 13px/18px var(--font-sans);color:var(--text);cursor:pointer;}
   .cmdk-item[aria-selected="true"]{background:color-mix(in srgb,var(--accent) 12%,transparent);box-shadow:inset 2px 0 0 var(--accent);}
   .cmdk-group{color:var(--text-meta);flex-shrink:0;}
+  /* Produktreife 5b: Filter, Art und Statuszeile der Suche (nur navigation_v2) */
+  .cmdk-filters{display:flex;gap:6px;padding:6px 14px;border-bottom:1px solid var(--line-card);}
+  .cmdk-filters[hidden]{display:none;}
+  .cmdk-select{font:400 11px/16px var(--font-sans);color:var(--text);background:var(--surface);border:1px solid var(--line-card);
+    border-radius:var(--r-chip);padding:2px 6px;}
+  .cmdk-select:focus-visible{outline:2px solid var(--accent);outline-offset:1px;}
+  .cmdk-status{padding:6px 14px 0;color:var(--text-faint);}
+  .cmdk-status[hidden]{display:none;}
+  .cmdk-item .cmdk-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .cmdk-kind{flex-shrink:0;color:var(--text-faint);border:1px solid var(--line-card);border-radius:var(--r-chip);padding:0 5px;}
   .cmdk-empty{padding:10px;font:400 12px/17px var(--font-sans);color:var(--text-faint);}
   .cmdk-foot{padding:6px 14px;border-top:1px solid var(--line-card);color:var(--text-faint);}
   #calibrate-btn{all:unset;box-sizing:border-box;cursor:pointer;white-space:nowrap;
@@ -1229,6 +1239,20 @@
     <div class="cmdk" id="cmdk" role="dialog" aria-modal="true" aria-label="Befehlspalette" hidden>
       <div class="cmdk-box">
         <input class="cmdk-input" id="cmdk-input" type="text" role="combobox" aria-expanded="true" aria-controls="cmdk-list" aria-autocomplete="list" placeholder="Bereich, Panel oder Aktion suchen" autocomplete="off" spellcheck="false">
+        <div class="cmdk-filters nav2-only" hidden>
+          <select class="cmdk-select" id="cmdk-kind" aria-label="Art">
+            <option value="">Alle Arten</option><option>Navigation</option><option>Aktion</option><option>Objekt</option><option>Dokument</option>
+          </select>
+          <select class="cmdk-select" id="cmdk-range" aria-label="Zeitraum">
+            <option value="">Jede Zeit</option><option value="7">Letzte 7 Tage</option><option value="30">Letzte 30 Tage</option><option value="365">Letztes Jahr</option>
+          </select>
+          <select class="cmdk-select" id="cmdk-source" aria-label="Quelle">
+            <option value="">Alle Quellen</option><option value="facts">Fakten</option><option value="notes">Notizen und Gespräche</option>
+            <option value="documents">Dokumente</option><option value="decisions">Entscheidungen</option><option value="goals">Ziele</option>
+            <option value="learning">Lernziele</option><option value="tasks">Aufgaben</option>
+          </select>
+        </div>
+        <div class="cmdk-status meta" id="cmdk-status" role="status" aria-live="polite" hidden></div>
         <ul class="cmdk-list" id="cmdk-list" role="listbox" aria-label="Treffer"></ul>
         <div class="cmdk-foot meta">↑↓ wählen · Enter ausführen · Esc schließen</div>
       </div>
