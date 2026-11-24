@@ -58,6 +58,7 @@ from backend.services import audio_mute, card_pay, crypto_pay, day_cycle, provid
 from backend.services import notice_store
 from backend.services import personal_areas
 from backend.services import workflows
+from backend.services import ops_center
 from backend.services import agent_runner
 from backend.services import backup as backup_service
 from backend.services import memory_explorer
@@ -477,6 +478,7 @@ PANEL_WS_HANDLERS = {
     "workflow_start": "_ws_workflow_start",
     "workflow_decide": "_ws_workflow_decide",
     "workflow_cancel": "_ws_workflow_cancel",
+    "ops_get": "_ws_ops_get",                     # Produktreife 5a (Zieldatei 46.4): Operations Center
     # 2026-11-18 (Zieldatei 27.3, 28.1): Agentenverwaltung und Audit-Protokoll der Policy Engine (ADR 0003)
     "agents_get": "_ws_agents_get",
     "agent_save": "_ws_agent_save",
@@ -6120,6 +6122,12 @@ class TrinityCore:
 
     async def _ws_workflows_get(self, ws, data) -> None:  # noqa: ARG002
         await self._reply(ws, self._workflows_message())
+
+    async def _ws_ops_get(self, ws, data) -> None:  # noqa: ARG002
+        """46.4: Aufgaben und Workflows des aktuellen Kontexts in einer Liste, Zustände nach ops_center.STATES."""
+        items = ops_center.build(self.task_manager.history(), self.workflows.snapshot(), self.context)
+        await self._reply(ws, {"type": "ops_info", "context": self.context,
+                               "context_label": workflows.CONTEXT_LABELS[self.context], "items": items})
 
     async def _ws_workflow_start(self, ws, data) -> None:
         if data.get("kind", "research") != "research":

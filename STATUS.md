@@ -58,7 +58,18 @@
   - Annahme: Die Aktionen der Palette („Inbox zeigen“, „Eingabe fokussieren“ …) bleiben neben den Navigationseinträgen stehen. Sie sind die Ergebnisart „Aktion“ aus 53.5, keine doppelte Navigation.
   - Offen: die Ansichten „Fokus“ und „Monitoring“ aus 53.4. Monitoring braucht Operations Center und System Health aus Schritt 5.
 - **Tests nach Schritt 4:** Backend 4090 grün, 1 übersprungen. Electron 743/743 (3 neue Tests). Dateiscan 0 Funde. Hash der echten Dateien unverändert.
-- **Nächster Schritt:** Schritt 5a, Operations Center: laufende, wartende und fehlgeschlagene Aufgaben an einer Stelle, Zustände aus den vorhandenen Quellen abgebildet, Wiederholungen mit `retry_of` sichtbar; ersetzt den geplanten Knopf `#nav2-ops-btn`.
+- **Schritt 5a erledigt (PROTOTYP):** Operations Center (46.4, 56.3), nur mit `ui.navigation_v2`.
+  - `backend/services/ops_center.py` ohne eigenen Zustand: bildet Aufgaben (TaskManager) und Workflows auf die sieben Zustände aus 46.4 ab. Ein Workflow ist eine Zeile, seine Aufgaben liefern Agenten, Modelle, Verbrauch und Knöpfe.
+  - Zuordnung: Workflow `queued` → Wartend; `running`/`in_progress` → Aktiv; `review` → Freigabe erforderlich; `blocked`/`paused` → Blockiert; `failed` → Fehlgeschlagen; `cancelled`, `expired`, `rejected` (mit Grund) → Abgebrochen; `completed` → Abgeschlossen. Unbekannter Zustand → Blockiert mit Grund, nie Abgeschlossen. Ein Test liest die Zustände aus `task_manager.py` und `workflows.py` und schlägt fehl, wenn einer fehlt.
+  - Getrennt nach Kontext (Personal/Work): Workflows nach ihrem Kontext, Aufgaben ohne Workflow nur in Personal.
+  - `task_manager.py`: `history()` (aktive plus die letzten beendeten, nur im Speicher), `to_public` zeigt `models` getrennt von `agents` und `retry_of`. Eine manuelle Wiederholung ist ein eigener Lauf, der erste bleibt stehen. Automatische Wiederholungen zeigen „Versuch n von m“.
+  - Neuer WS-Typ `ops_get` → `ops_info`. Knöpfe nutzen nur vorhandene Nachrichten (`task_pause`/`task_resume`/`task_cancel`/`task_retry`, `workflow_cancel`). Freigaben bleiben in der Inbox, das Panel verweist nur dorthin.
+  - `electron/renderer/panel-ops.js`: Überblick mit Zählern, Abschnitte „In Arbeit“ und „Beendet“, Karte mit Zustand, Grund, Verantwortlich, Beteiligt, Modell, Start, Dauer, Kosten (Strich, wenn nicht gemessen), Details zum Aufklappen (Schritte, Verlauf, Ergebnis). Neu geholt wird nur bei einem Zustandswechsel.
+  - `#nav2-ops-btn` ist jetzt ein echter Panel-Knopf (`data-panel="ops"`), „geplant“ ist weg. Damit ist auch das Abschneiden in der breiten Leiste erledigt. Hilfetext ergänzt. Zuordnungstabelle in `docs/architecture/produkt-abgleich-v6.md` an die Umsetzung angepasst.
+  - Sichtprüfung im Sandkasten (CDP, Box-Settings): echte Aufgabe „Eigenen Aufbau einlesen“ erscheint als Aktiv; eingespielte Zeilen zeigen Badges (Aktiv/on, Freigabe erforderlich/warn, Fehlgeschlagen/err), die richtigen Knöpfe, „Versuch 2 von 3“, „Wiederholung“ und Kosten nur mit Messung. Aufgeklappte Details bleiben beim Neuzeichnen offen. Keine Konsolenfehler.
+  - Offen: Die Liste ist nach einem Neustart leer (der TaskManager speichert nichts). Die Ansicht „Monitoring“ (53.4) fehlt noch.
+- **Tests nach Schritt 5a:** Backend 4099 grün, 1 übersprungen (neu: `test_ops_center.py`, 9 Tests). Electron 753/753 (neu: `panel-ops.test.js`, 6 Tests; 2 Tests in `panels.test.js`). Dateiscan 0 Funde. Hash der echten Dateien unverändert.
+- **Nächster Schritt:** Schritt 5b, Unified Search: ein Suchzugang über die vorhandenen Indizes, Ergebnisarten Navigation, Aktion, Objekt, Dokument (53.5), Treffer mit Herkunft und Datum, „Keine Treffer“ getrennt von „Quelle nicht verfügbar“.
 
 ## Stand 2026-11-22, Ausgabegerät der Stimme
 

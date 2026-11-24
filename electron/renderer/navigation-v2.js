@@ -20,7 +20,7 @@
     { label: "Assistent", items: ["#nav2-chat-btn"] },
     { label: "Arbeitsbereich", items: ["goals", "learning"] },
     { label: "Wissen", items: ["memory", "timeline", "graph", "sleep"] },
-    { label: "Agenten", items: ["agents", "skills", "traces", "#nav2-ops-btn"] },
+    { label: "Agenten", items: ["agents", "skills", "traces", "ops"] },
     { label: "Automationen", items: ["workflows"] },
     { label: "Builder", items: ["#workspace-btn"] },
     { label: "System", items: ["models", "connect", "privacy", "settings", "identity", "languages", "junior",

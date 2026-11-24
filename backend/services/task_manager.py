@@ -246,6 +246,9 @@ class TaskStatus:
             "question": self.question if self.status == BLOCKED else "",
             "next_step": next_step(self) if self.status == FAILED else "",
         }
+        data["models"] = list(self.meta.get("models") or [])   # Operations Center (46.4): Modell getrennt von Agenten
+        if self.meta.get("retry_of"):     # 46.4: eine Wiederholung ist ein eigener Lauf und zeigt ihren Vorgänger
+            data["retry_of"] = self.meta["retry_of"]
         if self.meta.get("workflow_id"):  # Workflow-Pilot: die Inbox zeigt den Workflow, nicht die Aufgabe doppelt
             data["workflow"] = self.meta["workflow_id"]
         if with_updates:
@@ -920,6 +923,13 @@ class TaskManager:
                      or (t.status == FAILED and t.finished_at is not None and t.finished_at >= retry_cutoff
                          and self.can_retry(t.task_id))]
             tasks.sort(key=lambda t: t.started_at, reverse=True)
+            return [t.to_public() for t in tasks]
+
+    def history(self) -> list[dict]:
+        """Operations Center (46.4): alle Aufgaben im Speicher (aktive plus die letzten MAX_FINISHED), neueste oben.
+        Nur im Speicher: nach einem Neustart von Trinity ist die Liste leer."""
+        with self._lock:
+            tasks = sorted(self._tasks.values(), key=lambda t: t.started_at, reverse=True)
             return [t.to_public() for t in tasks]
 
     def pending_milestones(self) -> list[tuple[TaskStatus, TaskUpdate]]:

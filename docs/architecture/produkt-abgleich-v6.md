@@ -44,17 +44,19 @@ Funktion aufbaut. Es entsteht keine zweite Engine und kein zweiter Index.
 | 46.2 Global Capture | fehlt | `globalShortcut` in `main.js` (`Super+J` öffnet das HUD), Ziele/Notizen/Aufgaben über die vorhandenen WS-Typen | Es gibt kein kompaktes Fenster, keinen eigenen konfigurierbaren Shortcut, keine Konfliktmeldung und keinen Vorschlag zur Einordnung. | PROTOTYP (Schalter, Standard aus) |
 
 Zuordnung der Zustände für das Operations Center. Grundlage ist 46.4. Es
-gibt keinen erfundenen Zustand.
+gibt keinen erfundenen Zustand. Umgesetzt in `backend/services/ops_center.py`
+(Produktreife Schritt 5a); ein Test prüft, dass jeder Zustand aus
+`task_manager.py` und `workflows.py` zugeordnet ist.
 
 | Zustand 46.4 | Quelle |
 |---|---|
-| Wartend | Nur wenn die Engine ihn meldet. Der TaskManager kennt heute keinen Warte-Zustand, Workflows haben ihn nicht. Er wird angezeigt, sobald eine Quelle ihn liefert, und nicht vorgetäuscht. |
-| Aktiv | Aufgabe `running`, Workflow `running` |
-| Freigabe erforderlich | Workflow `review`, Inbox-Art `approval` |
-| Blockiert | Aufgabe `blocked` und `paused` (angehalten; Fortsetzen geht nur durch den Nutzer), Inbox-Art `blocker` |
-| Fehlgeschlagen | `failed` |
-| Abgebrochen | `cancelled` |
-| Abgeschlossen | `completed` |
+| Wartend | Workflow `queued`. Der TaskManager kennt keinen Warte-Zustand. |
+| Aktiv | Aufgabe `running`, Workflow `in_progress` |
+| Freigabe erforderlich | Workflow `review`. Die Freigabe selbst bleibt in der Inbox, das Operations Center verweist nur dorthin. |
+| Blockiert | Aufgabe `blocked` (Rückfrage oder Grund) und `paused` (Fortsetzen nur durch den Nutzer), Workflow `blocked`. Ein unbekannter Zustand erscheint ebenfalls als Blockiert, mit dem Grund „unbekannter Zustand“. |
+| Fehlgeschlagen | Aufgabe `failed` |
+| Abgebrochen | Aufgabe `cancelled`; Workflow `cancelled`, `expired` und `rejected` (nicht angenommen, mit Grund) |
+| Abgeschlossen | Aufgabe und Workflow `completed` |
 
 ## 3. Personal 1.0, Bereiche A–H (51.1)
 

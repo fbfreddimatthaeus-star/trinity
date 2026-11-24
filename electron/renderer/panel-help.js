@@ -23,6 +23,7 @@
     models: "Hier legst du fest, welche Modelle Trinity nutzt: lokale über Ollama, Cloud-Anbieter und welches Modell welche Aufgabe übernimmt. Cloud-Aufrufe laufen immer durch die Datenschleuse, ohne dein Opt-in bleibt alles lokal. „Status je Dienst“ zeigt, was gerade erreichbar ist.",
     wallet: "Das Wallet ist eigenes Geld für Aufgaben, die etwas kosten. Zahlungen brauchen deine Freigabe, offene stehen unter „Wartet auf dich“. Die Grenzen gelten immer, auch nach einer Freigabe.",
     memory: "Trinity merkt sich Dinge im Obsidian-Vault auf diesem PC. Hier siehst du den Vault, die heutige Sitzung und das Codebase-Wissen und kannst deine Erinnerungen durchsuchen. Die Fakten fließen in jede Antwort ein.",
+    ops: "Hier steht alle Arbeit von Trinity an einer Stelle: was läuft, was wartet, was eine Freigabe braucht und was fehlgeschlagen ist. Freigaben erteilst du in der Inbox. Die Liste liegt nur im Speicher und ist nach einem Neustart leer.",
     traces: "Zu den letzten Antworten zeigt Trinity Modell, Weg durch die Datenschleuse und Dauer. Inhalte werden dabei nicht gespeichert. Die Liste liegt nur im Speicher und ist nach einem Neustart leer.",
     discover: "Kurze Vorführungen, was Trinity kann. Eine Vorführung startet nur, wenn du sie auswählst.",
     extensions: "Erweiterungen ändern Aussehen oder Verhalten oder bringen Skills mit. Hier siehst du, was installiert ist.",
