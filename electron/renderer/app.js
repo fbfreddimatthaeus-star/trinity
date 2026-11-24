@@ -525,7 +525,8 @@
     }
   }
   const inbox = window.TrinityInbox?.create(document.getElementById("rr-inbox"), {
-    countEl: document.getElementById("rr-count-inbox"), onOpen: openInboxItem,
+    // zweiter Zähler: Inbox-Knopf der Topbar (navigation_v2, Produktreife Schritt 2)
+    countEl: [document.getElementById("rr-count-inbox"), document.getElementById("tb-count-inbox")], onOpen: openInboxItem,
   });
   // Kontext-Leiste (HUD Nocturne H3, echt seit Vorschlag c): Klick -> context_set, das Backend bestätigt mit
   // context_info. Startet Personal, Work sperrt die Eingabe (Gespräche nur im Personal-Kontext).
@@ -543,22 +544,27 @@
     if (hud?.classList.contains("side-r-compact") && !hud.classList.contains("rr-open")) document.getElementById("rr-toggle")?.click();
     openInboxItem({ sec: "inbox" });
   }
+  // im Build ist die Gesprächsansicht ausgeblendet (nicht fokussierbar): erst zurück auf Stage
+  function focusInput() {
+    if (document.getElementById("panel").classList.contains("builder-active")) document.getElementById("mode-core-btn")?.click();
+    textInput.focus();
+  }
   window.TrinityPalette?.create({
     dialog: document.getElementById("cmdk"), input: document.getElementById("cmdk-input"),
     list: document.getElementById("cmdk-list"), opener: document.getElementById("cmdk-btn"),
     entries: () => [
       ...window.TrinityPalette.railEntries(document.getElementById("rail-left")),
       { group: "Aktionen", label: "Kontext wechseln (Personal / Work)", keywords: "privat arbeit", run: () => contextBar?.toggle() },
-      // im Build ist die Gesprächsansicht ausgeblendet (nicht fokussierbar): erst zurück auf Stage
-      { group: "Aktionen", label: "Eingabe fokussieren", keywords: "chat schreiben nachricht", run: () => {
-        if (document.getElementById("panel").classList.contains("builder-active")) document.getElementById("mode-core-btn")?.click();
-        textInput.focus();
-      } },
+      { group: "Aktionen", label: "Eingabe fokussieren", keywords: "chat schreiben nachricht", run: focusInput },
       { group: "Aktionen", label: "Inbox zeigen", keywords: "offen freigabe frage", run: showInbox },
       { group: "Aktionen", label: "Stage", keywords: "core ansicht", run: () => document.getElementById("mode-core-btn")?.click() },
       { group: "Aktionen", label: "Build", keywords: "builder layout", run: () => document.getElementById("builder-link")?.click() },
     ],
   });
+  // Produktreife Schritt 2 (Zieldatei 53, PROTOTYP): Navigation nach acht Bereichen nur mit ui.navigation_v2 (Standard aus)
+  window.trinityAPI?.getUiFlags?.().then((flags) => {
+    if (flags?.navigation_v2) window.TrinityNavV2?.apply(document, { onChat: focusInput, onInbox: showInbox });
+  }).catch(() => {});
   // Enter sendet, Shift+Enter macht eine neue Zeile (die Eingabe ist ein mitwachsendes Textfeld)
   textInput.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
@@ -827,6 +833,8 @@
       connection.onMessage();
       panels?.handleMessage(data);
       inbox?.onMessage(data);
+      // navigation_v2 baut die Leiste beim Start um; umgeschaltet wird über einen Neustart des HUD
+      if (data.type === "settings_saved" && data.ok && data.key === "ui.navigation_v2") location.reload();
       if (data.type === "context_info") contextBar?.apply(data.context);
       if (data.type === "context_info") contextBar?.showAreas(data);
       if (data.type === "area_error") {   // abgelehnt: Auswahl springt zurück, der Grund steht im Verlauf

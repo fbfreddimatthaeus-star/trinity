@@ -30,7 +30,17 @@
   - Design-Lücken (Tokens, Raster, Komponenten, Emoji, Bewegung).
   - Alles Neue wird PROTOTYP (Zieldatei 12), weil keine Abnahme beauftragt ist.
 - **Tests (Ausgangswert vor Schritt 2):** Backend 4089 grün, 1 übersprungen (6 min). Electron 712/712.
-- **Nächster Schritt:** Schritt 2, IA-Prototyp hinter `ui.navigation_v2`.
+- **Schritt 2 erledigt (PROTOTYP):** neue linke Navigation nach den acht Bereichen, nur mit `ui.navigation_v2` (Standard aus, im Settings-Panel schaltbar, das HUD lädt dann neu).
+  - `electron/renderer/navigation-v2.js`: benennt die vorhandenen acht Gruppen um und verschiebt die Knöpfe hinein. IDs, Handler, Pfeiltasten und Befehlspalette bleiben, es gibt keine zweite Navigation (53.5).
+  - Zuordnung: Start (Meldungen, Inbox), Assistent (Gespräch), Arbeitsbereich (Ziele, Lernen), Wissen (Memory, Zeitleiste, Zusammenhänge, Schlaf), Agenten (Agenten, Skills, Traces, Operations Center), Automationen (Workflows), Builder (Workspace), System (Models bis Entdecken, System Health). Wallet ist in der neuen Navigation ausgeblendet.
+  - Operations Center und System Health stehen als „geplant“ da, nicht klickbar (kommen in Schritt 5).
+  - Topbar: Capture (geplant, nicht klickbar), Inbox mit Zähler, Kontext (rechte Leiste ein/aus, gemerkt in `localStorage`), Einstellungen, Suche · Strg+K. Unter 1366 px fallen Capture und Einstellungen weg.
+  - Nebenbei behoben: `.rail-btn` setzte `display:flex` über das `hidden`-Attribut. Deshalb blieb der Workspace-Knopf bei ausgeschaltetem Builder sichtbar. Neue Regel `.rail-btn[hidden]{display:none;}`.
+  - Zwei alte Tests (panels, keyboard-nav) zählen die neuen, versteckten Knöpfe nicht mit. `navigation-v2.test.js` prüft sie stattdessen.
+  - Sichtprüfung im Sandkasten (CDP, Box-Settings mit `navigation_v2: true`, echte settings.json unberührt): acht Gruppen, Wallet weg, Palette mit den neuen Bereichsnamen, Kontext-Knopf klappt die rechte Leiste ein, Einstellungen öffnet das Panel, Gespräch fokussiert die Eingabe, keine Konsolenfehler.
+  - Offen: „Operations Center“ wird in der breiten Leiste mit „geplant“ abgeschnitten (Tooltip zeigt den Namen).
+- **Tests nach Schritt 2:** Backend 4090 grün, 1 übersprungen. Electron 729/729. Dateiscan 0 Funde. Hash der echten settings.json, interactions.json und Fakten unverändert.
+- **Nächster Schritt:** Schritt 3, `tokens.css` mit semantischen Namen, 4-px-Raster, Radius-Skala, Komponentenklassen. Emoji 👍👎🎓📎 durch Phosphor ersetzen, `prefers-reduced-motion` überall.
 
 ## Stand 2026-11-22, Ausgabegerät der Stimme
 

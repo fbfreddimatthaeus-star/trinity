@@ -328,6 +328,8 @@ PANEL_SETTINGS: dict[str, tuple] = {
     "ui.show_token_count": (bool, True, False),
     # 2026-09-25 — Langzeit-Ziele Jev/Fugu/Goal Engine
     "ui.feedback_buttons": (bool, True, False),
+    # Produktreife Schritt 2 (Zieldatei 53, PROTOTYP): linke Leiste nach acht Bereichen; das HUD lädt nach dem Speichern neu
+    "ui.navigation_v2": (bool, True, False),
     "jev.enabled": (bool, True, True),
     "goal_engine.enabled": (bool, True, True),
     "fugu.ensemble.enabled": (bool, True, True),

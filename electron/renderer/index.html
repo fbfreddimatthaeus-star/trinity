@@ -161,6 +161,9 @@
     border:1px solid var(--line-card);border-radius:var(--r-chip);cursor:pointer;transition:border-color var(--t-hover) var(--ease),color var(--t-hover) var(--ease);}
   .tb-cmdk:hover{border-color:var(--accent);color:var(--text);}
   .tb-cmdk:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+  .tb-cmdk[hidden]{display:none;}
+  .tb-cmdk:disabled{cursor:default;opacity:.5;border-color:var(--line-card);color:var(--text-muted);}
+  .tb-cmdk .rr-count{margin-left:6px;}
   /* Kopfzeile passt bis zur Mindestbreite 960 px: zuerst weicht Doppeltes (Modell und Vault stehen auch rechts in der Leiste) */
   @media (max-width:1499px){ #mode-label,#stat-model,#stat-vault{display:none;} }
   @media (max-width:1105px){
@@ -216,6 +219,12 @@
   .rail-btn:hover{background:var(--surface-2);color:var(--text);}
   .rail-btn:hover svg{color:var(--text-muted);}
   .rail-btn:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;}
+  /* all:unset + display:flex überstimmt sonst das hidden-Attribut (Workspace ohne Builder, Wallet in navigation_v2) */
+  .rail-btn[hidden]{display:none;}
+  /* Produktreife Schritt 2: geplante Einträge sind sichtbar, aber nicht bedienbar (Zieldatei 12: GEPLANT) */
+  .rail-btn.rail-planned{opacity:.5;cursor:default;}
+  .rail-btn.rail-planned:hover{background:none;color:var(--text-muted);}
+  .rail-tag{margin-left:auto;font:400 10px/14px var(--font-mono);color:var(--text-meta);}
   /* aktiver Eintrag = offenes Panel: Text + Akzentpunkt, keine Glows (PDF Seite 5, Icons) */
   /* Platz für den Punkt: lange Namen („Zusammenhänge“) enden vor ihm statt darunter (Befund 2026-11-22) */
   .rail-btn.active{color:var(--text);background:var(--surface-2);padding-right:24px;}
@@ -239,7 +248,8 @@
   #panel.side-l-compact .rail-group,
   #panel.side-l-compact .rail-label,
   #panel.side-l-compact .rail-user-text,
-  #panel.side-l-compact .alert-badge{display:none;}
+  #panel.side-l-compact .alert-badge,
+  #panel.side-l-compact .rail-tag{display:none;}
   #panel.side-l-compact .rail-btn{justify-content:center;padding:0;}
   #panel.side-l-compact .rail-btn.active::after{right:4px;}
   #panel.side-l-compact .rail-user{justify-content:center;padding:6px 0 2px;}
@@ -797,6 +807,11 @@
 #panel.layout-no-right{--side-r:0px;}
 #panel.layout-no-right .rail-right{display:none !important;}
 #panel.layout-no-right #builder-layout{grid-template-columns:220px minmax(0,1fr);}
+/* Produktreife Schritt 2 (navigation_v2): Kontextleiste über die Topbar ein- und ausklappen, gleiche Wirkung wie layout-no-right */
+#panel.nav2-right-hidden{--side-r:0px;}
+#panel.nav2-right-hidden .rail-right{display:none !important;}
+#panel.nav2-right-hidden #builder-layout{grid-template-columns:220px minmax(0,1fr);}
+@media (max-width:1365px){ #tb-capture,#tb-settings{display:none;} }
 .rr-sec.layout-hidden{display:none !important;}
 #panel.layout-dense{font-size:13px;line-height:19px;}
 #panel.layout-dense .rr-sec{padding:2px 16px 8px;}
@@ -848,6 +863,11 @@
         <span class="tb-stat" id="stat-cycle" role="status" title="Tageszyklus — Details im Panel Schlaf" hidden><b>Trinity</b><span id="stat-cycle-value"></span></span>
         <!-- Zieldatei 6.4: dauerhaft sichtbar, solange der Entwicklermodus an ist (dev-mode.js) -->
         <span class="tb-stat tb-devmode" id="stat-devmode" role="status" title="Trinity darf den eigenen Kern ändern — ausschalten im Panel Settings" hidden><b>Entwicklermodus</b><span id="stat-devmode-value"></span></span>
+        <!-- Produktreife Schritt 2 (Zieldatei 53.2, PROTOTYP): nur mit ui.navigation_v2 sichtbar (navigation-v2.js) -->
+        <button class="tb-cmdk nav2-only" id="tb-capture" type="button" disabled hidden title="Capture — geplant (Schritt 5)">Capture</button>
+        <button class="tb-cmdk nav2-only" id="tb-inbox" type="button" hidden title="Inbox: Freigaben, Fragen und offene Aufgaben">Inbox<span class="rr-count" id="tb-count-inbox"></span></button>
+        <button class="tb-cmdk nav2-only" id="tb-right" type="button" aria-pressed="true" hidden title="Kontextleiste rechts ein- oder ausklappen">Kontext</button>
+        <button class="tb-cmdk nav2-only" id="tb-settings" type="button" hidden title="Einstellungen">Einstellungen</button>
         <button class="tb-cmdk" id="cmdk-btn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="cmdk" title="Befehlspalette (Strg+K)">Strg+K</button>
         <span class="tb-clock" id="tb-clock" aria-label="Uhrzeit"></span>
       </div>
@@ -869,6 +889,25 @@
             <button class="rail-btn" type="button" id="workspace-btn" aria-pressed="false" title="Workspace (Alt+B)">
               <svg viewBox="0 0 256 256" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M104,40H56A16,16,0,0,0,40,56v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V56A16,16,0,0,0,104,40Zm0,64H56V56h48v48Zm96-64H152a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V56A16,16,0,0,0,200,40Zm0,64H152V56h48v48Zm-96,32H56a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V152A16,16,0,0,0,104,136Zm0,64H56V152h48v48Zm96-64H152a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V152A16,16,0,0,0,200,136Zm0,64H152V152h48v48Z"></path></svg>
               <span class="rail-label">Workspace</span>
+            </button>
+            <!-- Produktreife Schritt 2 (Zieldatei 53, PROTOTYP): nur mit ui.navigation_v2 sichtbar, navigation-v2.js sortiert sie in ihre Bereiche -->
+            <button class="rail-btn nav2-only" type="button" id="nav2-inbox-btn" hidden title="Inbox: Freigaben, Fragen und offene Aufgaben">
+              <svg viewBox="0 0 256 256" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M208,32H48A16,16,0,0,0,32,48V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V48A16,16,0,0,0,208,32Zm0,16V152h-28.7A15.86,15.86,0,0,0,168,156.69L148.69,176H107.31L88,156.69A15.86,15.86,0,0,0,76.69,152H48V48Zm0,160H48V168H76.69L96,187.31A15.86,15.86,0,0,0,107.31,192h41.38A15.86,15.86,0,0,0,160,187.31L179.31,168H208v40Z"></path></svg>
+              <span class="rail-label">Inbox</span>
+            </button>
+            <button class="rail-btn nav2-only" type="button" id="nav2-chat-btn" hidden title="Gespräch: Eingabe fokussieren">
+              <svg viewBox="0 0 256 256" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M128,24A104,104,0,0,0,36.18,176.88L24.83,210.93a16,16,0,0,0,20.24,20.24l34.05-11.35A104,104,0,1,0,128,24Zm0,192a87.87,87.87,0,0,1-44.06-11.81,8,8,0,0,0-6.54-.67L40,216,52.47,178.6a8,8,0,0,0-.66-6.54A88,88,0,1,1,128,216Z"></path></svg>
+              <span class="rail-label">Gespräch</span>
+            </button>
+            <button class="rail-btn nav2-only rail-planned" type="button" id="nav2-ops-btn" disabled aria-disabled="true" hidden title="Operations Center (geplant)">
+              <svg viewBox="0 0 256 256" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M224,128a8,8,0,0,1-8,8H128a8,8,0,0,1,0-16h88A8,8,0,0,1,224,128ZM128,72h88a8,8,0,0,0,0-16H128a8,8,0,0,0,0,16Zm88,112H128a8,8,0,0,0,0,16h88a8,8,0,0,0,0-16ZM82.34,42.34,56,68.69,45.66,58.34A8,8,0,0,0,34.34,69.66l16,16a8,8,0,0,0,11.32,0l32-32A8,8,0,0,0,82.34,42.34Zm0,64L56,132.69,45.66,122.34a8,8,0,0,0-11.32,11.32l16,16a8,8,0,0,0,11.32,0l32-32a8,8,0,0,0-11.32-11.32Zm0,64L56,196.69,45.66,186.34a8,8,0,0,0-11.32,11.32l16,16a8,8,0,0,0,11.32,0l32-32a8,8,0,0,0-11.32-11.32Z"></path></svg>
+              <span class="rail-label">Operations Center</span>
+              <span class="rail-tag">geplant</span>
+            </button>
+            <button class="rail-btn nav2-only rail-planned" type="button" id="nav2-health-btn" disabled aria-disabled="true" hidden title="System Health (geplant)">
+              <svg viewBox="0 0 256 256" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M240,128a8,8,0,0,1-8,8H204.94l-37.78,75.58A8,8,0,0,1,160,216h-.4a8,8,0,0,1-7.08-5.14L95.35,60.76,63.28,131.31A8,8,0,0,1,56,136H24a8,8,0,0,1,0-16H50.85L88.72,36.69a8,8,0,0,1,14.76.46l57.51,151,31.85-63.71A8,8,0,0,1,200,120h32A8,8,0,0,1,240,128Z"></path></svg>
+              <span class="rail-label">System Health</span>
+              <span class="rail-tag">geplant</span>
             </button>
           </nav>
           <div class="rail-group meta">Agenten</div>
@@ -1227,6 +1266,7 @@
   <script src="dev-mode.js"></script>
   <script src="hud-layout.js"></script>
   <script src="core.js"></script>
+  <script src="navigation-v2.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

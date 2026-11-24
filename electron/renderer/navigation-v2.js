@@ -1,0 +1,84 @@
+// Produktreife Schritt 2 (Zieldatei 53, PROTOTYP, 2026-11-24): linke Navigation nach den acht Hauptbereichen,
+// Topbar mit Suche, Capture (geplant), Inbox-Zähler, Kontextleiste und Einstellungen.
+// Nur mit `ui.navigation_v2` (Standard aus, Regel 9). app.js ruft apply() einmal beim Start; das Umschalten im
+// Settings-Panel lädt das HUD neu, deshalb gibt es keinen Rückbau im laufenden Betrieb.
+// Die acht vorhandenen Gruppen (.rail-group + .rail-nav) werden umbenannt und die Knöpfe zwischen ihnen verschoben,
+// nicht kopiert: IDs, Handler, data-panel und Pfeiltasten bleiben, die Befehlspalette liest die neuen Namen
+// (53.5: keine zweite Navigation).
+(function (root, factory) {
+  if (typeof module === "object" && module.exports) {
+    module.exports = factory();
+  } else {
+    root.TrinityNavV2 = factory();
+  }
+})(typeof self !== "undefined" ? self : this, function () {
+  "use strict";
+
+  // Eine Funktion, ein Ort (53.3). Schlüssel: data-panel; mit „#“ die ID von Knöpfen ohne Seiten-Panel.
+  const AREAS = [
+    { label: "Start", items: ["notices", "#nav2-inbox-btn"] },
+    { label: "Assistent", items: ["#nav2-chat-btn"] },
+    { label: "Arbeitsbereich", items: ["goals", "learning"] },
+    { label: "Wissen", items: ["memory", "timeline", "graph", "sleep"] },
+    { label: "Agenten", items: ["agents", "skills", "traces", "#nav2-ops-btn"] },
+    { label: "Automationen", items: ["workflows"] },
+    { label: "Builder", items: ["#workspace-btn"] },
+    { label: "System", items: ["models", "connect", "privacy", "settings", "identity", "languages", "junior",
+      "extensions", "discover", "#nav2-health-btn"] },
+  ];
+  // Zieldatei 58: nicht in 1.0. Der Code bleibt, die neue Navigation führt nicht hin.
+  const DEFERRED = ["wallet"];
+  const RIGHT_KEY = "trinity.nav2.right";
+
+  function find(rail, key) {
+    return key.startsWith("#") ? rail.querySelector(key) : rail.querySelector(`.rail-btn[data-panel="${key}"]`);
+  }
+
+  function apply(doc, { onChat, onInbox, storage } = {}) {
+    const panel = doc && doc.getElementById("panel");
+    const rail = doc && doc.getElementById("rail-left");
+    if (!panel || !rail || panel.classList.contains("nav-v2")) return false;
+    const groups = [...rail.querySelectorAll(".rail-scroll > .rail-group")];
+    const navs = [...rail.querySelectorAll(".rail-scroll > .rail-nav")];
+    if (groups.length !== AREAS.length || navs.length !== AREAS.length) return false;   // Markup passt nicht: alte Leiste bleiben lassen
+
+    // erst alle Knöpfe suchen, dann einsortieren; appendChild verschiebt und setzt die Reihenfolge der Liste
+    const placed = AREAS.map((area) => area.items.map((key) => find(rail, key)));
+    AREAS.forEach((area, i) => {
+      groups[i].textContent = area.label;
+      navs[i].setAttribute("aria-label", area.label);
+      for (const button of placed[i]) if (button) navs[i].appendChild(button);
+    });
+    for (const key of DEFERRED) {
+      const button = find(rail, key);
+      if (button) button.hidden = true;
+    }
+    for (const node of doc.querySelectorAll(".nav2-only")) node.hidden = false;
+
+    doc.getElementById("nav2-chat-btn")?.addEventListener("click", () => onChat?.());
+    for (const id of ["nav2-inbox-btn", "tb-inbox"]) doc.getElementById(id)?.addEventListener("click", () => onInbox?.());
+    doc.getElementById("tb-settings")?.addEventListener("click", () => find(rail, "settings")?.click());
+
+    // 53.2: rechte Kontextleiste einklappbar, gemerkt. Eigene Klasse, weil TrinityLayout „layout-no-right“ neu setzt.
+    const store = storage || doc.defaultView?.localStorage;
+    const rightBtn = doc.getElementById("tb-right");
+    const setRight = (on, remember) => {
+      panel.classList.toggle("nav2-right-hidden", !on);
+      rightBtn?.setAttribute("aria-pressed", String(on));
+      if (remember) {
+        try { store?.setItem(RIGHT_KEY, on ? "1" : "0"); } catch (_err) { /* ohne Speicher gilt es nur bis zum Neustart */ }
+      }
+    };
+    let stored = null;
+    try { stored = store?.getItem(RIGHT_KEY); } catch (_err) { stored = null; }
+    setRight(stored !== "0", false);
+    rightBtn?.addEventListener("click", () => setRight(panel.classList.contains("nav2-right-hidden"), true));
+
+    const search = doc.getElementById("cmdk-btn");
+    if (search) search.textContent = "Suche · Strg+K";
+    panel.classList.add("nav-v2");
+    return true;
+  }
+
+  return { AREAS, DEFERRED, apply };
+});

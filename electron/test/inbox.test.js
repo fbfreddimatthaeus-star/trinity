@@ -53,6 +53,17 @@ describe("Inbox — Nachrichten zu Einträgen", () => {
     assert.equal(countEl.textContent, "");
   });
 
+  it("zählt in mehrere Zähler zugleich (rechte Leiste und Topbar, Produktreife Schritt 2), fehlende werden übersprungen", () => {
+    const doc = fakeDocument();
+    const counters = [doc.createElement("span"), doc.createElement("span")];
+    const inbox = Inbox.create(doc.createElement("div"), { countEl: [counters[0], null, counters[1]], doc });
+    inbox.onMessage(NOTICE);
+    for (const c of counters) {
+      assert.equal(c.textContent, "1");
+      assert.equal(c.classList.contains("hot"), true);
+    }
+  });
+
   it("Meldung mit Ja/Nein wird Freigabe, system_notice_clear entfernt sie; Meldungen ohne Rückfrage bleiben draußen", () => {
     const { inbox, root, countEl } = setup();
     inbox.onMessage({ type: "system_notice", code: "ollama_down", level: "error", text: "Ollama ist nicht erreichbar." });

@@ -23,8 +23,10 @@ const allPanels = Object.values(panelSources).join("\n");
 function railButtons() {
   const start = html.indexOf('<aside class="rail" id="rail-left">');
   const rail = html.slice(start, html.indexOf("</aside>", start));
-  // der Kompakt-Schalter unten ist ein Knopf der Sidebar selbst, kein Panel
-  return [...rail.matchAll(/<button[^>]*class="rail-btn[^"]*"[^>]*>/g)].map((m) => m[0]).filter((b) => !/id="rail-compact-btn"/.test(b));
+  // der Kompakt-Schalter unten ist ein Knopf der Sidebar selbst, kein Panel; nav2-only = Prototyp-Einträge der
+  // navigation_v2 ohne eigenes Panel (navigation-v2.test.js prüft sie)
+  return [...rail.matchAll(/<button[^>]*class="rail-btn[^"]*"[^>]*>/g)].map((m) => m[0])
+    .filter((b) => !/id="rail-compact-btn"/.test(b) && !/nav2-only/.test(b));
 }
 
 describe("index.html — jeder Rail-Button öffnet ein Panel", () => {

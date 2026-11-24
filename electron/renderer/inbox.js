@@ -101,9 +101,10 @@
       root.appendChild(el("div", "ib-group meta", ctx === "work" ? "Work" : "Privat"));
       if (!list.length) root.appendChild(el("div", "rr-empty", "Nichts offen."));
       for (const item of list) root.appendChild(row(item));
-      if (countEl) {
-        countEl.textContent = list.length ? String(list.length) : "";
-        countEl.classList?.toggle("hot", list.some((i) => i.kind === "approval"));
+      for (const counter of [].concat(countEl || [])) {   // ein Zähler oder mehrere (Topbar, Produktreife Schritt 2)
+        if (!counter) continue;
+        counter.textContent = list.length ? String(list.length) : "";
+        counter.classList?.toggle("hot", list.some((i) => i.kind === "approval"));
       }
     }
 

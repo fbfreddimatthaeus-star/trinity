@@ -471,6 +471,7 @@
     "show_model_label": true,
     "show_token_count": true,
     "feedback_buttons": true,
+    "navigation_v2": false,
     "system_load": true,
     "answer_traces": true
   },

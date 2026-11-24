@@ -15,6 +15,8 @@ contextBridge.exposeInMainWorld("trinityAPI", {
   // dagegen abgesichert (siehe main.js builderEnabled()) — das hier ist
   // rein die Sichtbarkeit des Buttons selbst.
   isBuilderEnabled: () => ipcRenderer.invoke("get-builder-enabled"),
+  // Produktreife Schritt 2: Schalter, die das HUD beim Start braucht (ui.navigation_v2)
+  getUiFlags: () => ipcRenderer.invoke("get-ui-flags"),
   // Beta-Vorbereitung 1.3: "Neustart"-Button bei "Trinity antwortet nicht" und
   // der Link "Setup öffnen" bei "Kein API Key hinterlegt". `mode`: "all" oder
   // ein einzelner Schritt ("api_key"); alles andere öffnet die Ersteinrichtung.

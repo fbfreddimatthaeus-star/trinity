@@ -144,7 +144,8 @@ describe("Verdrahtung im HUD (E.8)", () => {
     assert.ok(buttons.length >= 15);
     for (const b of buttons) {
       assert.match(b, /title="[^"]+"/, b.slice(0, 80));
-      assert.match(b, /aria-pressed="false"/, b.slice(0, 80));
+      // Prototyp-Einträge der navigation_v2 (Inbox, Gespräch, geplante) öffnen kein Panel und sind keine Umschalter
+      if (!/nav2-only/.test(b)) assert.match(b, /aria-pressed="false"/, b.slice(0, 80));
       assert.match(b, /class="rail-label"[^>]*>[^<]+</, b.slice(0, 80));
     }
     const files = fs.readdirSync(path.join(__dirname, "..", "renderer")).filter((f) => /^panels?(-[\w-]+)?\.js$/.test(f));

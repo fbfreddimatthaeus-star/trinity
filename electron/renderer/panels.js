@@ -378,6 +378,7 @@
       "ui.show_token_count": ["Token-Zahl unter Antworten", "Länge der Antwort in Tokens."],
       // 2026-10-28 (Fähigkeiten-Test): diese fünf standen nur mit ihrem Schlüssel da
       "ui.feedback_buttons": ["Daumen unter Antworten", "👍/👎 bewerten Antworten — daraus lernt das Routing."],
+      "ui.navigation_v2": ["Navigation nach Bereichen (Prototyp)", "Linke Leiste mit acht Hauptbereichen statt der bisherigen Gruppen. Das HUD lädt dafür neu."],
       "jev.enabled": ["Jev (lokale Entscheidungen)", "Das lokale Modell prüft Befehle und was zu Groq darf."],
       "goal_engine.enabled": ["Ziele", "Langzeit-Ziele mit Teilzielen und Vorschlägen."],
       "fugu.ensemble.enabled": ["Gründlich nachdenken", "„Denk gründlich nach“: mehrere Modelle planen, antworten, prüfen."],
