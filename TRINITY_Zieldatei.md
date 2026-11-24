@@ -1,10 +1,11 @@
-# TRINITY --- Zieldatei v6.0
+# TRINITY --- Zieldatei v6.1 (Gesamtprodukt-Arbeitsentwurf)
 
-> Konsolidierte Produkt- und Architektur-Zieldatei für Trinity. Claude Code
-> und Trinity lesen diese Datei vor jeder relevanten Entwicklungsentscheidung.
-> Sicherheits- und Architekturregeln haben Vorrang vor Produktwünschen und
-> Langzeitideen. **Diese v6.0 ist seit 2026-11-17 die verbindliche Zieldatei
-> (Freigabe durch den Nutzer) und ersetzt v5.4.**
+> Arbeitsfassung auf Basis der seit 2026-11-17 freigegebenen Zieldatei v6.0.
+> Die freigegebene v6.0 bleibt die verbindliche Grundlage und wird durch diese
+> Arbeitsfassung nicht rückwirkend ersetzt. Sicherheits- und Architekturregeln
+> haben Vorrang vor Produktwünschen und Langzeitideen.
+> **Die hinzugefügten Abschnitte 46–59 sind Ergänzungs- und Konsolidierungsvorschläge.
+> Sie sind verbindlich und zur Umsetzung freigegeben (Nutzer-Entscheidung 2026-11-24).**
 >
 > Die Abschnitte 15–24 ergänzen die bestehende persönliche Trinity-Architektur
 > um die Verbindung zwischen persönlichen Instanzen, Unternehmens-Skeleton,
@@ -352,9 +353,11 @@ Opt-in gilt für Selbstentwicklung, Recherche, Gespräche und Repositories. Ohne
 
 **Abgleich mit Anhang D (Nutzer-Entscheidung 2026-11-09):** Der Direktweg „kurze Wissens- und Erklärfragen zu Groq“ (Entscheidungen vom 22.10. und 29.10.) wird durch die Sekretär-Vordertür ersetzt (D.2), sobald deren Weichen-Messung bestanden ist (Schwelle 90 %). Bis dahin gilt die Tabelle oben unverändert. Ein Aufgabentyp „Sprachausgabe“ (Cloud-Stimme) kommt erst nach 1.0 hinzu und nur nach Entscheidung des Nutzers (D.7); Persönliches, Gedächtnis und Vertrauliches werden immer lokal gesprochen.
 
-### 4.6 Wallet und Zahlungen (Nutzer-Entscheidung 2026-11-10)
+### 4.6 Geplantes Wallet und Zahlungen (zurückgestellt; nicht Teil von Personal 1.0)
 
-Trinity bekommt ein eigenes Wallet, um Aufgaben zu erledigen, die Geld kosten. Trinity verwaltet es selbst (Kontostand, Eingänge, Buchungen). Für das Ausgeben gelten diese Regeln:
+Ein eigenes Trinity-Wallet ist eine mögliche spätere Erweiterung, aber ausdrücklich kein Bestandteil von Personal 1.0. Die folgenden Anforderungen dokumentieren die bisherige Produktidee und sind keine Freigabe zur Implementierung, Aktivierung oder Nutzung. Eine spätere Produktstufe muss erst nach einer eigenständigen externen Rechts- und Sicherheitsprüfung sowie einer ausdrücklichen Produktentscheidung festgelegt werden. Bis dahin darf Trinity keine eigenen Wallets, Kartenwege oder autonomen Zahlungen anbieten.
+
+Die bisherige Zielidee für eine spätere Prüfung lautet:
 
 - **Selbst verwahrt:** Schlüssel und Wiederherstellungs-Wörter liegen nur im geschützten Schlüsselspeicher (4.4). Sie gehören zur Klasse „Geheim“ (4.5) und erreichen nie ein Modell, ein Log oder eine Ausgabe. Kein Fremddienst verwahrt das Geld. Die 12 Wiederherstellungs-Wörter zeigt Trinity beim Anlegen genau einmal an, der Nutzer sichert sie selbst.
 - **Das Modell schlägt nur vor:** Betrag, Empfänger und Zweck prüft fester Code gegen die Regeln unten, und nur dieser Code signiert. Kein Modell, keine Erweiterung und keine Selbstentwicklung kann eine Zahlung auslösen oder eine Regel ändern (Regel ⑦).
@@ -365,7 +368,7 @@ Trinity bekommt ein eigenes Wallet, um Aufgaben zu erledigen, die Geld kosten. T
 - **Wege, Stufe 1:** USDC auf Base, für Dienste mit Bezahl-Schnittstelle (x402) und für Überweisungen an freigegebene Adressen. Aufladen macht der Nutzer selbst, Trinity kauft keine Kryptowährung.
 - **Wege, Stufe 2 (Karte):** Für Privatkunden in Deutschland gibt es keine Karten-API mit programmierbarem Limit (Recherche 2026-11-10). Deshalb nutzt Trinity eine eigene virtuelle Karte des Nutzers aus seiner Bank-App, mit dort gesetztem Limit. Sie wird nur auf freigegebenen Shops und nur nach Freigabe eingesetzt. Kartendaten füllt fester Code ein, ohne Modell und ohne Bildschirmfoto. Die Bestätigung der Bank (SCA) macht der Nutzer. Shops ohne Freigabe bekommen nur einen vorbereiteten Kauf (Link, Betrag, Zweck), bezahlt wird vom Nutzer.
 - **Standard:** aus. Einschalten nur durch den Nutzer und nur ab 18 (Selbstauskunft im Setup).
-- **Recht:** Vor dem Verkauf werden Wallet und Kartenweg rechtlich geprüft (Kriterium 13).
+- **Rechtliche Freigabe:** Vor einer späteren Umsetzung und Veröffentlichung müssen Wallet und Kartenweg extern rechtlich und sicherheitstechnisch geprüft werden. Die frühere Zuordnung als 1.0-Abnahmekriterium entfällt in diesem Arbeitsentwurf.
 
 ------------------------------------------------------------------------
 
@@ -436,7 +439,7 @@ Was Claude Code selbst leisten oder programmieren kann, baut es selbst, statt ei
 
 1. **Selbst bauen:** lokal, eigener Code oder quelloffene Bausteine mit passender Lizenz, ohne laufende Kosten. Kein Klon geschlossener Programme und keine Übernahme fremden Codes ohne Lizenz (5.5). Kryptografie und Sicherheitsverfahren werden nie selbst erfunden, sondern über geprüfte Bibliotheken umgesetzt.
 2. **Sonst anbinden:** Geht Eigenbau nicht zuverlässig, etwa bei Daten, die nur der Dienst hat (Wetter, Nachrichten, Blockchain-Zugang), oder bei Modellen, die lokal nicht laufen: Anbindung nach 5.5, durch die Datenschleuse und nur mit Opt-in des Nutzers.
-3. **Kostet es Geld:** nur über das Wallet mit Freigabe (4.6, Regel ④).
+3. **Kostet es Geld:** In Personal 1.0 gibt es kein Trinity-Wallet und keine autonome Zahlung. Kostenpflichtige externe Dienste dürfen nur nach ausdrücklicher Freigabe des Nutzers, mit transparenter Kosteninformation und über ein vom Nutzer selbst kontrolliertes Anbieter- oder Zahlungskonto genutzt werden. Wo ein belastbares Kostenlimit nicht eingerichtet oder geprüft werden kann, ist vor kostenverursachenden Aktionen eine manuelle Freigabe erforderlich.
 
 Das Ergebnis jeder Prüfung (Dienst, gewählter Weg, Grund) kommt in `STATUS.md`. Bestehende Fremddienste werden einmal aufgelistet, jeweils mit Vorschlag „ersetzen“ oder „behalten“. Ersetzt wird nur, wenn der Nutzer zustimmt.
 
@@ -551,8 +554,7 @@ Kommerzielle Zusatzangebote und Marketplace folgen erst danach.
     ungewollt überschrieben.
 8.  **Einstellungen:** Normale Nutzung ist ohne manuelle Bearbeitung von
     `settings.json` möglich.
-9.  **Junior-Modus:** Altersangabe, geschützte Kerneinstellungen und
-    Elternfunktionen gemäß Abschnitt 8.
+9.  **Junior-Modus und persönliches Profil:** vertrauensbasierte Altersangabe im Setup-Assistenten und in den Einstellungen, geschützte Junior-Kerneinstellungen sowie die rechtlich und fachlich geprüften Eltern-/Vertrauensfunktionen gemäß Abschnitt 8.4. Geburtsdatum und weitere freiwillige persönliche Angaben müssen sicher, lokal priorisiert und für den Nutzer kontrollierbar verwaltet werden.
 10. **Portable:** vollständige Software-Instanz auf Mini-PC oder
     USB-Datenträger; Vault, Einstellungen und Erweiterungen liegen im
     Instanzordner, Pfade sind konfigurierbar, Start ohne klassische
@@ -562,7 +564,7 @@ Kommerzielle Zusatzangebote und Marketplace folgen erst danach.
     Selbstauskunft zum Alter wird als solche offengelegt.
 12. **Qualität:** Linie S erfüllt; BETA_TESTPLAN auf mindestens einem
     fremden Gerät bestanden.
-13. **Wallet (4.6):** eigenes Wallet mit Rückfrage, Ziel-Budget, einstellbaren Grenzen, Freigabeliste, Buchungen und Sperre; Stufe Karte. Wallet und Kartenweg sind vor dem Verkauf rechtlich geprüft: Verwahrung und MiCA, Haftung, Steuer, Verbraucherschutz, PSD2/SCA, Kartendaten.
+13. **Kein Wallet in Personal 1.0:** Wallet, Kartenintegration und autonome Zahlungen gehören nicht zu den Abnahmekriterien von 1.0. Kostenpflichtige externe Dienste richten sich stattdessen nach der Nutzerfreigabe und den Regeln aus Abschnitt 5.6.
 
 ### 7.2 Vorgeschlagene Reihenfolge
 
@@ -587,6 +589,7 @@ Fortschritt stehen in `STATUS.md`.
 -   Trinity Distributed
 -   privater Alpaca Trading Monitor (kein Bestandteil des Produkts)
 -   Trinity Kids (eigene Variante für Kinder unter 12)
+-   eigenes Trinity-Wallet, Kartenintegration und autonome Zahlungen (zurückgestellt; spätere Produktstufe und gesonderte Rechts-/Sicherheitsfreigabe erforderlich)
 -   ausführbare Code-Erweiterungen
 -   Abos, Credits, Hardware-Stufen und kommerzieller Marketplace
 - Cloud-Stimme und eigene Stimme (Anhang D.7, nur nach Entscheidung des Nutzers)
@@ -634,35 +637,50 @@ nicht auf.
     kontrollierte, nachvollziehbare Einstellungen bzw. Erweiterungen
     erfolgen.
 
-### 8.4 Junior-Modus
+### 8.4 Junior-Modus und vertrauensbasiertes Alters-/Profilmodell
 
-Altersangabe erfolgt im Setup als Selbstauskunft. Sie ist technisch
-nicht automatisch verifiziert; das muss transparent kommuniziert werden.
+Der Junior-Modus ist Bestandteil des vorgesehenen Umfangs von Trinity Personal 1.0. Er arbeitet zunächst vertrauensbasiert: Der Nutzer macht im Setup-Assistenten eine Altersangabe und kann diese später in den Einstellungen ändern. Eine verpflichtende amtliche Identitäts- oder Altersprüfung ist für diesen Ansatz nicht vorgesehen. Trinity muss deutlich darauf hinweisen, dass eine Selbstauskunft technisch nicht verifiziert ist und daher keine verifizierte Altersfeststellung oder einen verifizierten Nachweis elterlicher Sorge darstellt.
 
-Verbindliche Produktregeln: - **Unter 16 Jahren:** Nutzung nur mit
-erforderlicher elterlicher Einwilligung. - **16 bis einschließlich 17
-Jahre:** Junior-Modus ist standardmäßig aktiv. - **Ab 18 Jahren:**
-regulärer Modus; freiwillige Schutzfunktionen können weiterhin aktiviert
-werden. - **Unter 12 Jahren:** Trinity Kids ist eine mögliche spätere,
-eigenständige Produktvariante und nicht Bestandteil von 1.0.
+**Alterslogik:**
 
-Der Junior-Modus schützt seine Kerneinstellungen vor Änderungen durch
-Prompts und Erweiterungen. Vorgesehene Inhaltsgrenzen: - Gewalt: keine
-unnötig detaillierte Darstellung; Fokus auf Folgen und Einordnung. -
-Sexuelle Inhalte: altersgerechte Begrenzung gemäß rechtlicher und
-fachlicher Prüfung. - Selbstverletzung: sichere, unterstützende Reaktion
-und Verweis auf geeignete Hilfsangebote. Eine Information an Eltern
-erfolgt nicht pauschal, sondern nur nach klar definierten, rechtlich
-geprüften Regeln.
+- **Unter 16 Jahren:** Nutzung nur unter den rechtlich erforderlichen Einwilligungs- und Schutzbedingungen. Wie diese Bedingungen im vertrauensbasierten Modell umgesetzt werden dürfen, muss vor Release rechtlich geprüft werden.
+- **16 bis einschließlich 17 Jahre:** Junior-Modus ist standardmäßig aktiv.
+- **Ab 18 Jahren:** regulärer Modus; freiwillige Schutzfunktionen und der Junior-Modus können weiterhin aktiviert werden.
+- **Unter 12 Jahren:** Trinity Kids bleibt eine mögliche spätere, eigenständige Produktvariante und ist nicht Bestandteil von 1.0.
+- **Keine Altersangabe:** Trinity darf kein Alter erfinden. Der Nutzer muss eine Schutzstufe bewusst auswählen können; die Folgen und Grenzen dieser Auswahl sind klar darzustellen.
 
-Elternfunktionen: - Module und Schutzfunktionen konfigurieren, -
-aggregierte Nutzungsinformationen einsehen, - keine standardmäßige
-Einsicht in einzelne private Gespräche.
+**Setup-Assistent und Einstellungen – persönliches Profil:**
 
-Umfang, Einwilligungsprozess, Datenaufbewahrung, Benachrichtigungslogik
-und Ausnahmen bei akuter Gefahr müssen vor Release rechtlich und
-fachlich geprüft werden. Das Eltern-Dashboard darf keine weitergehende
-Überwachung suggerieren, als tatsächlich umgesetzt ist.
+- Im Setup kann der Nutzer sein Geburtsdatum bzw. seinen Geburtstag und weitere persönliche Angaben eintragen. Diese Angaben sind grundsätzlich freiwillig, soweit sie nicht für eine ausdrücklich gewünschte Funktion erforderlich sind.
+- Das Profil bleibt auch nach dem Setup jederzeit in den Einstellungen erreichbar. Der Nutzer kann Daten ansehen, ergänzen, berichtigen und löschen.
+- Mögliche Angaben sind beispielsweise bevorzugte Anrede und Name, Geburtstag, Sprache, Zeitzone, Interessen, Präferenzen, Lern-/Arbeitsziele und weitere vom Nutzer selbst bestimmte Profilinformationen. Besonders sensible Angaben werden nicht standardmäßig abgefragt.
+- Für Altersfunktionen soll Trinity das Geburtsdatum möglichst lokal auswerten und dem Modell oder einzelnen Agenten nur die notwendige abgeleitete Information (z. B. Altersgruppe/Junior-Status) bereitstellen. Das vollständige Geburtsdatum gehört nicht standardmäßig in Chat-Prompts, Agentenprotokolle oder Telemetrie.
+- Ein Geburtstag für Erinnerungen kann bei Bedarf ohne Geburtsjahr gespeichert werden, wenn das für den gewünschten Zweck ausreicht.
+
+**Schutz persönlicher Angaben:**
+
+- Persönliche Profildaten werden lokal priorisiert und im Ruhezustand verschlüsselt gespeichert; für Schlüssel und Geheimnisse gelten die sicheren Speicherregeln aus Abschnitt 4.4.
+- Eine Übertragung an Cloud-Modelle, externe Dienste oder andere Instanzen findet nicht stillschweigend statt. Sie benötigt eine zweckgebundene, nachvollziehbare Freigabe nach Datenklasse und Datenschleuse.
+- Normale Logs, Fehlerberichte und Diagnosepakete dürfen keine vollständigen Geburtsdaten oder sonstigen privaten Profilwerte enthalten. Backups mit persönlichen Angaben müssen verschlüsselt sein.
+- Zugriff wird über Kontext, Agentenrechte und die Policy Engine begrenzt. Der Nutzer kann einsehen, welche Bereiche welche Profilinformationen verwenden dürfen.
+- Profilinformationen müssen exportierbar und löschbar sein; Löschung muss soweit technisch möglich auch abgeleitete Indizes und Caches berücksichtigen.
+
+**Schutzwirkung des Junior-Modus:**
+
+Der Junior-Modus schützt seine Kerneinstellungen vor Änderungen durch Prompts, Agenten und Erweiterungen. Schutzregeln werden durch festen Code bzw. die Policy Engine durchgesetzt und dürfen nicht von einem Modell selbst aufgehoben werden. Vorgesehene Inhaltsgrenzen:
+
+- Gewalt: keine unnötig detaillierte Darstellung; Fokus auf Folgen und Einordnung.
+- Sexuelle Inhalte: altersgerechte Begrenzung gemäß rechtlicher und fachlicher Prüfung.
+- Selbstverletzung: sichere, unterstützende Reaktion und Verweis auf geeignete Hilfsangebote. Eine Information an Eltern erfolgt nicht pauschal, sondern nur nach klar definierten, rechtlich geprüften Regeln.
+
+**Vertrauenspersonen und Elternfunktionen:**
+
+- Ein Nutzer kann eine Vertrauensperson bzw. einen Elternteil als solchen im Profil benennen und ihr ausdrücklich definierte Verwaltungsrechte zuweisen, soweit das rechtlich zulässig ist.
+- Dieses Vertrauensverhältnis ist im ersten Schritt eine vom Nutzer bzw. den Beteiligten erklärte Beziehung und darf nicht als amtlich verifizierte Elternschaft dargestellt werden.
+- Konfigurierbar sind insbesondere Schutzmodule und altersgerechte Einstellungen. Aggregierte Nutzungsinformationen sind nur im ausdrücklich festgelegten Umfang sichtbar.
+- Einzelne private Gespräche werden nicht standardmäßig offengelegt. Eine weitergehende Einsicht oder Benachrichtigung braucht eine gesonderte, rechtlich geprüfte Grundlage und transparente Regeln.
+
+Einwilligungsprozess, konkrete Rechte der Vertrauensperson, Altersgrenzen, Datenaufbewahrung, Benachrichtigungslogik und Ausnahmen bei akuter Gefahr müssen vor Release rechtlich und fachlich geprüft werden. Die vertrauensbasierte Umsetzung darf nicht als Nachweis gesetzlicher Einwilligung oder als vollständige Altersverifikation beworben werden. Das Eltern-Dashboard darf keine weitergehende Überwachung suggerieren, als tatsächlich umgesetzt ist.
 
 **Trinity Kids (nach 1.0):** mögliche Variante für Kinder unter 12 mit
 eigenem Theme und altersgerechten Lern-, Hausaufgaben- und
@@ -2139,9 +2157,17 @@ Der Setup-Assistent soll mindestens folgende Bereiche abdecken:
 7. Konfiguration von Speicherort und Memory;
 8. optionale Einrichtung von Voice;
 9. Berechtigungen für Programme, Dateien und Integrationen;
-10. abschließender Funktionstest und Einführung in die wichtigsten Bereiche.
+10. optionales persönliches Profil mit Geburtsdatum/Geburtstag und weiteren vom Nutzer gewählten Angaben;
+11. Alters-/Schutzstufe und – soweit eingerichtet – vertrauensbasierte Junior-/Elternfunktionen;
+12. abschließender Funktionstest und Einführung in die wichtigsten Bereiche.
 
 Der Assistent muss verständliche Empfehlungen geben, darf aber keine kostenpflichtigen Anbieter oder Datenübertragungen eigenständig aktivieren.
+
+Persönliche Profilangaben sind freiwillig und dürfen nicht als Voraussetzung
+für die normale Nutzung erzwungen werden. Vor dem Speichern muss erkennbar
+sein, welche Angaben Trinity für welchen Zweck verwenden wird. Die gleichen
+Profilfelder und Schutzoptionen müssen später in den Einstellungen
+erreichbar sein.
 
 Ein lokaler Betrieb ohne Cloudanbieter muss auch nach der Ersteinrichtung vollständig möglich sein.
 
@@ -3740,3 +3766,1699 @@ Bereich relevanten Prüfungen aus diesem Abschnitt bestanden sind.
 Konzeptionelle Funktionen bleiben GEPLANT oder VISION. Ein erfolgreicher
 Einzelfall oder eine optisch fertige Oberfläche genügt nicht als Nachweis
 für zuverlässiges Verhalten im Alltag.
+
+------------------------------------------------------------------------
+
+## 46. Zusätzliche Kernfunktionen für Trinity Personal
+
+### 46.1 Ziel und Einordnungsregel
+
+Die folgenden Funktionen sollen vorhandene Bereiche von Trinity zu einem
+zusammenhängenden persönlichen Arbeits- und Assistenzsystem verbinden. Sie
+sind keine Aufforderung, parallele Systeme neben Memory, Wissenszentrale,
+Befehlspalette, Inbox, Aufgabenverwaltung, Agentenverwaltung oder
+Systemdiagnose aufzubauen.
+
+Vor einer Implementierung ist zu prüfen, welche vorhandenen Komponenten
+bereits Teile der Anforderung erfüllen. Bestehende Schnittstellen und Daten-
+modelle sind nach Möglichkeit zu erweitern. Doppelte Suchindizes,
+Aufgabenlisten, Berechtigungssysteme oder Statusquellen sind zu vermeiden.
+
+Die Funktionen müssen mit den bestehenden Regeln für Personal/Work,
+Datenklassifizierung, Datenschleuse, Policy Engine, explizite Freigaben und
+Datenhoheit vereinbar sein. Keine dieser Funktionen darf selbst neue
+Datenquellen oder Berechtigungen aktivieren.
+
+### 46.2 Global Capture – Informationen überall erfassen
+
+Trinity soll eine kompakte, global erreichbare Eingabemöglichkeit erhalten,
+die auch dann verfügbar ist, wenn das Hauptfenster nicht im Vordergrund
+steht. Sie soll nach Möglichkeit die vorhandene Windows-Tastatursteuerung
+und Befehlspalette erweitern, statt eine konkurrierende Eingabeoberfläche zu
+schaffen.
+
+Mögliche Eingaben:
+
+- kurze Notiz oder spontane Idee;
+- Aufgabe, Erinnerung oder Terminnotiz;
+- Frage an Trinity;
+- Information, die bewusst ins Gedächtnis übernommen werden soll;
+- Datei, Link oder Textausschnitt, den der Nutzer an Trinity übergibt.
+
+Anforderungen:
+
+- Der Nutzer kann die Eingabe direkt als Notiz speichern oder Trinity eine
+  Einordnung vorschlagen lassen.
+- Eine automatische Einordnung ist zunächst nur ein Vorschlag. Der Nutzer
+  kann Zielbereich, Projekt, Datenklasse und Speicherort prüfen und ändern.
+- Eine erfasste Notiz darf nicht allein aufgrund einer Modellinterpretation
+  zu einer ausgeführten Aufgabe, Nachricht oder externen Aktion werden.
+- Der aktive Kontext (Personal/Work und gegebenenfalls persönlicher
+  Lebensbereich) muss vor dem Speichern sichtbar sein.
+- Bei nicht verfügbarem Hauptprozess wird die Eingabe nur dann lokal
+  zwischengespeichert, wenn ein klar definierter, sicherer und verlustfreier
+  Mechanismus vorhanden ist. Andernfalls muss Trinity den Speicherausfall
+  eindeutig melden.
+- Globale Tastenkombinationen müssen konfigurierbar sein und dürfen nicht
+  unbemerkt häufig verwendete Windows- oder Programm-Shortcuts überschreiben.
+- Das Capture-Fenster bleibt kompakt, schnell und ohne dekorative
+  Dashboard-Elemente.
+
+### 46.3 Unified Search – eine Suche über Trinity
+
+Die globale Suche soll vorhandene Suchmöglichkeiten aus Memory Explorer,
+Wissenszentrale, Projekten, Zielen, Entscheidungen, Aufgaben und Verlauf
+unter einer einheitlichen Eingabe auffindbar machen. Sie erweitert die
+Befehlspalette und ersetzt keine spezialisierten Suchfunktionen, wenn diese
+für einen Bereich bessere Filter oder Detailansichten bieten.
+
+Die Suche soll – abhängig von den vorhandenen und freigegebenen Quellen –
+folgende Inhalte auffinden können:
+
+- Befehle und Aktionen;
+- bestätigte Fakten und persönliche Erinnerungen;
+- freigegebene Dokumente und Dateien;
+- Ziele, Projekte, Routinen und Aufgaben;
+- Entscheidungsakten und Lernziele;
+- frühere Gespräche und relevante Verlaufsereignisse;
+- Agenten, Workflows, Integrationen und Einstellungen.
+
+Anforderungen:
+
+- Ergebnisse werden nach verständlichen Kategorien gruppiert und zeigen
+  Herkunft, Kontext, Datum und gegebenenfalls Datenklasse.
+- Nutzer können nach Kategorie, Zeitraum, Quelle und Kontext filtern.
+- Die Suche respektiert vor dem Ranking alle Berechtigungs-, Datenklassen-,
+  Gültigkeits-, Lösch- und Kontextregeln. Nicht zugängliche Ergebnisse dürfen
+  weder als Vorschau noch über Trefferzahlen oder Snippets offengelegt
+  werden.
+- Personal und Work werden nicht zu einem gemeinsamen Suchraum vermischt.
+  Ein expliziter kontextübergreifender Suchvorgang muss die betroffenen
+  Kontexte sichtbar nennen und für jeden Kontext separat berechtigt sein.
+- Ein Suchtreffer führt direkt zum Original bzw. zum zuständigen Trinity-
+  Bereich. Abgeleitete Treffer müssen als solche gekennzeichnet sein.
+- Die Suche zeigt einen sinnvollen Leerzustand, wenn keine Treffer gefunden
+  wurden, und unterscheidet „keine Treffer“ von „Quelle nicht verfügbar“.
+- Suchvorschläge oder semantische Treffer dürfen keine Tatsachen erzeugen.
+  Die Originalquelle bleibt maßgeblich.
+
+### 46.4 Operations Center – laufende Arbeit zentral steuern
+
+Das Operations Center bündelt den aktuellen Zustand von Aufgaben, Workflows,
+Agentenläufen, Freigaben und relevanten Hintergrundprozessen. Es ist eine
+Bedien- und Beobachtungsoberfläche über den vorhandenen Engines und keine
+zweite Task Engine oder separate Datenquelle.
+
+Mindestens folgende Zustände müssen einheitlich und verständlich dargestellt
+werden:
+
+- **Wartend:** Aufgabe wurde angenommen, aber noch nicht gestartet;
+- **Aktiv:** ein Agent oder Prozess arbeitet;
+- **Freigabe erforderlich:** eine konkrete Nutzerentscheidung fehlt;
+- **Blockiert:** eine Information, Berechtigung oder Ressource fehlt;
+- **Fehlgeschlagen:** die Ausführung konnte nicht erfolgreich beendet
+  werden;
+- **Abgebrochen:** die Ausführung wurde beendet, ohne als erfolgreich zu
+  gelten;
+- **Abgeschlossen:** das definierte Ergebnis liegt vor und die
+  Abnahmekriterien sind erfüllt.
+
+Anforderungen:
+
+- Jede laufende oder kürzlich beendete Aufgabe zeigt Ziel, Status,
+  verantwortlichen Agenten, beteiligte Agenten, verwendetes Modell,
+  Startzeit, Dauer und – soweit verlässlich verfügbar – Kosten bzw.
+  Ressourcenverbrauch.
+- Eine Aufgabe kann geöffnet werden, um Schritte, Abhängigkeiten,
+  verwendete Datenquellen, Freigaben, Ergebnis und Fehlergrund zu prüfen.
+- Pausieren, Fortsetzen, Abbrechen und Wiederholen werden nur angeboten,
+  wenn der jeweilige Zustand und die Engine diese Aktion tatsächlich
+  unterstützen.
+- Eine Wiederholung erhält eine eigene Laufkennung und überschreibt nicht
+  stillschweigend das vorherige Ergebnis oder Audit-Ereignis.
+- Fehlerhafte oder nicht abgenommene Ergebnisse dürfen nicht als
+  abgeschlossen dargestellt werden.
+- Die Inbox bleibt der Ort für konkrete Entscheidungen und Freigaben.
+  Das Operations Center zeigt diese an und verlinkt zur Inbox, dupliziert
+  aber nicht den Freigabeprozess.
+- Technische Traces und Laufdetails sind aufklappbar. Die Standardansicht
+  bleibt auf die für den Nutzer relevanten Zustände und nächsten Schritte
+  konzentriert.
+- Personal- und Work-Aufgaben bleiben strikt getrennt.
+
+### 46.5 Answer Provenance – Grundlagen von Antworten nachvollziehen
+
+Bei Antworten, die wesentlich auf persönlichem Memory, Dokumenten, früheren
+Gesprächen, externen Quellen oder Tool-Ergebnissen beruhen, soll der Nutzer
+die verwendete Grundlage einsehen können.
+
+Die Detailansicht „Grundlage“ kann – soweit tatsächlich vorhanden – zeigen:
+
+- Quelle bzw. Quelldokument und Fundstelle;
+- Art der Grundlage (bestätigter Fakt, Einschätzung, Gespräch, Dokument,
+  externe Quelle oder Tool-Ergebnis);
+- Herkunft und Speicher- bzw. Abrufzeitpunkt;
+- Gültigkeit und gegebenenfalls Aktualitätswarnung;
+- aktiven Kontext und verwendeten Lebensbereich;
+- verwendetes Modell bzw. beteiligten Agenten, soweit für diese Antwort
+  protokolliert;
+- relevante externe Recherchequellen und Zeitpunkt der Abfrage.
+
+Verbindliche Regeln:
+
+- Trinity darf keine Quelle, Fundstelle, Modellkennung oder Begründung
+  nachträglich erfinden, um eine Antwort glaubwürdiger erscheinen zu lassen.
+- Ist die Grundlage nicht ausreichend protokolliert, steht ausdrücklich
+  „Quelle nicht vollständig nachvollziehbar“ oder „Antwort ohne belegte
+  Quelle“.
+- Eine Modellbegründung ist nicht automatisch ein Beleg. Belege müssen auf
+  tatsächlich verwendete Quellen oder gespeicherte Daten verweisen.
+- Sensible Inhalte werden nur Nutzern angezeigt, die auf die jeweilige
+  Quelle zugreifen dürfen. Die Herkunftsansicht darf Datenklassifizierung
+  und Kontexttrennung nicht umgehen.
+- Das Öffnen einer Quelle verändert sie nicht. Änderungen und Korrekturen
+  erfolgen im zuständigen Ursprungsbereich.
+
+### 46.6 Action Preview – Aktionen vor der Ausführung prüfen
+
+Bei Aktionen mit mehreren Schritten, Dateiänderungen, organisatorischen
+Folgen oder sonstiger relevanter Wirkung soll Trinity vor der Ausführung
+eine verständliche Vorschau bereitstellen.
+
+Die Vorschau beschreibt – soweit für die Aktion zutreffend:
+
+- beabsichtigtes Ergebnis und betroffene Objekte;
+- konkrete Schritte in ihrer Ausführungsreihenfolge;
+- Dateien, Einstellungen oder Datensätze, die erstellt, geändert,
+  verschoben oder gelöscht würden;
+- betroffene Datenräume und Datenklassen;
+- verwendete externe Dienste und mögliche Datenübertragungen;
+- Kosten, Laufzeit- oder Ressourcenlimits, soweit bekannt;
+- reversible und nicht reversible Teilschritte;
+- Voraussetzungen, Unsicherheiten und mögliche Fehlerfolgen.
+
+Anforderungen:
+
+- Die Vorschau muss aus dem tatsächlich geplanten Aktionsplan stammen,
+  nicht aus einer nachträglich generierten Beschreibung.
+- Der Nutzer kann – soweit die Aufgabe dies unterstützt – einzelne Schritte
+  entfernen, ändern oder die gesamte Aktion abbrechen.
+- Eine Freigabe gilt nur für den konkret angezeigten Plan und dessen
+  unveränderte Version. Ändert sich der Plan wesentlich, ist eine neue
+  Freigabe erforderlich.
+- Bestehende explizite Freigaberegeln für Kosten, externe Kommunikation,
+  Zahlungen, irreversible Änderungen und Sicherheitsaktionen bleiben
+  uneingeschränkt bestehen. Eine Vorschau ersetzt keine notwendige
+  Freigabe.
+- Für reversible Aktionen soll eine Undo-Funktion angeboten werden, wenn
+  ein technisch zuverlässiger Rückweg existiert. Trinity muss die Grenzen
+  der Rücknahme nennen.
+- Ist ein Schritt nicht rückgängig zu machen, muss dies vor der Ausführung
+  deutlich gekennzeichnet sein.
+- Nach der Ausführung zeigt Trinity das tatsächliche Ergebnis und weicht
+  dabei klar vom ursprünglichen Plan ab, wenn Schritte fehlgeschlagen,
+  übersprungen oder verändert wurden.
+
+### 46.7 System Health & Recovery – Zustand und Wiederherstellung
+
+Trinity soll eine zentrale, verständliche Zustandsübersicht für die
+wesentlichen lokalen und externen Komponenten besitzen. Sie ergänzt das
+bestehende Models-, Privacy-, Backup-, Update- und Diagnose-System, ersetzt
+es aber nicht.
+
+Mindestens zu berücksichtigen sind:
+
+- Erreichbarkeit des lokalen Modellservers und der zugewiesenen Modelle;
+- Zustand der konfigurierten Provider-Verbindungen, ohne Zugangsdaten
+  anzuzeigen;
+- Erreichbarkeit des Gedächtnis- und Wissensspeichers;
+- freier Speicherplatz und relevante Ressourcenengpässe;
+- Status der aktivierten Hintergrunddienste und Agenten;
+- letzte erfolgreiche Sicherung und deren Integritätsprüfung;
+- Status der installierten Version, Update-Prüfung und gegebenenfalls
+  bekannte Kompatibilitätsprobleme.
+
+Anforderungen:
+
+- Jeder Status hat einen Zeitpunkt und eine eindeutige Bedeutung. Ein
+  unbekannter oder veralteter Zustand darf nicht als „gesund“ erscheinen.
+- Probleme werden nach Auswirkung und Handlungsdringlichkeit sortiert.
+  Reine Information, Warnung und kritischer Fehler sind unterscheidbar.
+- Hinweise enthalten eine verständliche Ursache, die betroffene Funktion
+  und einen sicheren nächsten Schritt.
+- Diagnosen sind standardmäßig lesend. Reparaturen, Löschungen,
+  Neuinstallationen oder Änderungen an Verbindungen benötigen die jeweils
+  erforderliche Bestätigung.
+- Der Wiederherstellungsassistent führt den Nutzer durch Auswahl,
+  Integritätsprüfung, Vorschau der wiederherzustellenden Bereiche und
+  Bestätigung. Wo möglich, wird zunächst eine Simulation bzw. ein
+  Prüfbericht erstellt.
+- Vor der Wiederherstellung werden Auswirkungen auf vorhandene Daten,
+  Einstellungen, Identität, Schlüssel und Erweiterungen ausdrücklich
+  angezeigt.
+- Nach einer Wiederherstellung werden Integrität und Kernfunktionen
+  geprüft. Ein Backup gilt nicht allein deshalb als wiederherstellbar, weil
+  seine Archivdatei vorhanden ist.
+- Datenübersicht und Diagnose dürfen keine Geheimnisse, Schlüsselwerte
+  oder unnötige persönliche Inhalte ausgeben.
+
+### 46.8 Integrations- und Priorisierungsregel
+
+Die sechs Funktionen sind nach ihrem tatsächlichen Nutzen, Risiko und
+Integrationsaufwand zu priorisieren. Als erste Kandidaten gelten:
+
+1. **Operations Center:** vorhandene Aufgaben, Agentenläufe, Inbox und
+   Traces konsistent zusammenführen.
+2. **Unified Search:** vorhandene Suche und Befehlspalette zu einem
+   einheitlichen Einstieg verbinden.
+3. **Answer Provenance:** Herkunft bereits gespeicherter Fakten und
+   Dokumenttreffer nachvollziehbar machen.
+4. **Action Preview:** für bestehende Datei-, Workflow- und
+   Selbstentwicklungsaktionen eine gemeinsame Vorschau verwenden.
+5. **System Health & Recovery:** vorhandene Status- und Backup-Prüfungen
+   in einem klaren Zustandssystem zusammenführen.
+6. **Global Capture:** als kompakte Ergänzung der bestehenden Eingabe
+   umsetzen, sofern globale Tastenkombination und Zwischenspeicherung
+   zuverlässig und konfliktfrei möglich sind.
+
+Die Reihenfolge ist eine Priorisierungsempfehlung, keine automatische
+Freigabe. Vor jedem Punkt ist eine Bestandsaufnahme erforderlich. Bereits
+vorhandene, ausreichend abgenommene Funktionen werden nicht neu gebaut.
+
+------------------------------------------------------------------------
+
+## 47. Verbindliche visuelle Sprache von Trinity
+
+### 47.1 Gestalterisches Ziel
+
+Trinity soll wie eine hochwertige, eigenständig entwickelte Desktop-
+Workstation wirken: präzise, ruhig, technisch, hochwertig und funktional.
+Die Oberfläche soll die Identität eines persönlichen KI-Systems vermitteln,
+ohne wie ein generisches KI-Dashboard, eine Sci-Fi-Spieloberfläche oder
+eine automatisch zusammengestellte UI-Vorlage zu wirken.
+
+Die bestehenden Designentscheidungen aus Abschnitt 22 bleiben maßgeblich.
+Dieser Abschnitt konkretisiert sie. Nocturne bleibt das Standard-Theme;
+Titanium Copper bleibt als auswählbares Preset erhalten. Bestehende
+Navigation, Topbar, Sidebar, Core und Workspace werden weiterentwickelt,
+nicht ohne begründeten Bedarf ersetzt.
+
+### 47.2 Grundprinzipien gegen generisches UI-Design
+
+Die folgenden Gestaltungsregeln sind verbindlich:
+
+- Jedes sichtbare Element benötigt einen konkreten Zweck: Orientierung,
+  Information, Status oder Interaktion.
+- Visuelle Hierarchie entsteht durch Typografie, Ausrichtung, Abstände,
+  Flächenkontrast und Gruppierung – nicht durch ständig wechselnde Farben
+  oder Effekte.
+- Karten werden nur verwendet, wenn Inhalte tatsächlich als Einheit
+  gruppiert werden. Nicht jede Überschrift oder Kennzahl erhält eine eigene
+  Karte.
+- Große dekorative Dashboard-Kennzahlen, bedeutungslose Diagramme und
+  leere Aktivitätsanzeigen sind zu vermeiden.
+- Die Oberfläche verwendet keine austauschbaren KI-Slogans, künstlichen
+  Begrüßungstexte oder dekorativen Platzhaltertexte.
+- Icons stammen aus einer einheitlichen Icon-Familie mit konsistenter
+  Strichstärke, optischer Größe und Ausrichtung. Emojis sind keine regulären
+  UI-Icons.
+- Abgerundete Pill-Elemente werden nicht als Standardform für Buttons,
+  Navigation und jede Art von Status verwendet.
+- Leuchtende Rahmen, Neon-Akzente und dauerhafte Text-Glow-Effekte sind
+  ausgeschlossen.
+- Zufällige Farbverläufe, großflächiger Glassmorphism, übermäßige
+  Hintergrundunschärfe und dekorative Partikel über allen Oberflächen sind
+  zu vermeiden.
+- Animationen dürfen nicht dazu dienen, leere Flächen künstlich lebendig
+  erscheinen zu lassen.
+- Ein Element wird entfernt oder vereinfacht, wenn es keine Information
+  vermittelt und keine Bedienung verbessert.
+
+### 47.3 Farben und Oberflächen
+
+- Nocturne bleibt das Standard-Preset gemäß Abschnitt 22.1. Die dort
+  festgelegten Grund-, Flächen-, Text- und Akzentfarben werden nicht ohne
+  dokumentierte Designentscheidung ersetzt.
+- Titanium Copper bleibt als alternatives Preset auswählbar.
+- Pro Theme gibt es eine klar definierte primäre Akzentfarbe. Zusätzliche
+  Akzentfarben dürfen nur für klar unterscheidbare Zustände oder
+  Datenvisualisierungen eingesetzt werden.
+- Die Oberflächenhierarchie wird über wenige konsistente Helligkeitsstufen
+  aufgebaut: Grundfläche, Arbeitsfläche, erhöhte Fläche und temporäre
+  Overlay-Fläche.
+- Flächen bleiben überwiegend matt. Schatten und Transparenz dienen der
+  räumlichen Orientierung und nicht als Dekoration.
+- Statusfarben haben feste Bedeutungen und werden nicht aus ästhetischen
+  Gründen umgedeutet. Farbe ist nie das einzige Signal für einen Status;
+  Text oder Icon ergänzen sie.
+- Text und Bedienelemente müssen in allen Themes ausreichend kontrastreich
+  bleiben. Akzentfarben dürfen Lesbarkeit nicht beeinträchtigen.
+- Zusätzliche Theme-Farben müssen über zentrale Design-Tokens bzw.
+  CSS-Variablen eingebunden werden. Einzelne Komponenten definieren keine
+  unabhängigen, willkürlichen Farben.
+
+### 47.4 Typografie, Abstände und Geometrie
+
+- Inter bleibt die UI-Schrift. Geist Mono wird für Modellkennungen,
+  technische Werte, IDs, Zeitangaben und Code verwendet, wenn eine
+  monospace Darstellung einen erkennbaren Nutzen hat.
+- Typografische Hierarchien sind begrenzt und konsistent: Seitentitel,
+  Abschnittstitel, normaler Text, sekundäre Beschriftung und technische
+  Metadaten. Nicht jede Karte erhält eine eigene große Überschrift.
+- Zahlen, Statuswerte und technische Kennungen werden sauber ausgerichtet.
+  Monospace wird nicht für längere Fließtexte verwendet.
+- Das Layout nutzt ein konsistentes 8-Punkte-Abstandsraster. Kleinere
+  4-Punkte-Schritte sind für optische Feinjustierung zulässig; Abstände
+  außerhalb des Systems benötigen einen konkreten Grund.
+- Radien werden auf wenige abgestimmte Größen begrenzt. Buttons,
+  Eingabefelder, Menüs und Panels dürfen nicht jeweils eigene, zufällige
+  Rundungen verwenden.
+- Umrandungen sind fein und zurückhaltend. Sie trennen Bereiche, wenn
+  Abstand oder Flächenkontrast allein nicht ausreichen.
+- Controls besitzen konsistente Höhen, Innenabstände und Ausrichtungen.
+
+### 47.5 Komponenten und Interaktionsmuster
+
+Ein gemeinsames Komponenten-System soll mindestens folgende Elemente
+konsistent definieren:
+
+- Primär-, Sekundär- und Tertiäraktionen;
+- destruktive Aktionen und deren Bestätigungsdialoge;
+- Eingabefelder, Suchfelder, Auswahlfelder und Schalter;
+- Tabs, Navigation, Breadcrumbs und Kontextauswahl;
+- Statusanzeigen, Badges und Fortschrittsanzeigen;
+- Tabellen, Listen, Gruppierungen und Ergebniszeilen;
+- Dialoge, Popover, Tooltips und Kontextmenüs;
+- leere Zustände, Ladezustände, Fehler und Warnungen;
+- Freigabe- und Aktionsvorschauen.
+
+Dabei gelten folgende Regeln:
+
+- Pro Ansicht gibt es eine klar erkennbare primäre Aktion. Sekundäre
+  Aktionen sind visuell nachgeordnet.
+- Primäre Aktionen dürfen den Akzent gezielt einsetzen. Akzentflächen
+  werden sparsam verwendet und widersprechen nicht der bestehenden
+  Nocturne-Vorgabe.
+- Destruktive Aktionen sind optisch eindeutig und benötigen eine zum
+  Risiko passende Bestätigung.
+- Deaktivierte Controls erklären bei Bedarf, weshalb sie nicht verfügbar
+  sind.
+- Tooltips ergänzen eine Beschriftung, ersetzen aber keine notwendige
+  Beschriftung oder Bedienhilfe.
+- Eine Aktion wird erst als erfolgreich angezeigt, wenn das Backend bzw.
+  die zuständige Komponente den Erfolg bestätigt hat.
+- Alle interaktiven Komponenten müssen sichtbare Hover-, Fokus-, Aktiv-,
+  Deaktiviert- und Fehlerzustände besitzen, soweit diese Zustände für das
+  Element relevant sind.
+
+### 47.6 Layout und Arbeitsmodi
+
+Die bestehende Trinity-Struktur bleibt der Ausgangspunkt:
+
+- **Linke Leiste:** Hauptnavigation und Einstieg in Funktionsbereiche;
+- **Mitte:** primärer Arbeitsbereich mit Chat, Dokumenten, Aufgaben oder
+  Builder;
+- **Rechte Leiste:** Kontext, Memory, Agenten, Status und Details zur
+  aktuellen Arbeit;
+- **Topbar:** globale Zustände, Kontext, zentrale Aktionen und
+  programmweite Navigation;
+- **Eingabebereich:** Chat- und Befehlseingabe sowie zugehörige
+  Interaktionen.
+
+Die Mitte behält visuell und räumlich die Hauptrolle. Seitenleisten sind
+Werkzeuge zur Orientierung und Kontextanzeige und dürfen den Arbeitsbereich
+nicht dauerhaft dominieren.
+
+Mindestens folgende Darstellungszustände sind zu unterstützen:
+
+- **Normal:** gewohnte Navigation und Seitenleisten sichtbar;
+- **Fokus:** nicht benötigte Seitenleisten werden reduziert, der aktive
+  Arbeitsbereich erhält mehr Platz;
+- **Build:** der Builder erhält den größten verfügbaren Arbeitsbereich;
+- **Monitoring:** Operations Center und relevante Prozesszustände stehen
+  im Vordergrund;
+- **Kompakt:** Seitenleisten reduzieren sich auf Navigation und die
+  wichtigsten Statusinformationen.
+
+Ein Layoutwechsel darf keine laufende Eingabe, Auswahl oder nicht
+übernommene Änderung unbemerkt verwerfen. Die Bedienbarkeit der Fenster,
+Panels und Tastaturfokusse bleibt in jedem Modus erhalten.
+
+Bei kleiner Fensterbreite müssen Seitenleisten sinnvoll einklappen oder
+als temporäre Bereiche erreichbar sein. Horizontales Überlaufen,
+überlagerte Controls und abgeschnittene Primäraktionen sind unzulässig.
+
+### 47.7 Trinity Core und funktionale Animationen
+
+Der Trinity Core bleibt ein eigenständiges, zurückhaltendes
+Wiedererkennungsmerkmal. Er ist eine Visualisierung tatsächlicher
+Systemzustände und kein Ersatz für Statusanzeigen oder ein dekorativer
+Dauerbildschirm.
+
+Vorgesehene Zustandsdarstellung:
+
+- **Ruhe:** sehr langsame, kaum wahrnehmbare Bewegung;
+- **Zuhören:** dezente Reaktion auf tatsächliche Audioaktivität;
+- **Denken:** zurückhaltende Veränderung von Linien oder Verbindungspunkten
+  während einer laufenden Antwortverarbeitung;
+- **Agenten aktiv:** nur tatsächlich aktive Agentenverbindungen werden
+  sichtbar hervorgehoben;
+- **Freigabe erforderlich:** ein klarer, aber ruhiger Zustand, der zur
+  Inbox bzw. konkreten Freigabe führt;
+- **Fehler:** eindeutiger Statuswechsel mit verständlichem Hinweis;
+- **Standby/Schlafen:** Animation wird reduziert oder pausiert.
+
+Der Core darf keine Aktivität vortäuschen. Ein angezeigter Agent, eine
+Verbindung oder ein Prozess muss einem realen Zustand zugeordnet sein.
+Die Animation darf weder CPU/GPU unnötig belasten noch die Lesbarkeit
+beeinträchtigen. Bei aktivierter Einstellung „Bewegung reduzieren“ werden
+Bewegungen minimiert oder durch statische Zustände ersetzt.
+
+### 47.8 Personalisierung ohne visuelle Inkonsistenz
+
+Nutzer dürfen Farben, Kontrast, Schriftgröße und verfügbare Themes
+konfigurieren. Die Personalisierung bleibt innerhalb eines abgestimmten
+Designsystems.
+
+- Themes verändern zentrale Design-Tokens und nicht unkoordiniert einzelne
+  Komponenten.
+- Akzentfarben müssen mit Text, Statusfarben und Fokusindikatoren
+  kompatibel bleiben.
+- Eigene Layouts dürfen keine Pflichtinformationen, Datenschutzsignale,
+  Fehlerzustände oder Sicherheitsfreigaben verbergen.
+- Reduzierte Bewegung und hoher Kontrast sind globale Darstellungsoptionen.
+- Ein Theme-Wechsel darf keine laufende Aufgabe oder Eingabe zurücksetzen.
+- Vorschläge einer Personalisierungsfunktion werden vor der Aktivierung
+  angezeigt und sind jederzeit rückgängig zu machen.
+
+------------------------------------------------------------------------
+
+## 48. Visuelle Produktqualität und UX-Abnahme
+
+### 48.1 Vollständigkeit aller UI-Zustände
+
+Jeder Daten- und Funktionsbereich muss die für ihn relevanten Zustände
+vollständig und unterscheidbar darstellen:
+
+- Laden bzw. laufende Verarbeitung;
+- Daten vorhanden;
+- leer bzw. noch nicht eingerichtet;
+- Verbindung oder Datenquelle nicht verfügbar;
+- Zugriff fehlt oder Berechtigung wurde entzogen;
+- Daten sind veraltet oder müssen aktualisiert werden;
+- Aktion wartet auf Freigabe;
+- Aktion ist blockiert;
+- Aktion ist fehlgeschlagen;
+- Aktion wurde abgebrochen;
+- Aktion wurde erfolgreich abgeschlossen.
+
+Ein Zustand darf nicht nur durch Farbe oder Animation kommuniziert werden.
+Die Oberfläche nennt bei Fehlern und Blockaden den Grund, die Auswirkung
+und – soweit bekannt – den nächsten sicheren Schritt.
+
+### 48.2 Interaktionsvollständigkeit
+
+- Jeder sichtbare Button, Menüpunkt, Schalter und Link hat eine echte,
+  nachvollziehbare Funktion.
+- Nicht implementierte oder nicht verbundene Elemente erscheinen nicht
+  wie fertige Bedienelemente. In Prototypen müssen sie eindeutig markiert
+  sein.
+- Lade- und Speichervorgänge verhindern doppelte Aktionen, sofern diese
+  nicht ausdrücklich unterstützt werden.
+- Ein erfolgreicher Zustand wird nicht vor der tatsächlichen Bestätigung
+  durch die zuständige Komponente angezeigt.
+- Änderungen werden bei Navigation oder Kontextwechsel nicht unbemerkt
+  verworfen. Wo ein Verlust droht, wird vorher gefragt.
+- Kritische Aktionen zeigen Ziel, Folgen und erforderliche Bestätigung.
+- Tastaturfokus wird bei Dialogen, Popovern und Ansichtswechseln sinnvoll
+  gesetzt und danach an eine passende Stelle zurückgegeben.
+
+### 48.3 Responsive- und Fensterprüfung
+
+Die Oberfläche muss in realistischen Fenstergrößen getestet werden. Dazu
+gehören mindestens:
+
+- breiter Desktop-Arbeitsbereich;
+- typische Laptop-Auflösung;
+- kleine Fensterhöhe;
+- schmale Fensterbreite;
+- skalierte Windows-Darstellung;
+- kleinere Dashboard-/Mobilansicht, sofern der jeweilige Bereich diese
+  unterstützt.
+
+Zu prüfen sind insbesondere:
+
+- kein unbeabsichtigtes horizontales Überlaufen;
+- keine abgeschnittenen Texte oder Primäraktionen;
+- lesbare Tabellen und Listen;
+- sinnvolles Verhalten der Seitenleisten;
+- korrekte Scrollbereiche ohne verschachtelte Scrollfallen;
+- keine überlappenden Dialoge oder Popover;
+- nutzbare Eingabefelder und ausreichende Touch-Ziele, wo Touchbedienung
+  vorgesehen ist.
+
+### 48.4 Barrierefreiheit und Bedienbarkeit
+
+- Alle Kernfunktionen sind per Tastatur erreichbar.
+- Der Tastaturfokus ist jederzeit klar sichtbar.
+- Beschriftungen und Bedienelemente sind verständlich und eindeutig.
+- Kontrast und Textgröße bleiben in allen Themes nutzbar.
+- Statusinformationen werden nicht ausschließlich über Farbe vermittelt.
+- Animationen berücksichtigen die Systemeinstellung für reduzierte
+  Bewegung.
+- Zeitlich begrenzte Hinweise dürfen nicht die einzige Möglichkeit sein,
+  wichtige Informationen wahrzunehmen.
+- Die Oberfläche darf Screenreader- und Tastaturbedienung nicht durch
+  rein dekorative oder doppelte Fokusziele erschweren.
+
+### 48.5 Leistung und visuelle Stabilität
+
+- Animationen, Partikel und Statusaktualisierungen dürfen die eigentliche
+  Arbeit oder Eingabe nicht merklich verzögern.
+- Häufig aktualisierte Daten dürfen nicht unnötig ganze Panels neu
+  aufbauen oder Nutzereingaben zurücksetzen.
+- Ladeanzeigen müssen den tatsächlichen Prozesszustand wiedergeben.
+- Das Layout darf beim Nachladen von Daten nicht unkontrolliert springen.
+- Der Core und andere Visualisierungen müssen bei geringer Systemlast
+  automatisch reduziert oder deaktiviert werden können.
+
+### 48.6 Visuelle Regression und manuelle Abnahme
+
+Vor einem Release Candidate sind die zentralen Ansichten mit echten
+Laufzeitdaten und repräsentativen Zuständen visuell zu prüfen. Mock-Daten
+sind zulässig, müssen aber klar als solche gekennzeichnet sein.
+
+Mindestens zu prüfen sind:
+
+- Hauptfenster in allen verfügbaren Themes;
+- Topbar, Navigation und Seitenleisten;
+- Chat einschließlich Eingabe, Anhängen und laufender Antwort;
+- Memory, Wissenszentrale, Ziele und Aufgaben;
+- Agentenverwaltung und Operations Center;
+- Inbox und Freigabevorschau;
+- Models-, Privacy-, Backup- und Update-Bereiche;
+- Builder und Fokus-/Kompaktmodus;
+- Systemzustände, Warnungen und Fehleransichten;
+- globale Suche und Global Capture, sofern umgesetzt.
+
+Für wichtige Ansichten werden reproduzierbare Screenshots bzw.
+visuelle Regressionstests gespeichert. Abweichungen müssen geprüft werden;
+ein automatischer Screenshotvergleich allein entscheidet nicht, ob ein
+Designfehler vorliegt.
+
+### 48.7 Freigabekriterium
+
+Eine Oberfläche gilt erst dann als visuell abgenommen, wenn:
+
+- sie die verbindlichen Regeln aus Abschnitt 22 und 47 erfüllt;
+- alle sichtbaren Interaktionen funktionieren;
+- alle relevanten Leer-, Lade-, Fehler- und Berechtigungszustände geprüft
+  wurden;
+- keine kritischen Layout-, Fokus- oder Lesbarkeitsfehler bestehen;
+- die Darstellung in den vereinbarten Fenstergrößen geprüft wurde;
+- keine unnötigen Animationen oder dekorativen Elemente die Bedienung
+  beeinträchtigen;
+- eine manuelle Prüfung im laufenden Programm stattgefunden hat;
+- bekannte Abweichungen und bewusst zurückgestellte Elemente in
+  `STATUS.md` dokumentiert sind.
+
+Eine schöne Startansicht oder ein überzeugender Screenshot reicht nicht
+als Nachweis für die visuelle Produktreife des gesamten Programms.
+
+------------------------------------------------------------------------
+
+## 49. Verhältnis der Ergänzungen 46–48 zum bestehenden Lieferumfang
+
+Die Abschnitte 46–48 ergänzen die bestehenden Produkt-, Architektur-,
+Design- und Qualitätsanforderungen. Sie ändern nicht automatisch die
+Abnahmekriterien aus Abschnitt 7 oder die verbindlichen Sicherheitsregeln.
+
+Vor einer Umsetzung ist für jede neue Funktion festzulegen:
+
+1. ob sie bereits ganz oder teilweise vorhanden ist;
+2. ob sie für Trinity Personal 1.0 erforderlich ist oder nach 1.0 gehört;
+3. welche bestehende Komponente erweitert wird;
+4. welche Daten, Berechtigungen und Kontexte betroffen sind;
+5. welche Tests und Nachweise zur Abnahme erforderlich sind.
+
+Die zusätzlichen Funktionen dürfen nicht allein deshalb in den 1.0-Umfang
+aufgenommen werden, weil sie in dieser Zieldatei beschrieben sind. Ihre
+Priorisierung und verbindliche Freigabe erfolgt durch den Nutzer. Der
+Produktumfang wird vor der abschließenden Testphase eingefroren.
+
+Die nachfolgenden Abschnitte 50–59 ergänzen diese Einordnung durch eine
+konsolidierte Produktdefinition, eine vorgeschlagene Zuordnung zu den
+Produktstufen Personal 1.0, Personal 2.x und Trinity Ecosystem sowie eine
+einheitliche Informationsarchitektur. Bis zur ausdrücklichen Freigabe bleibt
+auch diese Konsolidierung ein Arbeitsentwurf.
+
+------------------------------------------------------------------------
+
+# Konsolidierte Produktdefinition – Arbeitsentwurf vom 2026-11-24
+
+> Die folgenden Abschnitte 50–59 führen die bestehende Produktvision, die
+> bisherigen Anforderungen und die Ergänzungen 46–49 zu einem gemeinsamen
+> Produktbild zusammen. Sie sind ein **Arbeitsentwurf**, keine stillschweigende
+> Änderung der freigegebenen v6.0. Die bestehende v6.0 bleibt verbindlich,
+> bis der Nutzer diese konsolidierte Fassung ausdrücklich freigibt.
+>
+> Die Zuordnung zu Personal 1.0, Personal 2.x und Trinity Ecosystem ist eine
+> vorgeschlagene Produkt-Roadmap. Sie beschreibt den beabsichtigten Lieferumfang,
+> nicht den tatsächlichen Implementierungsstand. Dieser steht weiterhin in
+> `STATUS.md` und muss durch Code, Tests und reale Nutzung belegt werden.
+
+## 50. Gesamtes Produktbild von Trinity
+
+### 50.1 Produktdefinition
+
+Trinity Personal ist ein persönliches KI-System, das einen dauerhaften,
+kontextbewussten Hauptassistenten mit Gedächtnis, Wissen, Projekten, Aufgaben,
+Agenten, Automatisierung und kontrolliertem Zugriff auf lokale Anwendungen
+verbindet.
+
+Trinity ist nicht lediglich ein Chatfenster mit zusätzlichen Modulen und auch
+kein loses Dashboard aus voneinander unabhängigen KI-Funktionen. Es ist eine
+zusammenhängende Arbeitsumgebung, in der der Nutzer Informationen erfassen,
+verstehen, strukturieren, wiederfinden, in konkrete Arbeit überführen und
+kontrolliert ausführen lassen kann.
+
+Der persönliche Hauptagent ist die zentrale Interaktions- und Koordinations-
+schnittstelle. Spezialagenten, Workflows und Werkzeuge erweitern ihn, ersetzen
+aber nicht die persönliche Instanz und erzeugen keine voneinander getrennten
+Erfahrungen ohne gemeinsamen Kontext und klare Berechtigungen.
+
+**Produktversprechen:**
+
+- Ein persönlicher Assistent, der den vom Nutzer freigegebenen Kontext über
+  längere Zeit sinnvoll nutzen kann.
+- Ein kontrollierbares Gedächtnis und eine durchsuchbare persönliche
+  Wissensbasis.
+- Ein gemeinsamer Ort für persönliche Projekte, Ziele, Aufgaben,
+  Entscheidungen und Lernvorhaben.
+- Agenten und Automatisierungen, die reale Aufgaben übernehmen können, ohne
+  die Kontrolle und Rechte des Nutzers zu umgehen.
+- Freie Wahl zwischen lokalen und freigegebenen externen Modellen.
+- Nachvollziehbare Datenflüsse, Berechtigungen, Kosten und Aktionen.
+- Ein eigenständiges, hochwertiges Desktop-Erlebnis statt eines generischen
+  KI-Dashboards.
+
+### 50.2 Zentrale Produktprinzipien
+
+1. **Ein Hauptagent, ein zusammenhängendes System:** Der Nutzer spricht
+   grundsätzlich mit seiner persönlichen Trinity-Instanz. Spezialagenten
+   werden bei Bedarf im Hintergrund koordiniert und bleiben nachvollziehbar.
+2. **Einheitliche Datenobjekte:** Fakten, Dokumente, Aufgaben, Projekte,
+   Entscheidungen und Agentenläufe haben jeweils eine definierte Quelle der
+   Wahrheit. Oberflächen zeigen diese Daten an, duplizieren sie aber nicht.
+3. **Kontext vor Aktion:** Vor jeder Verarbeitung und Aktion werden aktiver
+   Kontext, Datenklasse und erforderliche Berechtigungen berücksichtigt.
+4. **Lokale Kontrolle als Standard:** Lokale Nutzung ist vollständig
+   verständlich und nutzbar. Externe Modelle und Dienste sind optional,
+   sichtbar und durch die Datenschleuse begrenzt.
+5. **Nachvollziehbarkeit statt Scheinsicherheit:** Quellen, Status und
+   Unsicherheiten werden nur dann angezeigt, wenn sie tatsächlich belegt sind.
+6. **Nützlichkeit vor Aktivität:** Eine Aufgabe ist nicht erfolgreich, nur
+   weil ein Agent gelaufen ist. Maßgeblich ist ein geprüftes Ergebnis.
+7. **Einheitliche Bedienung:** Gleiche Aktionen, Zustände und Komponenten
+   verhalten sich im gesamten Produkt gleich.
+8. **Erweiterbarkeit ohne Kernchaos:** Neue Funktionen erweitern vorhandene
+   Engines und Schnittstellen. Parallele Aufgabenlisten, Suchsysteme,
+   Berechtigungsmodelle oder Statusquellen sind zu vermeiden.
+
+### 50.3 Zielgruppe und Nutzungssituationen
+
+Trinity Personal richtet sich an Einzelpersonen, die eine persönliche KI als
+langfristige Arbeits- und Wissensumgebung nutzen möchten. Dazu gehören unter
+anderem:
+
+- persönliche Organisation, Termine, Projekte und Ziele;
+- Wissensaufbau, Dokumentenverwaltung und Recherche;
+- Lernen, Planung und Entscheidungsunterstützung;
+- Softwareentwicklung und technische Aufgaben;
+- Verwaltung lokaler Dateien und Anwendungen;
+- wiederkehrende Aufgaben und kontrollierte Automatisierung;
+- Sprachinteraktion und schnelle Erfassung von Informationen.
+
+Trinity muss sowohl für einen Nutzer funktionieren, der hauptsächlich Chat
+und einfache Aufgaben verwendet, als auch für einen fortgeschrittenen Nutzer,
+der Agenten, Modelle, Integrationen und Automatisierungen konfiguriert.
+
+### 50.4 Definition eines gelungenen Produkterlebnisses
+
+Ein neuer Nutzer muss Trinity ohne Kenntnis der internen Architektur
+installieren, einrichten und für eine erste sinnvolle Aufgabe verwenden
+können. Ein fortgeschrittener Nutzer muss die dahinterliegenden Datenwege,
+Modelle, Agenten und Berechtigungen kontrollieren können.
+
+Das Gesamterlebnis ist dann gelungen, wenn:
+
+- eine Information einmal erfasst und anschließend im passenden Kontext
+  wiedergefunden werden kann;
+- aus einer Anfrage bei Bedarf ein nachvollziehbarer Plan und ein
+  ausführbarer Auftrag entstehen;
+- der Nutzer stets erkennt, ob Trinity nur antwortet, vorbereitet oder
+  tatsächlich handelt;
+- Aktionen, Datenübertragungen und Freigaben transparent sind;
+- Fehler weder verschleiert noch als Erfolg dargestellt werden;
+- das Produkt auch ohne Cloud-Dienst oder optionale Integrationen sinnvoll
+  nutzbar bleibt;
+- die Oberfläche bei wachsendem Funktionsumfang verständlich und konsistent
+  bleibt.
+
+## 51. Produktstufen und verbindliche Umfangszuordnung
+
+### 51.1 Trinity Personal 1.0 – vollständiges persönliches Kernprodukt
+
+Personal 1.0 ist ein eigenständiges, installierbares Windows-Produkt. Es muss
+ohne Enterprise-Verbindung, Marketplace-Konto oder verpflichtenden Cloud-
+Dienst sinnvoll funktionieren.
+
+Der vorgeschlagene Umfang umfasst:
+
+**A. Persönlicher Assistent und Interaktion**
+
+- persönlicher Hauptagent mit Chat als verpflichtender Oberfläche;
+- optionale lokale Spracheingabe und Sprachausgabe;
+- Sitzungs- und Gesprächskontinuität im erlaubten Kontext;
+- verständliche Rückfragen, Umgang mit Unsicherheit und korrekte
+  Selbstbeschreibung;
+- Modell-Routing nach Aufgabe, Freigabe, Verfügbarkeit und Ressourcen;
+- sichtbare, aber nicht dominante Anzeige des aktiven Kontexts und relevanter
+  Modell-/Provider-Informationen.
+
+**B. Gedächtnis und Wissen**
+
+- kontrollierbares persönliches Gedächtnis mit Herkunft, Status, Datenklasse,
+  Kontext und Gültigkeit;
+- Korrektur, Bestätigung, Verlauf und nachvollziehbare Löschung;
+- persönliche Lebensbereiche und kontrollierter Transfer;
+- Wissenszentrale mit lokalem Dokumentenindex, Suche und Quellenverweisen;
+- ein nachvollziehbarer Wissensgraph aus ausdrücklich freigegebenen Quellen;
+- Answer Provenance für Antworten, die auf gespeicherten oder externen
+  Quellen beruhen;
+- Datenübersicht, Export, Backup und Wiederherstellung.
+
+**C. Persönliche Arbeit und Entwicklung**
+
+- Ziele, Projekte, Teilziele, Aufgaben und Routinen;
+- Entscheidungsakten mit Optionen, Annahmen und späterem Ergebnisvergleich;
+- persönliche Lernziele, Lernpläne und Wiederholungen;
+- grundlegende Zeitleiste für freigegebene persönliche Objekte;
+- einfache Szenarien für Ziele, sofern die Ergebnisse klar als Rechnung und
+  nicht als Vorhersage gekennzeichnet sind;
+- kontrollierte proaktive Hinweise und Erinnerungen.
+
+**D. Agenten und Automatisierung**
+
+- Agent Registry und nachvollziehbare Agent Contracts;
+- eingebaute und eigene deklarative Agentenprofile innerhalb der
+  vorhandenen Sicherheitsgrenzen;
+- Aufgaben- und Workflow-Ausführung mit Status, Fehlerbehandlung,
+  Wiederholung und Freigaben;
+- Operations Center als einheitliche Anzeige laufender und beendeter Arbeit;
+- eine zentrale Inbox für konkrete Freigaben und Rückfragen;
+- Action Preview für mehrschrittige und folgenreiche Aktionen;
+- kontrollierte Selbstentwicklung über den freigegebenen Mechanismus.
+
+**E. Erfassung, Suche und Systemintegration**
+
+- Global Capture für schnelle Eingaben außerhalb des Hauptfensters, sofern
+  die Betriebssystemintegration zuverlässig und transparent funktioniert;
+- Unified Search für Befehle und Inhalte, gefiltert nach Kontext und Rechten;
+- Dateizugriff über ausdrücklich freigegebene Ordner;
+- definierte Windows- und Browser-Aktionen über dokumentierte Adapter;
+- optionale Recherche und externe Dienste entsprechend der Datenschleuse;
+- keine unkontrollierte Übernahme fremder Anwendungsdaten.
+
+**F. Modell-, System- und Datenverwaltung**
+
+- Setup-Assistent, Hardwareerkennung und verständliche Modell-Empfehlungen;
+- lokale, gemischte und cloudbasierte Betriebsprofile mit expliziter Auswahl;
+- Provider- und Key-Verwaltung ohne Klartextschlüssel in normalen
+  Konfigurationsdateien;
+- System Health mit Zustand der wesentlichen lokalen Dienste und Provider;
+- Diagnose und geführte Wiederherstellung;
+- Update, kontrollierte Rückkehr und saubere Deinstallation;
+- Backup, Datenexport und Wiederherstellung mit Integritätsprüfung;
+- verständliche Hilfe und Diagnosepaket nach Freigabe.
+
+**G. Oberfläche und Bedienung**
+
+- vollständige Hauptnavigation und konsistentes Designsystem;
+- Home-/Übersichtsbereich, Assistant, Workspace, Knowledge, Agents,
+  Automations, Builder und Systemverwaltung gemäß Abschnitt 53;
+- globale Suche, Capture, Inbox und zentrale Aktionen;
+- Nocturne als Standard und die vorhandenen wählbaren Themes;
+- Normal-, Fokus-, Kompakt-, Build- und Monitoring-Zustände;
+- Tastaturbedienung, ausreichender Kontrast, sichtbarer Fokus und reduzierte
+  Bewegung;
+- vollständige Leer-, Lade-, Fehler-, Erfolgs- und Freigabezustände.
+
+**H. Persönliches Profil und Junior-Modus**
+
+- Setup und Einstellungen für freiwillige persönliche Angaben einschließlich
+  Geburtsdatum/Geburtstag;
+- verschlüsselte, lokale und nutzerkontrollierte Verwaltung der Profilwerte;
+- vertrauensbasierte Altersangabe und Junior-Modus mit technisch geschützten
+  Kerneinstellungen;
+- nur erforderliche, zweckgebundene Profilinformationen im jeweiligen
+  Agenten- oder Modellkontext;
+- Vertrauenspersonen-/Elternfunktionen nur im rechtlich geprüften Umfang.
+
+Die Detailanforderungen zu diesen Bereichen stehen in den bestehenden
+Abschnitten 1–10, 15–19, 21–22, 26–28, 30–31 und 35–48. Abschnitt 52 stellt
+sie als gemeinsamen Funktionskatalog dar.
+
+### 51.2 Trinity Personal 2.x – vertiefte persönliche Produktivität
+
+Personal 2.x erweitert ein bereits stabiles Personal 1.0. Diese Funktionen
+sind keine Voraussetzung dafür, dass Personal 1.0 ein vollständiges Produkt
+ist:
+
+- weitergehende Integrationen in Kalender, E-Mail und externe
+  Produktivitätsdienste, einschließlich Gmail/Daily Briefing;
+- umfassendere mehrstufige, app-übergreifende Automatisierungen;
+- mobile Begleitoberfläche und geräteübergreifende Kontextübergabe;
+- kontrollierte persönliche Synchronisierung zwischen mehreren eigenen
+  Geräten, sofern Datenhoheit und Verschlüsselung geklärt sind;
+- weiterentwickelte proaktive und vorausschauende Tageskontexte;
+- erweiterte persönliche Szenarien und ein transparent begrenztes
+  Digital-Twin-Konzept;
+- vertiefte Personalisierung von Arbeitsstil, Darstellung und Verhalten;
+- Deep-Work-Funktionen und optionale weitere Interaktionsformen;
+- kuratierter Personal-Marketplace für deklarative Skills, Layouts,
+  Stimmen und Agentenprofile nach Sicherheitsprüfung;
+- erweiterte visuelle Builder-Funktionen und optionale Hand-/Blicksteuerung,
+  sofern Bedienbarkeit und Hardwareunterstützung nachgewiesen sind.
+
+Sensible Emotionserkennung, automatische Ableitung psychologischer Zustände
+oder weitreichende Persönlichkeitsprofile sind nicht automatisch Teil von
+Personal 2.x. Sie benötigen eine gesonderte Nutzen-, Datenschutz- und
+Risikoentscheidung und dürfen keine Diagnose oder manipulative Steuerung
+sein.
+
+### 51.3 Trinity Ecosystem – organisations- und geräteübergreifende Ebene
+
+Das Ecosystem verbindet eigenständige persönliche Instanzen mit weiteren
+Nutzern, Organisationen und Geräten. Es ist eine spätere Produktstufe und
+setzt eine stabile Personal-Basis voraus.
+
+Dazu gehören:
+
+- Trinity Work als organisationsgebundener Kontext innerhalb der
+  persönlichen Instanz;
+- gesicherte Verbindung persönlicher Instanzen mit Organisationen über
+  Identity, Work Endpoint und explizite Verbindungsfreigaben;
+- strikte Trennung von privatem Memory und Organisationsdaten;
+- Trinity Enterprise mit Organisation, Departments, Teams, Overseern,
+  freien Organisationsagenten und zentralen Workflows;
+- Mandantentrennung, zentrale Policies, Audit, Observability und
+  Administrationsfunktionen;
+- Federation zwischen unabhängigen persönlichen Instanzen oder
+  Organisationen;
+- Trinity Distributed und die Verwaltung vorhandener Rechen- und
+  Nutzungsgeräte;
+- spätere Hub- und Hardwarekonzepte, erst nach gesonderter Freigabe.
+
+Government und sicherheitskritische Behördenanwendungen bleiben außerhalb
+dieser Stufe und benötigen eine eigenständige Produkt-, Sicherheits- und
+Rechtsspezifikation.
+
+### 51.4 Klare Abgrenzung der Produktstufen
+
+- Personal 1.0 muss ohne Ecosystem, Marketplace, Hardware oder
+  Organisationsverbindung vollständig nutzbar sein.
+- Personal 2.x darf Personal 1.0 erweitern, aber die lokale Grundnutzung
+  nicht künstlich von einem Online-Dienst abhängig machen.
+- Ecosystem-Funktionen dürfen keine privaten Datenrechte aus Personal
+  übernehmen oder erweitern.
+- Eine spätere Produktstufe darf nicht als bereits vorhandene Funktion
+  dargestellt werden.
+- Jede Funktion erhält sowohl einen **Ziel-Lieferumfang** als auch einen
+  **Ist-Status**. Diese beiden Angaben dürfen nicht verwechselt werden.
+
+### 51.5 Nutzerentscheidung vom 24.11.2026: Junior-Modus und Wallet
+
+Für diesen v6.1-Arbeitsentwurf ist die Umfangsfrage entschieden:
+
+- **Junior-Modus:** bleibt Bestandteil von Personal 1.0. Er wird zunächst
+  vertrauensbasiert über die im Setup bzw. in den Einstellungen gemachte
+  Altersangabe umgesetzt. Geburtsdatum und weitere freiwillige Profildaten
+  müssen besonders geschützt und nutzerkontrolliert sein. Die konkrete
+  Einwilligungs- und Elternlogik bleibt vor Veröffentlichung rechtlich und
+  fachlich zu prüfen.
+- **Wallet:** wird aus Personal 1.0 zurückgestellt. Es ist weder ein
+  1.0-Abnahmekriterium noch eine Voraussetzung für kostenpflichtige
+  Providerdienste. Eine spätere Produktstufe wird erst nach externer Rechts-
+  und Sicherheitsprüfung sowie einer neuen Produktentscheidung festgelegt.
+
+Diese Klarstellung ändert die bestehende, freigegebene v6.0 nicht
+rückwirkend. Sie ist eine Änderung des v6.1-Arbeitsentwurfs und wird erst
+mit dessen ausdrücklicher Freigabe zur neuen verbindlichen Produktvorgabe.
+
+## 52. Konsolidierter Funktionskatalog und Quellen der Wahrheit
+
+Die folgende Tabelle ist die zentrale Produktübersicht. Sie führt die
+Funktionen zusammen, ersetzt aber nicht die detaillierten Sicherheits- und
+Architekturregeln der jeweils genannten Abschnitte.
+
+| Produktbereich | Personal 1.0 | Personal 2.x | Ecosystem | Maßgebliche Detailabschnitte |
+|---|---|---|---|---|
+| Assistant und Chat | Hauptagent, Chat, Sitzungen, Kontext, ehrliche Antworten | erweiterte Personalisierung und Interaktion | Personal-Agent-Endpunkte im Work-Kontext | 1, 3, 8, 15, 35 |
+| Voice | optionale lokale STT/TTS | weitere Stimmen und Interaktionsformen | organisationsgebundene Voice-Policies | 4.2, 7.3, 11.3 |
+| Memory | Fakten, Herkunft, Datenklasse, Gültigkeit, Verlauf, Löschen | erweiterte Muster und Personalisierung | Memory Federation und Organisationsräume | 18, 20, 36, 37, 44 |
+| Knowledge | Dokumentimport, Index, Suche, Graph, Quellen | zusätzliche Connectoren und Wissensquellen | organisationsweite Wissensräume | 36, 40, 43, 46.5 |
+| Context | Personal-Kontext und persönliche Lebensbereiche | erweiterte persönliche Arbeitskontexte | Work Context und Organisationskontexte | 15–18, 20, 37 |
+| Ziele und Workspace | Ziele, Projekte, Aufgaben, Routinen, Entscheidungen, Lernen | erweiterte Planung und Zeit-/Kalenderintegration | organisationsweite Tasks und Workflows | 17, 39, 41, 42, 43 |
+| Agenten | Agent Registry, Contracts, Berechtigungen, Laufprotokoll | erweiterte Agentenprofile und kuratierte Profile | Department Overseer und freie Organisationsagenten | 19, 27, 28 |
+| Automation | freigegebene Workflows, Inbox, Operations Center | app-übergreifende Automatisierung und zusätzliche Trigger | organisationsweite Workflow Engine | 3, 17, 27, 28, 46.4 |
+| Capture und Suche | Global Capture und Unified Search | tiefe App- und Geräteübergabe | organisationsweite Suche gemäß Policies | 46.2, 46.3, 53 |
+| Aktionskontrolle | Action Preview, Freigaben, Undo wo zuverlässig möglich | erweiterte wiederherstellbare Aktionen | organisationsübergreifende Freigaben | 2, 3, 18, 30, 46.6 |
+| Modelle und Provider | lokale, gemischte und Cloud-Nutzung; Key-Slots; Routing | erweiterte Modellwahl und Synchronisierung von Einstellungen | zentrale Organisations-Provider und Policies | 1.1, 4.2–4.5, 19 |
+| Betriebssystem- und App-Zugriff | vorhandene Datei-, Browser- und Windows-Adapter | tiefere Integrationen und cross-app Automationen | kontrollierte Unternehmensintegrationen | 5.5, 11.1, 11.5 |
+| Health und Recovery | Statusübersicht, Diagnose, Backup, Wiederherstellung, Updates | erweiterte Geräte- und Fernzustandsansicht | Plattformbetrieb und Enterprise Observability | 27.5–27.7, 30, 44, 46.7 |
+| Builder und UI | Builder, HUD, Panels, Themes, Suche, Capture | erweiterte visuelle Erstellung und Bedienformen | Personal-/Enterprise-Dashboards | 14, 21, 22, 31, 47, 48 |
+| Datenschutz und Kontrolle | Datenschleuse, Policy Engine, Audit, Rechte, Export/Löschung | mehr persönliche Geräte und Connector-Freigaben | Tenant-Isolation, Federation und Enterprise Audit | 2, 3, 4.4–4.5, 18, 20, 30, 44 |
+| Persönliches Profil und Junior | freiwillige, geschützte Profilangaben; vertrauensbasierte Altersangabe; Junior-Modus | erweiterte Profilkontexte nach gesonderter Entscheidung | organisationsgebundene Profilattribute nur mit klarer Trennung | 8.4, 27.1, 35–37 |
+| Wallet und Zahlungen | nicht enthalten; keine autonomen Zahlungen | nicht automatisch eingeplant; erst nach externer Rechts-/Sicherheitsprüfung und neuer Entscheidung | keine automatische Übernahme | 4.6, 5.6, 7.1 |
+| Marketplace | nicht erforderlich für 1.0 | kuratierter Personal-Marketplace | private Enterprise-Kataloge | 5, 10 |
+| E-Mail und Kalender | nicht Bestandteil des Mindestumfangs | Gmail, Kalender und Daily Briefing | Organisationskalender und Enterprise-Connectoren | 7.3, 11.2, 31 |
+| Geräte und Distributed | einzelner PC bzw. definierter Portable-Betrieb | persönliche mobile Begleitgeräte | Distributed Nodes, Mini-PCs, Server und spätere Hardware | 2, 11.4–11.5, 23 |
+| Work und Federation | keine vollständige Organisationsverbindung erforderlich | persönliche Kontextorganisation kann vertieft werden | Work Endpoint, Enterprise und Federation | 15–20, 23–24 |
+
+### 52.1 Regeln gegen Funktionsdopplungen
+
+Für jede Funktion gilt eine kanonische Quelle der Wahrheit:
+
+- **Aufgabenstatus:** Task-/Workflow-Engine; Operations Center zeigt den
+  Status nur an und steuert über deren definierte Schnittstelle.
+- **Freigaben:** eine zentrale Inbox und das festgelegte Freigabemodell;
+  Panels dürfen keine eigene Freigabelogik erfinden.
+- **Suche:** ein gemeinsamer Suchzugang zu den vorhandenen, jeweils
+  zugriffsgeprüften Indizes; Unified Search erzeugt keinen zweiten
+  unabhängigen Suchindex ohne Architekturentscheidung.
+- **Memory:** bestehender Memory-/Fact-Datensatz und dessen Metadaten;
+  Timeline, Provenance und Graph verwenden diese Quellen, statt Fakten
+  redundant zu speichern.
+- **Quellenbelege:** tatsächliche Dokument-, Memory-, Web- oder Tool-Quellen;
+  keine generierten Pseudo-Belege.
+- **Systemzustand:** die jeweiligen Dienst- und Komponentenstatusquellen;
+  System Health aggregiert sie und erfindet keinen eigenen Status.
+- **Berechtigungen:** Policy Engine und Datenschleuse; UI-Elemente dürfen
+  Rechte nicht eigenständig vergeben.
+- **Design:** gemeinsame Tokens und Komponentenbibliothek; keine getrennten
+  Komponentenvarianten je Panel ohne begründete Ausnahme.
+
+Wird dieselbe Information in mehreren Bereichen angezeigt, muss sie aus
+derselben Quelle stammen und dieselbe Aktualität sowie dieselben Rechte
+verwenden.
+
+## 53. Verbindliche Informationsarchitektur der Personal-Oberfläche
+
+### 53.1 Navigationsmodell
+
+Die Oberfläche erhält eine kleine Zahl klarer Hauptbereiche. Bestehende
+Panels werden diesen Bereichen zugeordnet, statt jedes Panel als
+gleichwertigen Hauptnavigationseintrag zu behandeln.
+
+Vorgeschlagene Hauptnavigation:
+
+1. **Home:** persönliche Übersicht und relevante nächste Schritte.
+2. **Assistant:** Hauptgespräch, Voice und Interaktion mit Trinity.
+3. **Workspace:** Projekte, Ziele, Aufgaben, Entscheidungen und Lernen.
+4. **Knowledge:** Memory, Wissenszentrale, Quellen, Timeline und
+   Zusammenhänge.
+5. **Agents:** Agentenverwaltung, Agentenprofile und Operations Center.
+6. **Automations:** Workflows, Auslöser, Regeln und Zeitpläne.
+7. **Builder:** visuelle Erstellung und Konfiguration.
+8. **System:** Modelle, Integrationen, Ressourcen, Datenschutz, Datenverwaltung,
+   Backup, Updates und Diagnose.
+
+Diese Einteilung ist ein Produktvorschlag. Die vorhandenen technischen
+Panel-IDs und Schnittstellen bleiben bei der Umordnung erhalten, sofern
+keine gesonderte Migration freigegeben wurde.
+
+### 53.2 Globale Elemente
+
+**Topbar:**
+
+- aktueller Kontext und gegebenenfalls aktiver Lebensbereich;
+- zentrale Suche/Befehlspalette;
+- Zugriff auf Global Capture;
+- Inbox-/Hinweisindikator mit Anzahl tatsächlich offener Vorgänge;
+- kompakter System-/Provider-Status, sofern relevant;
+- Zugang zu globalen Einstellungen bzw. Nutzerfunktionen.
+
+**Linke Navigation:**
+
+- Hauptbereiche und deren aktive Auswahl;
+- klar unterscheidbare aktive, nicht verfügbare und nur geplante Bereiche;
+- keine dekorativen Statuspunkte ohne reale Bedeutung.
+
+**Rechte Kontextleiste:**
+
+- Informationen zum aktuellen Objekt oder Auftrag;
+- aktiver Kontext und relevante Memory-/Quellenhinweise;
+- beteiligte Agenten, Aufgabe und Status;
+- Berechtigungen und relevante technische Details, soweit der Nutzer
+  berechtigt ist;
+- einklappbar, damit der zentrale Arbeitsbereich bei Bedarf mehr Platz hat.
+
+**Global Capture:**
+
+- als kompakter, schneller Einstieg verfügbar;
+- speichert standardmäßig keine Inhalte ohne die für den Vorgang notwendige
+  Entscheidung;
+- kann eine Notiz, Aufgabe, Frage oder Dateiübergabe vorbereiten;
+- zeigt vor der Übernahme Zielbereich und erkannte Art an.
+
+**Inbox:**
+
+- genau eine zentrale Quelle für Freigaben und notwendige Rückfragen;
+- keine separaten, voneinander abweichenden Freigabelisten je Panel;
+- jede Karte verlinkt zum Ursprungsauftrag und zeigt Folgen sowie Ablauf,
+  soweit vorhanden.
+
+### 53.3 Definition der Hauptbereiche
+
+**Home**
+
+Zeigt nur Informationen, die dem Nutzer bei der Orientierung und Auswahl
+seiner nächsten Handlung helfen:
+
+- Tageskontext bzw. vom Nutzer freigegebene Zusammenfassung;
+- wichtige offene Aufgaben und anstehende Fristen;
+- wartende Freigaben und blockierte Aufträge;
+- relevante neue Ergebnisse und Hinweise;
+- letzte wichtige Änderungen;
+- Systemwarnungen nur bei tatsächlichem Handlungsbedarf;
+- Schnellzugriff auf Capture und häufige Aktionen.
+
+Home ist kein KPI-Dashboard. Tokenverbrauch, Anzahl von Agenten oder
+Nachrichten werden nicht als Produktivität dargestellt.
+
+**Assistant**
+
+- zentraler Gesprächsbereich mit gut sichtbarer Eingabe;
+- Chatverlauf und Sitzungskontext;
+- Dateianhänge und unterstützte Eingabearten;
+- optionaler Voice-Zugang;
+- dezente Anzeige des aktiven Personal-/Work-Kontexts und des
+  Ausführungsmodus;
+- Quellen-/Grundlagenzugriff bei entsprechend belegten Antworten;
+- keine technische Statuswand neben jeder Antwort.
+
+**Workspace**
+
+- Projekte, Ziele, Teilziele und Aufgaben;
+- Fristen, Abhängigkeiten, Routinen und Blockaden;
+- Entscheidungsakten und deren Prüftermine;
+- Lernziele und Lernfortschritt;
+- Filter und Ansichten nach Projekt, Lebensbereich, Status und Zeitraum;
+- ein Objekt kann aus Chat oder Capture erstellt und von dort wieder
+  aufgerufen werden.
+
+**Knowledge**
+
+- Memory-Fakten mit Herkunft, Status und Datenklasse;
+- Wissenszentrale und freigegebene Dokumentquellen;
+- Suche mit Quellenangaben und Aktualitätsstatus;
+- Timeline und Versionen freigegebener Objekte;
+- Wissensgraph bzw. Zusammenhänge mit sichtbarer Grundlage;
+- Korrektur, Bestätigung, Widerruf und Löschung am Ursprungsobjekt.
+
+**Agents**
+
+- Agentenliste mit Rolle, Zweck, Modell, Berechtigungen und Status;
+- Agent Contract, Version und Datenzugriffe;
+- Agentenlauf mit tatsächlichem Ergebnis und Abnahmestatus;
+- Operations Center für Aufgaben, Schritte, Wiederholungen und Fehler;
+- technische Traces aufklappbar, nicht als Standardansicht;
+- direkte Verbindung zur zentralen Inbox für notwendige Freigaben.
+
+**Automations**
+
+- Workflows, definierte Trigger, Bedingungen und Aktionen;
+- Zeitpläne und Ausführungsregeln;
+- Status, Laufhistorie, Fehler und letzte erfolgreiche Ausführung;
+- Berechtigungen, externe Verbindungen und mögliche Kosten vor Aktivierung;
+- Test-/Probelauf, sofern eine sichere Simulation möglich ist;
+- Workflow-Aktivierung und Änderung bleiben kontrollierbar.
+
+**Builder**
+
+- bestehender Blueprint-/Builder-Ansatz bleibt Grundlage;
+- Komponenten und Verbindungen werden nachvollziehbar dargestellt;
+- Auswahl im Canvas und Eingaben dürfen sich nicht ungewollt gegenseitig
+  zurücksetzen;
+- keine Pflicht, jede Systeminformation räumlich zu visualisieren;
+- 3D-/Spielwelt-Visualisierung bleibt ein optionaler späterer Darstellungs-
+  bereich und ersetzt weder die funktionale Liste noch das Dashboard.
+
+**System**
+
+- Modelle, Provider und Routing;
+- Integrationen und Dateifreigaben;
+- System Health und Diagnose;
+- Datenschutz, Berechtigungen und Datenübersicht;
+- Backup, Export und Wiederherstellung;
+- Updates, Version, Lizenz und Hilfe;
+- Erscheinungsbild, Bedienung und globale Einstellungen.
+
+### 53.4 Dichte und Fensteraufteilung
+
+Der mittlere Arbeitsbereich bleibt die Hauptfläche. Als Ausgangspunkt gilt
+die bestehende Werkbank-Aufteilung mit ungefähr 15 % linker Navigation,
+70 % zentralem Arbeitsbereich und 15 % rechter Kontextleiste. Das sind
+Richtwerte, keine starren Prozentwerte; tatsächliche Breite, Mindestbreite
+und Einklappverhalten richten sich nach Fenstergröße und Inhalt.
+
+- Bei breiten Fenstern bleiben beide Seitenleisten verfügbar.
+- Bei mittleren Fenstern wird die rechte Kontextleiste einklappbar.
+- Bei schmalen Fenstern wird die linke Navigation komprimiert und der
+  Arbeitsbereich priorisiert.
+- Primäre Aktionen und Eingaben dürfen nicht abgeschnitten werden.
+- Der Nutzer kann zwischen Normal-, Fokus-, Kompakt-, Build- und
+  Monitoring-Ansicht wechseln.
+- Eine Layoutänderung darf keine ungespeicherten Eingaben oder laufenden
+  Auswahlen verwerfen.
+
+### 53.5 Einheitliche Navigations- und Bedienregeln
+
+- Ctrl+K bzw. die konfigurierte globale Tastenkombination öffnet die
+  Befehlspalette.
+- Suche und Befehlspalette bieten eine gemeinsame Oberfläche, aber klar
+  unterscheidbare Ergebnisarten: Navigation, Aktion, Objekt und Dokument.
+- Escape schließt den aktiven Dialog bzw. die Palette und stellt den Fokus
+  sinnvoll wieder her.
+- Jede Aktion ist per Maus und, sofern sinnvoll, per Tastatur erreichbar.
+- Kontextwechsel werden sichtbar angezeigt und während inkompatibler
+  laufender Aktionen kontrolliert behandelt.
+- Panels dürfen keine zweite Navigation für dieselben Funktionen erfinden.
+
+## 54. Einheitlicher Arbeits- und Informationsfluss
+
+### 54.1 End-to-End-Ablauf
+
+Trinity verwendet für persönliche Aufgaben einen gemeinsamen Ablauf. Nicht
+jede Anfrage muss alle Stufen durchlaufen; bei einfachen Fragen wird direkt
+geantwortet.
+
+1. **Erfassen:** Chat, Voice, Global Capture, Datei, Link oder unterstützte
+   Anwendung.
+2. **Einordnen:** Anliegen, aktiver Kontext, Lebensbereich, Datenklasse und
+   gewünschte Ergebnisart bestimmen. Bei relevanter Unsicherheit nachfragen.
+3. **Strukturieren:** Information als Antwort, Notiz, Fakt, Dokument,
+   Aufgabe, Ziel, Entscheidung oder Projektobjekt behandeln. Keine
+   automatische dauerhafte Speicherung ohne passende Freigabe.
+4. **Planen:** bei komplexen Aufgaben Ziel, Schritte, Abhängigkeiten,
+   Ressourcen, Risiken, Akzeptanzkriterien und notwendige Freigaben
+   vorbereiten.
+5. **Ausführen:** geeigneten Agenten, Modell und Tools nur innerhalb der
+   freigegebenen Rechte einsetzen.
+6. **Prüfen:** tatsächliche Ergebnisse anhand der Akzeptanzkriterien prüfen.
+   Action Preview und Nutzerfreigabe bleiben für relevante Aktionen Pflicht.
+7. **Abschließen und lernen:** Ergebnis, Fehler und offene Punkte zeigen;
+   Memory oder Verlauf nur nach den bestehenden Daten- und Speicherregeln
+   aktualisieren.
+
+### 54.2 Eine sichtbare Trennung zwischen Denken, Vorbereiten und Handeln
+
+Die Oberfläche muss erkennen lassen, ob Trinity:
+
+- eine Information oder Antwort liefert;
+- eine Analyse bzw. einen Vorschlag erstellt;
+- einen konkreten Plan vorbereitet;
+- auf eine Freigabe wartet;
+- eine Aktion ausführt;
+- ein Ergebnis prüft;
+- eine Aufgabe erfolgreich, teilweise oder nicht erfolgreich abgeschlossen hat.
+
+Die Formulierung „erledigt“ darf erst erscheinen, wenn die reale Aktion und
+gegebenenfalls die Abnahmekriterien erfolgreich bestätigt wurden.
+
+### 54.3 Kontinuität und Wiederaufnahme
+
+Bei längeren Aufgaben bleiben Auftrag, Fortschritt, Ergebnisse, offene
+Fragen und Abhängigkeiten erhalten. Nach einem Neustart muss Trinity
+zwischen tatsächlich fortsetzbaren und nicht fortsetzbaren Vorgängen
+unterscheiden.
+
+Eine Fortsetzung darf keine externen Aktionen doppelt ausführen. Vor einer
+Wiederholung wird geprüft, ob der vorige Schritt bereits wirksam geworden
+ist oder ein idempotenter Wiederholungsweg existiert.
+
+### 54.4 Fehler- und Abbruchverhalten
+
+- Fehlgeschlagene Teilschritte bleiben sichtbar.
+- Nicht betroffene Teilschritte werden nicht unnötig wiederholt.
+- Der Nutzer erhält Ursache, Auswirkung und mögliche sichere nächste
+  Schritte.
+- Teilweise erledigte Aufgaben werden nicht als vollständig abgeschlossen
+  dargestellt.
+- Wiederaufnahme, Rücknahme und erneuter Versuch verwenden definierte
+  Zustandsübergänge und erhalten die bisherige Historie.
+
+## 55. Verbindliche Design- und Komponentenarchitektur
+
+### 55.1 Gestalterische Identität
+
+Trinity verwendet eine eigenständige Designsprache mit dem Charakter einer
+hochwertigen technischen Workstation: präzise, ruhig, dunkel, klar und
+funktional. Die Oberfläche darf futuristische Elemente enthalten, soll
+aber nicht wie ein Science-Fiction-Spiel, ein beliebiges Admin-Dashboard
+oder eine automatisch generierte KI-Oberfläche wirken.
+
+Das Design verbindet:
+
+- die technische Präzision einer professionellen Desktop-Anwendung;
+- die Übersicht und Informationsdichte einer hochwertigen Workstation;
+- die ruhige, persönliche Bedienbarkeit eines täglichen Assistenten;
+- wenige, gezielte visuelle Merkmale, die Trinity wiedererkennbar machen.
+
+### 55.2 Verbindliche Vermeidung generischer KI-Optik
+
+Unzulässig als pauschaler Stil:
+
+- zufällige blau-violette oder mehrfarbige Verläufe auf jeder Fläche;
+- Glassmorphism, unscharfe Glasflächen und Transparenz als Standard;
+- Neonrahmen oder Glow-Effekte um gewöhnliche Texte und Controls;
+- überdimensionierte dekorative KI-Kugeln ohne Informationsfunktion;
+- Karten für jeden einzelnen Textblock und verschachtelte Card-in-Card-
+  Layouts;
+- riesige Überschriften, künstlich leere Flächen und bedeutungslose
+  Dashboard-Kennzahlen;
+- überall pillenförmige Buttons und übertriebene Rundungen;
+- Emoji-Mischungen oder uneinheitliche Icon-Stile in der Produktoberfläche;
+- permanente Partikel-, Puls- oder Hintergrundanimationen;
+- erfundene Aktivitätsanzeigen, Fake-Ladebalken oder Status, die keine
+  reale Systemquelle besitzen.
+
+Dekorative Elemente sind nur zulässig, wenn sie die Markenidentität
+unterstützen, ohne Orientierung, Lesbarkeit oder Leistung zu beeinträchtigen.
+
+### 55.3 Farben und Theme-System
+
+Die bereits festgelegten Theme-Entscheidungen bleiben Ausgangspunkt:
+
+- **Nocturne:** Standard-Theme mit kühlen, dunklen Oberflächen und
+  zurückhaltendem Blau-Lila-Akzent gemäß Abschnitt 22.
+- **Titanium Copper:** weiterhin auswählbares Theme mit neutralen,
+  dunklen Oberflächen, warmem Off-White und kontrolliertem Copper-Akzent.
+- Weitere bereits vorhandene Theme-Presets bleiben erhalten, sofern sie
+  die Kontrast- und Statusregeln erfüllen.
+
+Alle Themes verwenden gemeinsame semantische Design-Tokens. Mindestens
+getrennt werden:
+
+- Hintergrund der Anwendung;
+- primäre Arbeitsfläche;
+- sekundäre bzw. erhöhte Oberfläche;
+- Dialog-/Overlay-Oberfläche;
+- Primärtext, Sekundärtext und deaktivierter Text;
+- neutrale Trennlinien und Rahmen;
+- primärer Akzent und Fokusindikator;
+- Erfolg, Warnung, Fehler und Information.
+
+Die in Abschnitt 22 definierten Nocturne-Farbwerte sind die Ausgangsbasis.
+Änderungen werden zentral über Tokens vorgenommen und nicht durch lokale
+Einzelfarben in Panels. Akzentflächen bleiben selten; Akzentfarbe dient
+primär Fokus, Auswahl, Links und klarer Hauptaktion. Statusfarben dürfen
+nur reale Zustände kennzeichnen und müssen zusätzlich durch Text oder
+Icon verständlich bleiben.
+
+### 55.4 Typografie
+
+- Inter ist die primäre UI-Schrift.
+- Geist Mono wird für Modell-IDs, technische Kennungen, Pfade, Code,
+  Zeit-/Messwerte und andere Daten mit monospaced Bedarf eingesetzt.
+- Überschriften sind klar, aber nicht überdimensioniert; Gewicht 500 ist
+  der Standard, stärkere Gewichte nur für echte Hierarchie.
+- Fließtext bleibt gut lesbar und kompakt.
+- Sekundäre Informationen werden durch Farbe und Gewicht, nicht durch
+  unnötig kleine Schrift, zurückgenommen.
+- Zahlen und technische Werte müssen stabil ausgerichtet und gut vergleichbar
+  sein.
+- Schriftgröße und Skalierung dürfen bei Windows-Display-Skalierung nicht
+  zu abgeschnittenen oder überlappenden Elementen führen.
+
+### 55.5 Raster, Abstände und Geometrie
+
+- Einheitliche 4-px-Grundeinheit; der visuelle Rhythmus verwendet bevorzugt
+  8-px-Schritte.
+- Zulässige zentrale Abstände: 4, 8, 12, 16, 24, 32 und 40 px.
+- Controls, Panels und Dialoge verwenden eine begrenzte, wiederkehrende
+  Radius-Skala. Keine zufällige Mischung von Rundungen.
+- Rahmen sind dünn und kontrastarm; sie trennen Inhalte, ohne jedes Element
+  einzeln einzuschließen.
+- Schatten dienen nur zur räumlichen Staffelung von Dialogen und
+  tatsächlich erhöhten Oberflächen.
+- Innenabstände und Ausrichtungen sind innerhalb gleicher Komponententypen
+  identisch.
+- Breiten und Mindestgrößen müssen über Tokens bzw. Layoutregeln steuerbar
+  sein, nicht durch verstreute Einzelwerte je Panel.
+
+### 55.6 Komponentenbibliothek
+
+Vor dem endgültigen Design-Freeze wird eine gemeinsame Komponentenbibliothek
+festgelegt und in allen Hauptbereichen verwendet. Sie umfasst mindestens:
+
+- Buttons: Primary, Secondary, Tertiary/Ghost und Destructive;
+- Textfelder, Suchfelder, mehrzeilige Eingaben und Auswahlfelder;
+- Checkboxen, Schalter, Radio- und Segmentauswahl;
+- Tabs, Navigationseinträge und Breadcrumbs, wo sinnvoll;
+- Dialoge, Popover, Menüs und Bestätigungsansichten;
+- Status-Badges, Inline-Hinweise und Benachrichtigungen;
+- Tabellen, Listen, Filter, Sortierung und leere Zustände;
+- Fortschritt, Ladeanzeige, Skeleton und Prozessschritte;
+- Datei-/Quellenzeilen, Agenten-/Task-Zeilen und Aktivitätsereignisse;
+- Karten nur für eigenständige, sinnvoll gruppierte Objekte;
+- Diagramme nur für Daten, bei denen eine visuelle Darstellung einen
+  tatsächlichen Erkenntnisgewinn liefert.
+
+Jede Komponente besitzt dokumentierte Varianten, Größen, Zustände und
+Tastaturverhalten. Ein Panel darf keine eigene abweichende Button- oder
+Formularsprache entwickeln.
+
+### 55.7 Icons und visuelle Signale
+
+- Eine einzige Icon-Familie mit konsistenter Linienführung und Strichstärke.
+- Wiederkehrende Funktionen behalten dieselben Icons und Bezeichnungen.
+- Icons erhalten verständliche Tooltips bzw. zugängliche Namen, wenn ihre
+  Bedeutung nicht eindeutig ist.
+- Emoji sind keine regulären UI-Icons.
+- Status wird nie ausschließlich durch Farbe signalisiert.
+- Symbole für Agenten, Dateien, Modelle und Verbindungen müssen klar
+  unterscheidbar sein.
+
+### 55.8 Animation und Bewegung
+
+- Animationen unterstützen Zustandswechsel, Orientierung oder Rückmeldung.
+- Kurze Übergänge sind Standard; lange oder permanente Bewegungen sind
+  Ausnahme.
+- Keine Animation darf auf eine nicht vorhandene Aktion oder Aktivität
+  hinweisen.
+- Ladeanimationen sind an einen realen laufenden Vorgang gebunden.
+- Systemoption „Bewegung reduzieren“ wird vollständig respektiert.
+- Animationen dürfen Chat-Eingabe, Navigation und Bedienreaktion nicht
+  verzögern.
+
+### 55.9 Trinity Core
+
+Der Trinity Core bleibt ein dezentes Wiedererkennungsmerkmal und eine
+Visualisierung realer Systemzustände. Er ist kein dekorativer Ersatz für
+Statusinformationen und keine ständig aktive Bildschirmattraktion.
+
+- Ruhe: nahezu statische, zurückhaltende Darstellung;
+- Zuhören: dezente Reaktion auf tatsächliche Audioaktivität;
+- Denken: kurze, subtile Zustandsänderung während einer realen Verarbeitung;
+- Agentenarbeit: nur tatsächlich aktive Verbindungen werden visualisiert;
+- Freigabe: klarer Hinweis auf die offene Entscheidung und Verknüpfung zur
+  Inbox;
+- Fehler: eindeutiger, ruhiger Statuswechsel mit Handlungsoption;
+- Standby/Schlafen: Bewegung wird minimiert oder gestoppt.
+
+Die Core-Visualisierung muss bei deaktivierter Animation weiterhin alle
+wichtigen Zustände textlich zugänglich machen.
+
+### 55.10 Visuelle Dichte und Informationshierarchie
+
+- Primäraktionen sind sofort erkennbar; sekundäre Aktionen sind sichtbar,
+  aber weniger dominant.
+- Technische Details werden bei Bedarf eingeblendet oder aufgeklappt.
+- Standardansichten konzentrieren sich auf Aufgabe, Status, Ergebnis und
+  nächsten sinnvollen Schritt.
+- Dichte Tabellen sind in System-, Agenten- und Diagnosebereichen erlaubt,
+  nicht als Standard für Home oder Assistant.
+- Eine Seite hat eine klare Hauptaufgabe und nicht mehrere konkurrierende
+  visuelle Schwerpunkte.
+- Leerraum dient der Gruppierung und Lesbarkeit; er ist kein Selbstzweck.
+
+## 56. Visuelle und funktionale Abnahme pro Hauptbereich
+
+### 56.1 Home und Assistant
+
+- Die Hauptaufgabe ist ohne Erklärung erkennbar.
+- Chat-Eingabe und Antwort haben die höchste Priorität.
+- Kontext und Providerinformationen sind zugänglich, aber nicht dominant.
+- Quellen, Anhänge und laufende Aufgaben sind klar auffindbar.
+- Home enthält keine erfundenen oder bedeutungslosen Kennzahlen.
+
+### 56.2 Workspace und Knowledge
+
+- Projekte, Aufgaben, Fakten und Dokumente sind visuell unterscheidbar.
+- Jeder Datensatz zeigt seinen relevanten Status und seine Herkunft.
+- Filter und Sortierung sind konsistent.
+- Aktionen zum Ändern und Löschen sind vom bloßen Öffnen getrennt.
+- Kontext- und Datenklasseninformationen bleiben sichtbar, wo sie für
+  Datenschutz oder Verständnis relevant sind.
+
+### 56.3 Agents, Automations und Operations Center
+
+- Agentenidentität, Aufgabe, Berechtigung und Zustand sind erkennbar.
+- Laufende und abgeschlossene Aufgaben sind unterscheidbar.
+- Pause, Abbruch, Wiederholung und Freigabe werden nur angeboten, wenn sie
+  im tatsächlichen Zustand verfügbar sind.
+- Ergebnisqualität ist von bloßer Laufaktivität getrennt.
+- Technische Traces bleiben verfügbar, dominieren aber nicht die
+  Standardansicht.
+
+### 56.4 System, Privacy und Recovery
+
+- Systemstatus ist zeitlich eingeordnet und zeigt unbekannte Zustände als
+  unbekannt, nicht als gesund.
+- Datenflüsse, Berechtigungen und Schlüsselstatus sind verständlich,
+  ohne Geheimnisse preiszugeben.
+- Backup und Wiederherstellung zeigen Inhalt, Folgen, Ausschlüsse und
+  Integritätsstatus vor Bestätigung.
+- Updates zeigen Version, Änderungen, Kompatibilität und Rückkehrmöglichkeit.
+
+### 56.5 Gemeinsame UI-Zustände
+
+Jeder relevante Bereich muss die passenden Zustände vollständig abbilden:
+
+- Erststart bzw. noch nicht eingerichtet;
+- Laden und Aktualisieren;
+- Inhalt vorhanden;
+- kein Inhalt mit sinnvoller nächster Aktion;
+- Zugriff verweigert oder Berechtigung entzogen;
+- Verbindung fehlt oder ist veraltet;
+- Freigabe erforderlich;
+- blockiert mit Grund;
+- fehlgeschlagen mit sicherem nächsten Schritt;
+- abgebrochen;
+- erfolgreich abgeschlossen;
+- teilweise abgeschlossen.
+
+### 56.6 Visuelle Produktabnahme
+
+Vor dem Release Candidate werden alle Hauptbereiche im laufenden Programm
+mit repräsentativen realen Zuständen geprüft. Screenshots und visuelle
+Regressionstests ergänzen die manuelle Prüfung, ersetzen sie aber nicht.
+
+Mindestens abzunehmen sind:
+
+- alle Hauptbereiche in Nocturne und mindestens einem weiteren Theme;
+- typische breite, mittlere und schmale Fenstergrößen;
+- kleine Fensterhöhe und Windows-Skalierung;
+- Normal-, Fokus-, Kompakt-, Build- und Monitoring-Zustände;
+- Maus-, Tastatur- und Fokusverhalten;
+- Laden, Leerzustand, Freigabe, Fehler und Erfolg;
+- keine abgeschnittenen Primäraktionen, ungewollten Überläufe oder
+  horizontalen Scrollbereiche;
+- keine sichtbaren funktionslosen Controls, Mock-Daten ohne Kennzeichnung
+  oder Fake-Statusanzeigen.
+
+## 57. Produktreife, Funktions-Freeze und Release Candidate
+
+### 57.1 Trennung von Produktumfang und Implementierungsstatus
+
+Jede Funktion benötigt zwei getrennte Kennzeichnungen:
+
+1. **Zielstufe:** Personal 1.0, Personal 2.x, Ecosystem oder zurückgestellt.
+2. **Ist-Status:** IMPLEMENTIERT, PROTOTYP, GEPLANT, VISION oder
+   ZURÜCKGESTELLT gemäß Abschnitt 12.
+
+Eine Funktion wird nicht durch ihre Zuordnung zu Personal 1.0 automatisch
+als fertig erklärt. Die Kennzeichnung IMPLEMENTIERT bleibt an den tatsäch-
+lichen Nachweis gebunden.
+
+### 57.2 Funktions-Freeze
+
+Vor Beginn der abschließenden Test- und Produktreifephase:
+
+- wird der Personal-1.0-Umfang vom Nutzer ausdrücklich bestätigt;
+- werden alle Funktionen den vorhandenen Modulen zugeordnet;
+- werden Doppelungen und parallele Datenquellen entfernt oder als
+  begründete Ausnahme dokumentiert;
+- werden nicht fertige oder nicht freigegebene Bereiche deaktiviert,
+  ausgeblendet oder eindeutig als Prototyp gekennzeichnet;
+- werden keine neuen P1-Funktionen während des Release-Candidate-Laufs
+  hinzugefügt, außer zur Behebung eines Blockers;
+- werden Änderungen am Funktionsumfang versioniert und erneut abgenommen.
+
+### 57.3 Mindestkriterien für den Release Candidate
+
+Ein Personal-1.0-Release-Candidate setzt mindestens voraus:
+
+- alle bestätigten P1-Funktionen sind integriert und besitzen definierte
+  Ein-/Ausgaben, Zustände und Fehlerbehandlung;
+- es gibt keine funktionslosen sichtbaren Bedienelemente oder als produktiv
+  dargestellten Prototypen;
+- Kontext-, Datenklassen- und Berechtigungsgrenzen gelten für Chat,
+  Memory, Suche, Agenten, Tools, Exporte und Logs gleichermaßen;
+- alle ausgehenden Modellaufrufe passieren die Datenschleuse;
+- kritische Sicherheits- und Datenschutzprüfungen bestehen;
+- Setup, Neuinstallation, Update, Rückkehr, Deinstallation und
+  Wiederherstellung sind auf einer separaten Testinstallation geprüft;
+- Backup-Archive und Wiederherstellungsabläufe sind auf Integrität und
+  tatsächliche Wiederherstellbarkeit geprüft;
+- Linie S und die festgelegten Benchmark-Kriterien sind erfüllt;
+- ein frischer Fremd-PC-Test ist bestanden;
+- zwei Wochen reale Nutzung und dokumentierte Rückmeldungen liegen vor,
+  soweit dies Teil der gültigen Abnahmekriterien bleibt;
+- alle Hauptoberflächen sind visuell und funktional abgenommen;
+- Hilfe, Datenschutzinformationen, Lizenzhinweise und Support-/Diagnoseweg
+  sind konsistent und geprüft;
+- bekannte Einschränkungen und nicht unterstützte Konfigurationen sind
+  verständlich dokumentiert.
+
+### 57.4 Blocker und Nicht-Blocker
+
+**Release-Blocker:**
+
+- Datenverlust oder nicht nachvollziehbare Datenvermischung;
+- unerlaubte Datenübertragung oder Rechteausweitung;
+- Umgehung von Freigaben oder Policy Engine;
+- ungeschützte Zugangsdaten;
+- kritische Installations-, Update- oder Wiederherstellungsfehler;
+- falsche Erfolgsmeldungen bei nicht ausgeführten oder fehlgeschlagenen
+  Aktionen;
+- kritische Bedienfehler, durch die der Nutzer wichtige Sicherheits- oder
+  Datenschutzentscheidungen nicht erkennen kann;
+- ungeklärte Lizenz- oder Rechtslage für mitgelieferte Bestandteile.
+
+**Nicht automatisch Release-Blocker:**
+
+- Funktionen, die ausdrücklich Personal 2.x oder Ecosystem zugeordnet sind;
+- optionale Integrationen, die in 1.0 klar als nicht verfügbar gekennzeichnet
+  sind;
+- Komfortverbesserungen ohne Einfluss auf Sicherheit, Datenintegrität oder
+  Kernarbeitsabläufe.
+
+### 57.5 Abschlussdefinition
+
+Trinity Personal 1.0 ist erst dann fertig, wenn das gesamte bestätigte
+Kernprodukt als zusammenhängendes System funktioniert – nicht, wenn jedes
+Einzelmodul lediglich einmal geöffnet werden kann. Der Nutzer muss die
+wesentlichen Abläufe von der Erfassung bis zum geprüften Ergebnis,
+einschließlich Datenschutz, Kontrolle und Wiederherstellung, zuverlässig
+bewältigen können.
+
+## 58. Getroffene Produktentscheidungen und verbleibende Annahmen
+
+Die beiden zuvor offenen Umfangsfragen wurden am 24.11.2026 durch den
+Nutzer entschieden und sind in diesem v6.1-Arbeitsentwurf eingearbeitet.
+
+### 58.1 Junior-Modus – bestätigt für Personal 1.0
+
+- Junior-Modus bleibt Bestandteil von Personal 1.0.
+- Die Altersangabe erfolgt zunächst vertrauensbasiert über eine
+  Selbstauskunft im Setup-Assistenten und in den Einstellungen; eine
+  verpflichtende Identitätsprüfung ist nicht Teil dieses Ansatzes.
+- Geburtsdatum/Geburtstag und weitere freiwillige persönliche Angaben
+  können beim Setup und später in den Einstellungen hinterlegt werden.
+- Diese Angaben müssen lokal priorisiert, verschlüsselt, zweckgebunden und
+  durch den Nutzer einsehbar, änderbar, exportierbar und löschbar sein.
+- Die technische Selbstauskunft darf nicht als verifizierte Altersfeststellung
+  oder verifizierte elterliche Einwilligung dargestellt werden. Die konkrete
+  Umsetzung der Minderjährigen-/Elternlogik ist vor Release rechtlich und
+  fachlich zu prüfen.
+
+### 58.2 Wallet – aus Personal 1.0 zurückgestellt
+
+- Wallet, Kartenintegration und autonome Zahlungen sind keine Bestandteile
+  und keine Abnahmekriterien von Personal 1.0.
+- Die bisherige Spezifikation in Abschnitt 4.6 bleibt ausschließlich als
+  Dokumentation einer möglichen späteren Produktidee erhalten.
+- Eine spätere Einordnung in Personal 2.x oder eine andere Produktstufe ist
+  offen und setzt eine externe rechtliche und sicherheitstechnische Prüfung
+  sowie eine erneute ausdrückliche Nutzerentscheidung voraus.
+- Kostenpflichtige Dienste in 1.0 werden ausschließlich über vom Nutzer
+  kontrollierte Anbieter-/Zahlungskonten und nach den Regeln aus Abschnitt
+  5.6 genutzt. Trinity führt keine autonomen Zahlungen aus.
+
+### 58.3 Annahmen dieser Konsolidierung
+
+Bis zu einer abweichenden Nutzerentscheidung gelten für diesen Entwurf
+folgende Arbeitsannahmen:
+
+- Personal 1.0 ist zuerst das eigenständige persönliche Produkt.
+- Personal 1.0 enthält die persönlichen Kernfunktionen aus den Abschnitten
+  35–45 sowie die sechs Ergänzungen aus Abschnitt 46, sofern sie sich
+  sinnvoll in bestehende Systeme integrieren lassen.
+- Die neue Navigation aus Abschnitt 53 ist ein Strukturvorschlag; die
+  endgültige Darstellung wird an einem klickbaren Prototyp im vorhandenen
+  Frontend geprüft.
+- Personal 2.x enthält tiefere Integrationen, geräteübergreifende
+  Kontinuität, Marketplace und fortgeschrittene Personalisierung.
+- Organisations-Work, Enterprise, Federation, Distributed Computing und
+  Hardware gehören zum späteren Trinity Ecosystem.
+- Keine dieser Annahmen erlaubt Änderungen an Sicherheitsregeln,
+  Datenklassifizierung, Policy Engine, Datenschleuse oder bestehenden
+  Nutzerfreigaben.
+
+## 59. Vorrang, Konsolidierung und nächste Umsetzung
+
+### 59.1 Verhältnis zu den bestehenden Abschnitten
+
+Die Abschnitte 50–59 bilden das neue übergeordnete Produktbild und die
+vorgeschlagene Produktstufen-Zuordnung. Die detaillierten technischen,
+rechtlichen und sicherheitsrelevanten Anforderungen verbleiben in ihren
+jeweiligen Abschnitten und werden nicht durch verkürzte Tabellen ersetzt.
+
+Bei doppelter Beschreibung gilt:
+
+- Abschnitte 50–53 bestimmen Produktdefinition, Produktstufen und
+  Informationsarchitektur.
+- Abschnitte 54–56 bestimmen die bereichsübergreifenden Abläufe und die
+  visuelle bzw. funktionale Produktabnahme.
+- Abschnitte 2–6, 18–20 und 30 bleiben für Sicherheit, Rechte,
+  Datenklassifizierung, Policy Engine und Freigaben maßgeblich.
+- Abschnitte 7, 9, 12 und 33 bleiben für 1.0-Abnahme, Qualität und
+  Implementierungsstatus maßgeblich. Die in Abschnitt 58 bestätigten
+  Änderungen sind in diesem Arbeitsentwurf berücksichtigt; die freigegebene
+  v6.0 bleibt bis zur ausdrücklichen Freigabe von v6.1 unverändert.
+- `STATUS.md` bleibt die einzige maßgebliche Quelle für den tatsächlichen
+  Implementierungsstand.
+
+### 59.2 Vor Implementierung der konsolidierten Oberfläche
+
+1. Eine Bestandsaufnahme jedes P1-Bereichs gegen aktuellen Code und
+   `STATUS.md` erstellen; insbesondere Junior-Profil, verschlüsselte
+   Profildaten und Alters-/Schutzlogik als eigene Abnahmepunkte aufnehmen.
+2. Die Informationsarchitektur aus Abschnitt 53 als klickbaren Prototyp
+   auf Basis des vorhandenen Frontends umsetzen, ohne Backend-Schnittstellen
+   allein wegen des Designs umzubauen.
+3. Die Komponentenbibliothek und Design-Tokens zentral festlegen.
+4. Bestehende Panels schrittweise den neuen Hauptbereichen zuordnen und
+   dabei alle vorhandenen Funktionen sowie Tastatur-/Fokusabläufe erhalten.
+5. Die fehlenden P1-Funktionen einzeln integrieren; keine parallelen
+   Engines oder Datenquellen aufbauen. Wallet und autonome Zahlungen bleiben
+   dabei außerhalb des P1-Scopes.
+6. Visuelle und funktionale Abnahme je Hauptbereich durchführen.
+7. Erst danach den Personal-1.0-Funktions-Freeze erklären und in die
+   abschließende Produktreifephase gemäß Abschnitt 57 gehen.
+
+### 59.3 Keine automatische Umsetzungsfreigabe
+
+Die Nutzerentscheidungen vom 24.11.2026 zu Junior-Modus und Wallet sind
+inhaltlich in diesen Arbeitsentwurf eingearbeitet. Sie ändern nicht
+automatisch die bereits freigegebene v6.0 und erteilen keine eigenständige
+Implementierungsfreigabe.
+
+Diese konsolidierte Definition ist ein Arbeitsentwurf. Sie ist keine
+Freigabe, alle aufgeführten Funktionen sofort umzusetzen, keine Erlaubnis
+zum Merge nach `main` und keine Änderung an gesperrten Dateien oder
+Sicherheitskomponenten. Jeder Umsetzungsschritt benötigt weiterhin die
+Freigabe und die Arbeitsregeln aus `CLAUDE.md`.
