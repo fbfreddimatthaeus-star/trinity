@@ -119,7 +119,9 @@
   - Display zeigt das Wallet wie bisher nur bei `wallet.enabled`. `wallet.enabled` bleibt aus, Zahlungen aus. Kein Code, kein Test gelöscht.
   - Offen: Wer das Wallet früher eingeschaltet hat, erreicht das Panel nicht mehr; ausschalten über `wallet.enabled` in settings.json.
   - Tests: Electron 790/790 (`setup-wizard`, `setup-permissions`, `wallet-ui` angepasst). 5h ändert kein Backend. Die volle Backend-Suite vor diesem Commit hat das System wegen Speichermangel abgebrochen; sie steht noch aus.
-- **Nächster Schritt:** keiner im Auftrag. 59.2 Schritte 6 und 7 nur auf deine Anweisung; kein Merge nach `main`.
+- **Merge nach `main` (2026-11-25, deine Anweisung „merge committe und mach herunterfahrbar bereit“):** Fast-Forward von `main` auf den Arbeitsbranch mit diesem STATUS-Nachtrag, ohne Checkout, ohne Force-Push. Der Arbeitsordner bleibt auf `feature/hud-nocturne-v6`.
+  - Achtung: Die volle Backend-Suite nach 5c bis 5h ist noch nicht gelaufen (Speichermangel). Geprüft sind die betroffenen Backend-Testdateien und Electron 790/790.
+- **Nächster Schritt:** volle Backend-Suite laufen lassen, wenn genug RAM frei ist; bricht etwas, eigener Fix-Commit. 59.2 Schritte 6 und 7 nur auf deine Anweisung.
 
 ## Stand 2026-11-22, Ausgabegerät der Stimme
 
