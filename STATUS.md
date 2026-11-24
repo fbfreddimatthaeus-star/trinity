@@ -4,6 +4,34 @@
 >
 > **Seit 2026-11-07 ist diese Datei ein Überblick über den aktuellen Stand** (Nutzer-Anweisung). Die ausführliche Historie vom 07.09. bis 07.11. (4.900 Zeilen, mit allen Messungen und Befunden) steht in Git: `git show 4a3882a:STATUS.md`. Neue Einträge kommen kurz unter „Verlauf“: Datum, Änderung, Tests, offen, nächster Schritt. Überholtes fliegt raus, statt sich zu stapeln.
 
+## Stand 2026-11-24, neunter Auftrag (Produktreife, Zieldatei 46–59)
+
+- **Dein Auftrag:** „lies STATUS.md und TRINITY_Zieldatei.md und plane wie du umsetzt, bei unklarheiten nachfagen“.
+- **Deine Freigaben (24.11.):**
+  1. Zieldatei v6.1 mit den Abschnitten 46–59 freigegeben (Schritt 0, Commit dc9c1f6).
+  2. Umfang: Schritte 1 bis 5 aus 59.2 am Stück. Abnahme (Schritt 6) und Freeze (Schritt 7) sind nicht beauftragt.
+  3. Bereichsnamen auf Deutsch: Start, Assistent, Arbeitsbereich, Wissen, Agenten, Automationen, Builder, System. Panel-IDs und Beschriftungen bleiben.
+  4. Junior: Geburtsdatum freiwillig, Altersgruppe daraus abgeleitet, verschlüsselte Profildatei, Schlüssel über `keystore.py`, kein neues Paket. **Keine** Übernahme des echten Werts aus deiner `config/settings.json`.
+  5. Sicherheitskern, wörtlich: „du darfst noch am sicherheitskern arbeiten und das kannst du auch ändern, das ist eig später für das produkt“.
+  6. Wallet: im HUD und Setup ausblenden bzw. als „zurückgestellt (nicht in 1.0)“ kennzeichnen. Code und Tests bleiben.
+- **Annahmen:** Die neue Navigation läuft hinter `ui.navigation_v2`, Standard aus (Regel 9). Branch bleibt `feature/hud-nocturne-v6`, kein Merge nach `main`.
+- **Plan (59.2):**
+  - Schritt 0: Freigabe der Zieldatei (erledigt).
+  - Schritt 1: Abgleich Zieldatei 46–59 mit dem Repository.
+  - Schritt 2: klickbarer IA-Prototyp hinter `ui.navigation_v2`.
+  - Schritt 3: `tokens.css` und Komponentenklassen, Emoji durch Phosphor ersetzen.
+  - Schritt 4: alle Panels den Bereichen zuordnen.
+  - Schritt 5: fehlende P1-Funktionen, je ein Commit: Operations Center, Unified Search, Answer Provenance, Action Preview, System Health, Global Capture. Danach Junior-Profil verschlüsselt und Wallet ausblenden.
+- **Schritt 1 erledigt:** `docs/architecture/produkt-abgleich-v6.md`.
+  - Kernfunktionen aus 46 mit Vorher, wiederverwendbaren Teilen und Lücke.
+  - Bereiche A–H aus 51.1.
+  - Zuordnung aller Panels zu den acht Hauptbereichen.
+  - Abnahmepunkte für Junior-Profil und Wallet.
+  - Design-Lücken (Tokens, Raster, Komponenten, Emoji, Bewegung).
+  - Alles Neue wird PROTOTYP (Zieldatei 12), weil keine Abnahme beauftragt ist.
+- **Tests (Ausgangswert vor Schritt 2):** Backend 4089 grün, 1 übersprungen (6 min). Electron 712/712.
+- **Nächster Schritt:** Schritt 2, IA-Prototyp hinter `ui.navigation_v2`.
+
 ## Stand 2026-11-22, Ausgabegerät der Stimme
 
 - **Dein Befund:** „ich kann trinity nicht hören“.
