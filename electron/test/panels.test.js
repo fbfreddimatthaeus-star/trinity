@@ -488,7 +488,7 @@ describe("Workflow-Pilot (Vorschlag c, 2026-11-16)", () => {
 
   it("holt die Liste beim Öffnen, hört auf Liste, Start, Fehler und Kontext", () => {
     assert.match(src, /register\("workflows"/);
-    assert.match(src, /messages: \["workflows_info", "workflow_started", "workflow_error", "context_info"\]/);
+    assert.match(src, /messages: \["workflows_info", "workflow_started", "workflow_error", "context_info", "workflow_preview_info"\]/);
     assert.match(src, /open\(ctx\) \{[\s\S]*ctx\.send\(\{ type: "workflows_get" \}\);/);
     assert.doesNotMatch(src, /GEPLANT|Kommt bald|comingSoon/);
   });

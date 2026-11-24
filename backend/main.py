@@ -344,6 +344,8 @@ PANEL_SETTINGS: dict[str, tuple] = {
     "ui.navigation_v2": (bool, True, False),
     # Produktreife Schritt 5c (Zieldatei 46.5, PROTOTYP): Ansicht „Grundlage“ an jeder Antwort
     "ui.answer_provenance": (bool, True, False),
+    # Produktreife Schritt 5d (Zieldatei 46.6, PROTOTYP): Vorschau vor dem Start, Freigabe an den Plan-Hash gebunden
+    "ui.action_preview": (bool, True, False),
     "jev.enabled": (bool, True, True),
     "goal_engine.enabled": (bool, True, True),
     "fugu.ensemble.enabled": (bool, True, True),
@@ -490,6 +492,7 @@ PANEL_WS_HANDLERS = {
     "area_merge": "_ws_area_merge",
     "workflows_get": "_ws_workflows_get",         # Vorschlag c: Workflow-Pilot Recherche-Bericht (ADR 0004)
     "workflow_start": "_ws_workflow_start",
+    "workflow_preview": "_ws_workflow_preview",   # Produktreife 5d (46.6): Vorschau vor dem Start
     "workflow_decide": "_ws_workflow_decide",
     "workflow_cancel": "_ws_workflow_cancel",
     "ops_get": "_ws_ops_get",                     # Produktreife 5a (Zieldatei 46.4): Operations Center
@@ -1148,6 +1151,7 @@ class TrinityCore:
         # Produktreife 5c (46.5): je Antwort nur Verweise auf ihre Grundlage, nur im Speicher (die letzten 50)
         self.answer_provenance = bool(cfg_get(settings, "ui.answer_provenance", False))
         self._provenance = provenance.ProvenanceStore()
+        self.action_preview = bool(cfg_get(settings, "ui.action_preview", False))   # 5d (46.6)
         self._answer_tls = threading.local()  # Beschriftung der Antwort, die DIESER Thread zuletzt erzeugte
         # Vorschlag a (2026-11-16, Zieldatei 21.2 „History/Traces“): Modell, Schleuse, Dauer je Antwort — ohne Inhalte,
         # nur im Speicher (ein Neustart leert die Liste), Abfrage über traces_get
@@ -4198,6 +4202,7 @@ class TrinityCore:
             "ui.show_token_count": (self, "show_token_count"),
             "ui.feedback_buttons": (self, "feedback_buttons"),
             "ui.answer_provenance": (self, "answer_provenance"),
+            "ui.action_preview": (self, "action_preview"),
             "jev.enabled": (self.decision_engine, "enabled"),
             "goal_engine.enabled": (self.goal_agent, "enabled"),
             "fugu.ensemble.enabled": (self.fugu, "enabled"),
@@ -6110,7 +6115,8 @@ class TrinityCore:
 
     def _workflows_message(self) -> dict:
         return {"type": "workflows_info", "enabled": self.workflows.enabled, "context": self.context,
-                "processing": workflows.processing(self.settings, self.context), "items": self.workflows.snapshot()}
+                "processing": workflows.processing(self.settings, self.context), "items": self.workflows.snapshot(),
+                "preview_required": self.action_preview}
 
     async def _ws_context_get(self, ws, data) -> None:  # noqa: ARG002
         await self._reply(ws, self._context_message())
@@ -6214,12 +6220,28 @@ class TrinityCore:
         if data.get("kind", "research") != "research":
             await self._reply(ws, {"type": "workflow_error", "text": "Im Pilot gibt es nur den Recherche-Bericht."})
             return
+        # 46.6: mit ui.action_preview startet nur ein Plan, dessen Vorschau der Nutzer gesehen hat (gleicher Hash)
+        plan = (data.get("plan_hash") if isinstance(data.get("plan_hash"), str) else "") if self.action_preview else None
         try:
-            item = self.workflows.start_research(data.get("topic"), self.context)
+            item = self.workflows.start_research(data.get("topic"), self.context, plan)
+        except workflows.PlanChanged as exc:
+            await self._reply(ws, {"type": "workflow_error", "text": str(exc)})
+            await self._ws_workflow_preview(ws, data)
+            return
         except ValueError as exc:
             await self._reply(ws, {"type": "workflow_error", "text": str(exc)})
             return
         await self._reply(ws, {"type": "workflow_started", "item": item})
+
+    async def _ws_workflow_preview(self, ws, data) -> None:
+        """46.6: was der Start tun würde (Schritte, Dateien, Dienste, Kosten, Umkehrbarkeit), mit Plan-Hash."""
+        try:
+            preview = self.workflows.preview_research(data.get("topic"), self.context)
+        except ValueError as exc:
+            await self._reply(ws, {"type": "workflow_error", "text": str(exc)})
+            return
+        await self._reply(ws, {"type": "workflow_preview_info",
+                               "topic": self._str_field(data, "topic"), "preview": preview})
 
     async def _ws_workflow_decide(self, ws, data) -> None:
         if self.workflows.decide(str(data.get("id") or ""), bool(data.get("accept")), str(data.get("reason") or "")) is None:

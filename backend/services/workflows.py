@@ -26,7 +26,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
 
-from backend.services import policy_engine
+from backend.services import action_preview, policy_engine
 from backend.services.config import get as cfg_get
 
 logger = logging.getLogger(__name__)
@@ -37,6 +37,10 @@ CONTEXT_LABELS = {"personal": "Personal", "work": "Work"}
 FINAL = ("completed", "rejected", "cancelled", "expired")
 MAX_WORKFLOWS = 50
 TOPIC_CHARS = 200
+
+
+class PlanChanged(ValueError):
+    """46.6: die Freigabe galt einer anderen Fassung des Plans."""
 
 
 def normalize_context(value: Any) -> str:
@@ -109,8 +113,8 @@ class WorkflowService:
         return bool(cfg_get(self.settings, "workflows.enabled", True))
 
     # ------------------------------------------------------------------
-    def start_research(self, topic: str, context: str) -> dict:
-        """Startet den Auftrag. ValueError mit einem Satz für den Nutzer, wenn es nicht geht."""
+    def _checked(self, topic: Any, context: str) -> tuple[str, str]:
+        """Gemeinsame Prüfung für Vorschau und Start. ValueError mit einem Satz für den Nutzer."""
         topic = " ".join(str(topic or "").split())[:TOPIC_CHARS]
         context = normalize_context(context)
         if not self.enabled:
@@ -123,6 +127,33 @@ class WorkflowService:
             raise ValueError("Web-Recherche ist aus (web_research.enabled).")
         if data_dir(self.settings, context) is None:
             raise ValueError(f"Für den Kontext {CONTEXT_LABELS[context]} ist kein Datenraum eingerichtet.")
+        return topic, context
+
+    def preview_research(self, topic: Any, context: str) -> dict:
+        """46.6: Vorschau aus demselben Plan, den `start_research` ausführt (Suche, Zusammenfassung, Bericht)."""
+        topic, context = self._checked(topic, context)
+        providers = list(policy_engine.work_providers(self.settings)) if context == "work" else []
+        room = f"{CONTEXT_LABELS[context]}: {data_dir(self.settings, context)}"
+        summary = f"Treffer zusammenfassen ({processing(self.settings, context)})"
+        services = [("Wikipedia, DuckDuckGo", f"die Suchanfrage „{topic}“")]
+        services += [(name, "die gefundenen Texte zur Zusammenfassung") for name in providers]
+        return action_preview.build(
+            "research_report", f"Recherche-Bericht zu „{topic}“ im Kontext {CONTEXT_LABELS[context]}",
+            [(f"Im Web nach „{topic}“ suchen und öffentliche Seiten lesen", False),
+             (summary, not providers),
+             ("Bericht als neue Datei im Datenraum speichern", True),
+             ("Bericht wartet auf deine Prüfung: annehmen oder zurückweisen", True)],
+            files=[(f"Workflows/{datetime.now():%Y-%m-%d}-{_slug(topic)}-….md", "neu (löschbar)")],
+            services=services, data_rooms=[room], cost="keine bekannten Kosten",
+            uncertainties=["Die Quellen sind nicht einzeln geprüft, die Zusammenfassung stammt von einem Sprachmodell.",
+                           "Findet die Suche nichts, bleibt der Auftrag mit Grund stehen."])
+
+    def start_research(self, topic: str, context: str, plan_hash: str | None = None) -> dict:
+        """Startet den Auftrag. ValueError mit einem Satz für den Nutzer, wenn es nicht geht. Mit `plan_hash` nur,
+        wenn der Plan noch der aus der Vorschau ist (46.6)."""
+        if plan_hash is not None and not action_preview.matches(self.preview_research(topic, context), plan_hash):
+            raise PlanChanged("Der Plan hat sich seit der Vorschau geändert. Bitte die neue Vorschau prüfen.")
+        topic, context = self._checked(topic, context)
         wid = uuid.uuid4().hex[:10]
         # 18.4: Freigabe beim Start — eine spätere Freigabe gilt nicht rückwirkend für diesen Auftrag
         providers = list(policy_engine.work_providers(self.settings)) if context == "work" else []

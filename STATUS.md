@@ -88,7 +88,14 @@
   - Sichtprüfung im Sandkasten (CDP, Box-Settings): echte Rundreise zum Backend („keine Grundlage mehr gespeichert“). Die eingespielte Ansicht zeigt Fakt, versteckten Eintrag, Gespräch und die Kontextwarnung. Keine Konsolenfehler.
   - Offen: Recherche-Quellen (URLs) sind zurückgestellt. Wissenstreffer stehen nicht im Chat-Kontext, deshalb fehlen sie hier. Nach einem Neustart ist nichts mehr gespeichert. Sicherheitsrelevant: Der Chat ruft `get_context` ohne `context_id=self.context` auf. Fakten im Kontext entstehen also nicht kontextgetrennt; die Ansicht filtert erst beim Anzeigen.
   - Tests: gezielte Backend-Dateien 772 grün (neu: `test_provenance.py`, 6 Tests). Electron 767/767 (neu: `answer-basis.test.js`, 3 Tests; ein Pin in `block3.test.js` angepasst).
-- **Nächster Schritt:** Schritt 5d, Action Preview: eine gemeinsame Vorschau (Schritte, Dateien, Dienste, Kosten, Umkehrbarkeit). Die Freigabe ist an einen Plan-Hash gebunden, das Backend lehnt eine Abweichung ab.
+- **Schritt 5d erledigt (PROTOTYP):** Action Preview (46.6) für den Recherche-Workflow, nur mit `ui.action_preview` (Standard aus, ohne Flag startet alles wie bisher).
+  - `backend/services/action_preview.py` baut die Vorschau: Ziel, Schritte in Reihenfolge (Unumkehrbares markiert), Dateien, Datenraum, Dienste mit Datenübertragung, Kosten, Unsicherheiten, Plan-Hash (sha256 über alle Felder). `workflows.preview_research` baut sie aus dem echten Plan (Kontext, Datenraum, freigegebene Anbieter).
+  - Neuer WS-Typ `workflow_preview` → `workflow_preview_info`. Mit Flag startet `workflow_start` nur mit dem Hash der unveränderten Vorschau. Sonst kommt `workflow_error` plus die neue Vorschau (z. B. nach einem Kontextwechsel).
+  - `action-preview.js` zeigt die Vorschau im Panel Workflows mit „Starten (dieser Plan)“ und „Abbrechen“, nur textContent.
+  - Sichtprüfung im Sandkasten (CDP): Vorschau mit allen Abschnitten und 1 unumkehrbaren Schritt. Ein falscher Hash wird abgelehnt, die Vorschau bleibt. Kein echter Start, keine Konsolenfehler.
+  - Offen: Schritte einzeln entfernen oder ändern geht nicht (nur Thema ändern → neue Vorschau). Kein Vergleich Ist gegen Plan nach der Ausführung. Selbstentwicklung (`code_confirm`, Telegram, Dashboard) ist nicht an Vorschau und Hash gebunden. Die Vorschau wird nicht gespeichert. Das Datum im Dateipfad ändert den Hash um Mitternacht.
+  - Tests: gezielte Backend-Dateien 157 grün (neu: `test_action_preview.py`, 4 Tests). Electron 771/771 (neu: `action-preview.test.js`, 3 Tests).
+- **Nächster Schritt:** Schritt 5e, System Health: letzter Wert mit Zeitstempel oder „unbekannt“, Schwere, Ursache, nächster Schritt; `#nav2-health-btn` öffnet ein eigenes Panel.
 
 ## Stand 2026-11-22, Ausgabegerät der Stimme
 

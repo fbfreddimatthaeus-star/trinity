@@ -17,6 +17,9 @@
   let ctxName = "personal";
   let items = [];
   let processing = "";   // 18.4: wo der Kontext zusammenfasst (Backend: workflows.processing)
+  // Produktreife 5d (46.6): mit ui.action_preview erst die Vorschau, dann Start nur mit ihrem Plan-Hash
+  let previewRequired = false;
+  let pending = null;    // { topic, preview } aus workflow_preview_info
 
   function card(item, ctx) {
     const [label, tone] = STATUS[item.status] || [item.status, ""];
@@ -59,13 +62,32 @@
     const topic = view?.topic.value.trim();
     if (!topic) return;
     view.error.textContent = "";
+    if (previewRequired) {
+      ctx.send({ type: "workflow_preview", topic });
+      return;
+    }
     ctx.send({ type: "workflow_start", kind: "research", topic });
+  }
+
+  function showPreview(ctx) {
+    if (!view) return;
+    clear(view.preview);
+    if (!pending || !window.TrinityActionPreview) return;
+    const plan = pending;
+    view.preview.append(
+      window.TrinityActionPreview.render(document, plan.preview),
+      h("div", { class: "sp-row" }, [
+        h("button", { class: "sp-btn primary", type: "button", text: "Starten (dieser Plan)",
+          on: { click: () => ctx.send({ type: "workflow_start", kind: "research", topic: plan.topic, plan_hash: plan.preview.plan_hash }) } }),
+        h("button", { class: "sp-btn", type: "button", text: "Abbrechen", on: { click: () => { pending = null; showPreview(ctx); } } }),
+      ]),
+    );
   }
 
   P.register("workflows", {
     title: "Workflows",
     subtitle: "Pilot: Recherche-Bericht mit Prüfung (Zieldatei 17)",
-    messages: ["workflows_info", "workflow_started", "workflow_error", "context_info"],
+    messages: ["workflows_info", "workflow_started", "workflow_error", "context_info", "workflow_preview_info"],
     open(ctx) {
       const topic = h("input", { class: "sp-input", attrs: { type: "text", maxlength: "200", placeholder: "Thema, z. B. Wärmepumpen im Altbau", "aria-label": "Thema" },
         on: { keydown: (e) => { if (e.key === "Enter") start(ctx); } } });
@@ -73,6 +95,7 @@
         topic,
         ctx: h("div", { class: "sp-muted sp-small" }),
         error: h("div", { class: "sp-muted sp-small", attrs: { role: "status" } }),
+        preview: h("div", {}),
         list: h("ul", { class: "sp-list" }, [h("li", { class: "sp-empty", text: "Lade …" })]),
       };
       ctx.body.append(
@@ -80,6 +103,7 @@
           view.ctx,
           h("div", { class: "sp-row" }, [topic, h("button", { class: "sp-btn primary", type: "button", text: "Starten", on: { click: () => start(ctx) } })]),
           view.error,
+          view.preview,
           h("div", { class: "sp-muted sp-small", text: "Sucht in Wikipedia/DuckDuckGo und fasst zusammen. Ergebnis wartet auf deine Prüfung." }),
         ]),
         P.section("Workflows", [view.list]),
@@ -88,12 +112,14 @@
     },
     close() {
       view = null;
+      pending = null;
     },
     onMessage(data, ctx) {
       if (data.type === "workflows_info") {
         items = Array.isArray(data.items) ? data.items : [];
         if (data.context) ctxName = data.context;
         if (typeof data.processing === "string") processing = data.processing;
+        previewRequired = data.preview_required === true;
         render(ctx);
         if (view && data.enabled === false) view.error.textContent = "Workflows sind ausgeschaltet (workflows.enabled).";
       } else if (data.type === "context_info") {
@@ -104,6 +130,11 @@
         view.error.textContent = data.text || "Ging nicht.";
       } else if (data.type === "workflow_started" && view) {
         view.topic.value = "";
+        pending = null;
+        showPreview(ctx);
+      } else if (data.type === "workflow_preview_info" && view) {
+        pending = { topic: data.topic, preview: data.preview || {} };
+        showPreview(ctx);
       }
     },
   });

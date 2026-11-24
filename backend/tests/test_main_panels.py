@@ -361,7 +361,7 @@ def test_workflows_get_and_start_refusals_answer_with_a_sentence(tmp_path):
     core = make_core(tmp_path)
     info = ask(core, {"type": "workflows_get"})[0]
     assert info == {"type": "workflows_info", "enabled": True, "context": "personal", "items": [],
-                    "processing": "lokal auf diesem PC"}
+                    "processing": "lokal auf diesem PC", "preview_required": False}
     assert ask(core, {"type": "workflow_start", "kind": "mail", "topic": "x"}) == [
         {"type": "workflow_error", "text": "Im Pilot gibt es nur den Recherche-Bericht."}]
     reply = ask(core, {"type": "workflow_start", "kind": "research", "topic": "Wärmepumpen"})[0]

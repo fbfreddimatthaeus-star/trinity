@@ -476,6 +476,7 @@
     "feedback_buttons": true,
     "navigation_v2": false,
     "answer_provenance": false,
+    "action_preview": false,
     "system_load": true,
     "answer_traces": true
   },
