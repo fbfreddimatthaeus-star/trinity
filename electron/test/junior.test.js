@@ -76,7 +76,7 @@ describe("Panel Junior-Modus", () => {
   it("ist aus Settings erreichbar und fragt das Backend — entschieden wird dort", () => {
     assert.match(read("renderer/panels.js"), /text: "Junior-Modus …", on: \{ click: \(\) => ctx\.openPanel\("junior"\) \}/);
     assert.match(panel, /P\.register\("junior", \{/);
-    assert.match(panel, /messages: \["junior_info", "junior_result", "junior_parent"\]/);
+    assert.match(panel, /messages: \["junior_info", "junior_result", "junior_parent", "profile_info", "profile_result", "profile_export"\]/);
     assert.match(panel, /ctx\.send\(\{ type: "junior_unlock", pin: pin\.value \}\)/);
     assert.match(panel, /type: "junior_set"/);
   });
@@ -85,5 +85,15 @@ describe("Panel Junior-Modus", () => {
     assert.match(panel, /Eltern werden darüber nicht informiert/);
     assert.match(panel, /Das Alter ist eine Selbstauskunft/);
     assert.match(panel, /usage = null;                 \/\/ die Übersicht bleibt nie offen stehen/);
+  });
+
+  it("Profil (5g): Selbstauskunft vom Backend, nie „verifiziert“, Ändern/Löschen mit PIN, Export als eigene Datei", () => {
+    assert.match(panel, /text: profile\.self_report/);
+    assert.doesNotMatch(panel, /verifiziert/i);
+    assert.match(panel, /ctx\.send\(\{ type: "profile_get" \}\)/);
+    assert.match(panel, /ctx\.send\(withPin\(\{ type: "profile_set", birth_date: date\.value \}\)\)/);
+    assert.match(panel, /window\.confirm\("Profil mit Geburtsdatum[^"]*"\)\) return;\s*ctx\.send\(withPin\(\{ type: "profile_delete" \}\)\)/);
+    assert.match(panel, /Kein Modell und kein Agent sieht es, nur die Altersgruppe/);
+    assert.match(panel, /link\.download = "trinity-profil\.json"/);
   });
 });

@@ -473,8 +473,8 @@ def store(path: str, value: str) -> bool:
 
 # Zieldatei 4.6 (2026-11-10): Geheimnisse, die NIE in settings.json stehen, auch nicht als Verweis — sie kommen nie ins
 # Settings-Dict, das überall im Speicher liegt. Nur ihr eigener Dienst liest sie (wallet.py: Wiederherstellungs-Wörter).
-OWN_SECRETS = ("wallet.seed", "wallet.card")
-DELETABLE_SECRETS = ("wallet.card",)       # die Wiederherstellungs-Wörter löscht Trinity nie (sonst wäre das Geld weg)
+OWN_SECRETS = ("wallet.seed", "wallet.card", "profile.key")   # profile.key: Schlüssel des Profils (profile.py, 5g)
+DELETABLE_SECRETS = ("wallet.card", "profile.key")   # die Wiederherstellungs-Wörter löscht Trinity nie (sonst wäre das Geld weg)
 
 
 def secret_get(name: str) -> str | None:

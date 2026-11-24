@@ -69,7 +69,7 @@ gibt keinen erfundenen Zustand. Umgesetzt in `backend/services/ops_center.py`
 | E Erfassung, Suche, Integration | PROTOTYP | Befehlspalette, Dateifreigaben (`file_access_*`), WindowsAgent, Recherche durch die Datenschleuse | Global Capture (46.2), Unified Search (46.3) |
 | F Modell, System, Daten | PROTOTYP | Setup mit Hardwareerkennung, Profile lokal/gemischt/Cloud, Keystore (`keystore.py`), Diagnosepaket, Update mit Signatur, Sicherung mit Prüfung | System Health (46.7) |
 | G Oberfläche | PROTOTYP | Nocturne und vier weitere Themes (`appearance.js`), Befehlspalette, `keyboard-nav.js`, Chat-Zustände und Kompakt-Rail (`hud-layout.js`), Dichte (`layout.js`) | Hauptbereiche (53), zentrale Tokens und Bibliothek (55), Ansichten Fokus und Monitoring, Emoji |
-| H Profil und Junior | PROTOTYP | `junior.py` (Module, PIN, Selbsthilfe-Signal), `panel-junior.js`, Setup fragt die Altersgruppe ab | Verschlüsseltes Profil, Geburtsdatum, Export und Löschen (siehe 5) |
+| H Profil und Junior | PROTOTYP | `junior.py` (Module, PIN, Selbsthilfe-Signal), `panel-junior.js` mit Karte „Persönliches Profil“, `profile.py` (Geburtsdatum verschlüsselt in `profile.enc`, Schlüssel `profile.key` im Schlüsselspeicher, Export, Löschen), Setup fragt die Altersgruppe ab | Setup fragt kein Geburtsdatum; die Altersgruppe aus dem Profil schaltet nur den Junior-Modus ein; keine weiteren Profilfelder; rechtliche Prüfung (siehe 5) |
 
 ## 4. Zuordnung der Panels zu den Hauptbereichen (53)
 
@@ -107,6 +107,9 @@ Health). Fokus und Monitoring entstehen aus vorhandenen Zuständen.
 | Zweckbindung | `prompt_block` nutzt nur die Altersgruppe | Unverändert: Kein Agent und kein Modell sieht das Geburtsdatum. |
 | Übernahme | — | Keine Migration des echten Werts (Nutzer-Entscheidung 4b). Der alte Wert in `settings.json` bleibt Rückfall. |
 | Rechtliche Prüfung | — | Vor einem Release nötig (58). Nicht Teil dieses Auftrags. |
+
+Stand 5g (PROTOTYP): Alle Punkte außer der rechtlichen Prüfung sind umgesetzt (`profile.py`, `test_profile.py`).
+Der Export ist eine Klartext-JSON-Datei, die der Nutzer selbst speichert.
 
 Bekannte Grenze, wie in `junior.py`: Wer Dateien von Hand ändert, umgeht
 den Modus. Die Verschlüsselung schützt Profilwerte vor dem Lesen, nicht vor

@@ -5,6 +5,8 @@
 // - Elternbereich: mit der Eltern-PIN die Nutzungsübersicht sehen (junior_unlock) und Module, PIN oder den Modus selbst
 //   ändern (junior_set). Das Backend prüft die PIN bei jeder Änderung (junior.py) — hier wird nichts entschieden.
 // - Die Übersicht zeigt nur Zahlen (Nachrichten, aktive Minuten, Art der Anfragen), nie Gespräche.
+// - Persönliches Profil (Produktreife 5g): Geburtsdatum freiwillig, verschlüsselt im Backend (profile.py), daraus die
+//   Altersgruppe. Ansehen, ändern, exportieren, löschen (profile_get/_set/_export/_delete). Selbstauskunft, nie geprüft.
 // Alles per createElement/textContent (siehe panels.test.js), nie innerHTML.
 (() => {
   const P = window.TrinityPanels;
@@ -14,6 +16,7 @@
   let refs = null;
   let info = null;
   let usage = null;
+  let profile = null;
 
   function pinInput(label) {
     return h("input", { class: "sp-input", type: "password",
@@ -79,21 +82,68 @@
     refs.box.append(h("div", { class: "sp-card" }, children));
   }
 
+  const SOURCES = { birth_date: "aus dem Geburtsdatum", setup: "aus der Einrichtung" };
+
+  function renderProfile(ctx) {
+    if (!refs || !profile) return;
+    clear(refs.profile);
+    const date = h("input", { class: "sp-input", type: "date", value: profile.birth_date || "",
+      attrs: { "aria-label": "Geburtsdatum" } });
+    const pin = profile.pin_set ? pinInput("Eltern-PIN") : null;
+    const withPin = (msg) => (pin ? { ...msg, pin: pin.value } : msg);
+    const group = profile.age_group ? `Altersgruppe: ${profile.age_group} (${SOURCES[profile.source] || ""})` : "Keine Altersangabe.";
+    const children = [
+      h("div", { class: "sp-card-title", text: "Persönliches Profil" }),
+      h("div", { class: "sp-muted sp-small", text: profile.self_report || "" }),
+      h("div", { text: group }),
+      h("div", { class: "sp-muted sp-small", text: "Das Geburtsdatum ist freiwillig und liegt verschlüsselt auf diesem PC, "
+        + "der Schlüssel in der Windows-Anmeldeinformationsverwaltung. Kein Modell und kein Agent sieht es, nur die Altersgruppe." }),
+    ];
+    if (profile.error) children.push(h("div", { class: "sp-small", text: profile.error }));
+    if (!profile.keystore) children.push(h("div", { class: "sp-small", text: "Kein Schlüsselspeicher: Speichern ist nicht möglich." }));
+    children.push(date, ...(pin ? [pin] : []), h("div", { class: "sp-row" }, [
+      h("button", { class: "sp-btn primary", type: "button", text: "Geburtsdatum speichern", on: { click: () => {
+        P.status(refs.status, "Speichere …");
+        ctx.send(withPin({ type: "profile_set", birth_date: date.value }));
+      } } }),
+      h("button", { class: "sp-btn", type: "button", text: "Exportieren", on: { click: () => ctx.send({ type: "profile_export" }) } }),
+      h("button", { class: "sp-btn", type: "button", text: "Löschen", on: { click: () => {
+        if (!window.confirm("Profil mit Geburtsdatum und Schlüssel löschen? Danach gilt wieder die Auswahl aus der Einrichtung.")) return;
+        ctx.send(withPin({ type: "profile_delete" }));
+      } } }),
+    ]));
+    refs.profile.append(...children);
+  }
+
+  // Export als Datei, die der Nutzer selbst speichert (Klartext, er entscheidet, wohin)
+  function download(data) {
+    const blob = new Blob([JSON.stringify({ profile: data.profile, note: data.self_report }, null, 2)], { type: "application/json" });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = "trinity-profil.json";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
+
   P.register("junior", {
     title: "Junior-Modus",
     subtitle: "Schutzregeln für unter 18 und Elternfunktionen",
-    messages: ["junior_info", "junior_result", "junior_parent"],
+    messages: ["junior_info", "junior_result", "junior_parent", "profile_info", "profile_result", "profile_export"],
     open(ctx) {
       const box = h("div", { class: "sp-list" }, [h("div", { class: "sp-empty", text: "Lade …" })]);
       const status = h("div", { class: "sp-status" });
-      refs = { box, status };
+      const profileBox = h("div", { class: "sp-card" });
+      refs = { box, status, profile: profileBox };
       usage = null;
-      ctx.body.append(P.section("Junior-Modus", [box, status]));
+      profile = null;
+      ctx.body.append(P.section("Junior-Modus", [box, profileBox, status]));
       ctx.send({ type: "junior_get" });
+      ctx.send({ type: "profile_get" });
     },
     close() {
       refs = null;
       usage = null;                 // die Übersicht bleibt nie offen stehen
+      profile = null;
     },
     onMessage(data, ctx) {
       if (data.type === "junior_info") {
@@ -102,6 +152,16 @@
         return;
       }
       if (!refs) return;
+      if (data.type === "profile_info") {
+        profile = data;
+        renderProfile(ctx);
+        return;
+      }
+      if (data.type === "profile_export") {
+        if (data.ok) download(data);
+        P.status(refs.status, data.ok ? "Export erstellt." : (data.error || "Export fehlgeschlagen."), data.ok ? "ok" : "err");
+        return;
+      }
       if (data.type === "junior_parent") {
         usage = data.ok ? data.usage : null;
         P.status(refs.status, data.ok ? "" : (data.message || "Das hat nicht geklappt."), data.ok ? "ok" : "err");

@@ -108,7 +108,13 @@
   - Ohne Backend oder ohne Bestätigung (8 s) heißt es „nicht gespeichert“, der Text bleibt stehen.
   - Offen: kein eigenes kompaktes Fenster, kein Modell-Vorschlag, kein Zwischenspeicher, keine Dateien/Links, „Aufgabe“ wird keine echte Aufgabe, Kürzel und Schalter erst nach Neustart, `Capture/` nicht in der Suche.
   - Tests: gezielte Backend-Dateien 98 grün (neu: `test_capture.py`, 2 Tests). Electron 789/789 (neu: `capture.test.js`, 9 Tests).
-- **Nächster Schritt:** Schritt 5g, verschlüsseltes Junior-Profil: optionales Geburtsdatum, Altersgruppe daraus, Schlüssel über `keystore.py`, Export und Löschen, keine Übernahme aus der echten settings.json.
+- **Schritt 5g erledigt (PROTOTYP):** Persönliches Profil (8.4, 58.1) als Karte im Panel Junior-Modus, freiwilliges Geburtsdatum, daraus die Altersgruppe.
+  - `profile.py`: Fernet-verschlüsselt in `profile.enc` neben settings.json, Schlüssel `profile.key` nur im Schlüsselspeicher (`keystore.py`: eigenes, löschbares Geheimnis). Ansehen, ändern, exportieren, löschen über WS `profile_get/_set/_export/_delete`.
+  - Selbstauskunft, nie „verifiziert“. Am Geburtstag zählt das neue Jahr, 29.02. in Nicht-Schaltjahren am 01.03. Unter 16 nur mit Eltern-PIN, unter 18 schaltet den Junior-Modus ein (nie aus). Mit PIN brauchen Ändern und Löschen sie.
+  - Kein Modell, kein Agent, kein Log sieht das Datum (Log nur `profile_settings` mit Aktion). Keine Übernahme aus settings.json, `setup.age_group` bleibt Rückfall. Unlesbares Profil wird nie überschrieben.
+  - Offen: Setup fragt kein Geburtsdatum; Profil-Altersgruppe schaltet nur Junior ein, `prompt_block` und Setup-Anzeige nutzen weiter `setup.age_group`; keine weiteren Felder; Export im Klartext; `keystore.purge` lässt `profile.key` stehen; rechtliche Prüfung.
+  - Tests: gezielte Backend-Dateien 103 grün (neu: `test_profile.py`, 6 Tests). Electron 790/790 (`junior.test.js` +1).
+- **Nächster Schritt:** Schritt 5h, Wallet ausblenden: Rail, Befehlspalette, Pfeiltasten, Setup, Hilfe, Display; Code und Tests bleiben.
 
 ## Stand 2026-11-22, Ausgabegerät der Stimme
 

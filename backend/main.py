@@ -22,7 +22,7 @@ import time
 import urllib.parse
 import uuid
 from collections import deque
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from backend.agents.fugu_coordinator import FuguCoordinator, parse_deep_result_query
@@ -51,6 +51,7 @@ from backend.services.code_gen_service import CodeGenService
 from backend.services.codebase_learner import CodebaseLearner
 from backend.services.codebase_rag import CodebaseRAG
 from backend.services import junior
+from backend.services import profile as user_profile
 from backend.services import (dev_mode, discover, front_door, keystore, layout_profile, ollama_repair, piper_voices, setup_profile,
                               tour, user_messages)
 from backend.services import attachments as file_attachments
@@ -540,6 +541,10 @@ PANEL_WS_HANDLERS = {
     "junior_get": "_ws_junior_get",
     "junior_unlock": "_ws_junior_unlock",
     "junior_set": "_ws_junior_set",
+    "profile_get": "_ws_profile_get",
+    "profile_set": "_ws_profile_set",
+    "profile_delete": "_ws_profile_delete",
+    "profile_export": "_ws_profile_export",
     "code_reset": "_ws_code_reset",
     "code_confirm": "_ws_code_confirm",
     "code_cancel": "_ws_code_cancel",
@@ -5763,6 +5768,37 @@ class TrinityCore:
             message = "Speichern fehlgeschlagen."
         await self._reply(ws, {"type": "junior_result", "ok": bool(ok), "message": message})
         await self._reply(ws, junior.info(self.settings))
+
+    def _profile_path(self) -> Path:
+        return Path(config_module.SETTINGS_PATH).parent / user_profile.FILE_NAME
+
+    async def _ws_profile_get(self, ws, data) -> None:  # noqa: ARG002
+        info = await self._in_executor(user_profile.info, self.settings, self._profile_path(), date.today())
+        await self._reply(ws, info)
+
+    async def _ws_profile_set(self, ws, data) -> None:
+        """Geburtsdatum (Selbstauskunft, 8.4): verschlüsselt gespeichert, geloggt wird nur die Aktion, nie der Wert."""
+        ok, message, patch = await self._in_executor(user_profile.change, self.settings, self._profile_path(), data,
+                                                     date.today())
+        if ok and patch and await self._in_executor(update_settings, patch):
+            self.settings.setdefault("junior", {}).update(patch["junior"])
+        elif ok and patch:
+            message = "Gespeichert, aber der Junior-Modus ließ sich nicht einschalten."
+        if ok:
+            self_optimize.log_event("profile_settings", action="set")
+        await self._reply(ws, {"type": "profile_result", "ok": ok, "message": message})
+        await self._ws_profile_get(ws, data)
+        await self._reply(ws, junior.info(self.settings))
+
+    async def _ws_profile_delete(self, ws, data) -> None:
+        ok, message = await self._in_executor(user_profile.remove, self.settings, self._profile_path(), data)
+        if ok:
+            self_optimize.log_event("profile_settings", action="delete")
+        await self._reply(ws, {"type": "profile_result", "ok": ok, "message": message})
+        await self._ws_profile_get(ws, data)
+
+    async def _ws_profile_export(self, ws, data) -> None:  # noqa: ARG002
+        await self._reply(ws, await self._in_executor(user_profile.export, self._profile_path()))
 
     async def _ws_dev_mode_get(self, ws, data) -> None:  # noqa: ARG002
         await self._reply(ws, dev_mode.info(self.settings))
