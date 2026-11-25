@@ -343,8 +343,9 @@ PANEL_SETTINGS: dict[str, tuple] = {
     "ui.show_token_count": (bool, True, False),
     # 2026-09-25 — Langzeit-Ziele Jev/Fugu/Goal Engine
     "ui.feedback_buttons": (bool, True, False),
-    # Produktreife Schritt 2 (Zieldatei 53, PROTOTYP): linke Leiste nach acht Bereichen; das HUD lädt nach dem Speichern neu
-    "ui.navigation_v2": (bool, True, False),
+    # Produktreife Schritt 2 (Zieldatei 53): linke Leiste nach acht Bereichen; das HUD lädt nach dem Speichern neu.
+    # Standard an seit der Abnahme 2026-11-25 (Nutzer-Entscheidung), aus = bisherige Leiste
+    "ui.navigation_v2": (bool, True, True),
     # Produktreife Schritt 5c (Zieldatei 46.5, PROTOTYP): Ansicht „Grundlage“ an jeder Antwort
     "ui.answer_provenance": (bool, True, False),
     # Produktreife Schritt 5d (Zieldatei 46.6, PROTOTYP): Vorschau vor dem Start, Freigabe an den Plan-Hash gebunden

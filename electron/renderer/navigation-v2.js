@@ -1,6 +1,6 @@
 // Produktreife Schritt 2 (Zieldatei 53, PROTOTYP, 2026-11-24): linke Navigation nach den acht Hauptbereichen,
 // Topbar mit Suche, Capture (geplant), Inbox-Zähler, Kontextleiste und Einstellungen.
-// Nur mit `ui.navigation_v2` (Standard aus, Regel 9). app.js ruft apply() einmal beim Start; das Umschalten im
+// Nur mit `ui.navigation_v2` (Standard an seit 2026-11-25, abschaltbar nach Regel 9). app.js ruft apply() einmal beim Start; das Umschalten im
 // Settings-Panel lädt das HUD neu, deshalb gibt es keinen Rückbau im laufenden Betrieb.
 // Die acht vorhandenen Gruppen (.rail-group + .rail-nav) werden umbenannt und die Knöpfe zwischen ihnen verschoben,
 // nicht kopiert: IDs, Handler, data-panel und Pfeiltasten bleiben, die Befehlspalette liest die neuen Namen

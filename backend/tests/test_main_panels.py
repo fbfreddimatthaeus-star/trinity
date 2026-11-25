@@ -85,14 +85,14 @@ def test_settings_update_for_restart_only_setting_says_so():
     assert reply["ok"] is True and reply["restart_needed"] is True and "Neustart" in reply["message"]
 
 
-def test_navigation_v2_is_off_by_default_and_saves_without_backend_restart():
-    # Produktreife Schritt 2 (Zieldatei 53, PROTOTYP): das HUD lädt nach settings_saved selbst neu
+def test_navigation_v2_is_on_by_default_and_saves_without_backend_restart():
+    # Produktreife Schritt 2 (Zieldatei 53): das HUD lädt nach settings_saved selbst neu; Standard an seit 2026-11-25
     core = make_core()
     listed = next(s for s in ask(core, {"type": "settings_get"})[0]["settings"] if s["key"] == "ui.navigation_v2")
-    assert listed["value"] is False
-    reply = ask(core, {"type": "settings_update", "key": "ui.navigation_v2", "value": True})[0]
-    assert reply["ok"] is True and reply["value"] is True and reply["restart_needed"] is False
-    assert json.loads(Path(config.SETTINGS_PATH).read_text(encoding="utf-8"))["ui"]["navigation_v2"] is True
+    assert listed["value"] is True
+    reply = ask(core, {"type": "settings_update", "key": "ui.navigation_v2", "value": False})[0]
+    assert reply["ok"] is True and reply["value"] is False and reply["restart_needed"] is False
+    assert json.loads(Path(config.SETTINGS_PATH).read_text(encoding="utf-8"))["ui"]["navigation_v2"] is False
 
 
 @pytest.mark.parametrize("payload", [

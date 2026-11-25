@@ -638,7 +638,7 @@
     captureBtn.addEventListener("click", () => capture.open());
     window.trinityAPI.onCaptureOpen?.(() => capture.open());
   }).catch(() => {});
-  // Produktreife Schritt 2 (Zieldatei 53, PROTOTYP): Navigation nach acht Bereichen nur mit ui.navigation_v2 (Standard aus)
+  // Produktreife Schritt 2 (Zieldatei 53, PROTOTYP): Navigation nach acht Bereichen mit ui.navigation_v2 (Standard an seit 2026-11-25)
   window.trinityAPI?.getUiFlags?.().then((flags) => {
     if (flags?.navigation_v2) window.TrinityNavV2?.apply(document, { onChat: focusInput, onInbox: showInbox });
   }).catch(() => {});

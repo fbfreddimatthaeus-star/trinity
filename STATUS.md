@@ -4,6 +4,19 @@
 >
 > **Seit 2026-11-07 ist diese Datei ein Überblick über den aktuellen Stand** (Nutzer-Anweisung). Die ausführliche Historie vom 07.09. bis 07.11. (4.900 Zeilen, mit allen Messungen und Befunden) steht in Git: `git show 4a3882a:STATUS.md`. Neue Einträge kommen kurz unter „Verlauf“: Datum, Änderung, Tests, offen, nächster Schritt. Überholtes fliegt raus, statt sich zu stapeln.
 
+## Stand 2026-11-25, zehnter Auftrag (Abnahme und Freeze, 59.2 Schritte 6–7)
+
+- **Dein Auftrag:** „lies statu.md und die zieldatei und mach fertig“.
+- **Deine Antworten (25.11.):**
+  1. Umfang: volle Suite, Schritt 6 (Abnahme 56) und Schritt 7 (Freeze 57.2).
+  2. 1.0-Umfang: „Ja, Umfang 58.3 bestätigt“. Abschnitte 35–45, die sechs Ergänzungen aus 46 und Junior. Wallet, Gmail und Hand-Tracking sind nicht in 1.0.
+  3. Navigation nach Bereichen: Standard an, die bisherige Leiste bleibt abschaltbar.
+  4. Am Ende Fast-Forward nach `main`, nur wenn alle Suiten grün sind.
+- **Volle Suiten vor Schritt 6:** Backend 4.127 bestanden, 1 übersprungen. Electron 790 von 790. Dateiscan 0 Funde, Hashes von settings.json, interactions.json und Vault-Fakten unverändert.
+- **Schritt 6a, Navigation Standard an:** `ui.navigation_v2` steht im Schema, in `settings.example.json` und in `electron/main.js` auf an. Nur ein ausdrückliches `false` schaltet zurück. Der Capture-Knopf bleibt ausgeblendet, solange `capture.enabled` aus ist (vorher sichtbar, aber gesperrt).
+- **Annahmen:** Die Sichtabnahme im Sandkasten ist eine technische Prüfung (CDP, Bildschirmfotos nur im Scratchpad). Deine eigene Abnahme am echten Bildschirm ersetzt sie nicht.
+- **Nächster Schritt:** Arbeitskontext ohne Vault-Inhalt (Befund aus der Abnahme), dann Ansichten (53.4), dann Sandkasten-Abnahme und Freeze.
+
 ## Stand 2026-11-24, neunter Auftrag (Produktreife, Zieldatei 46–59)
 
 - **Dein Auftrag:** „lies STATUS.md und TRINITY_Zieldatei.md und plane wie du umsetzt, bei unklarheiten nachfagen“.
@@ -14,7 +27,7 @@
   4. Junior: Geburtsdatum freiwillig, Altersgruppe daraus abgeleitet, verschlüsselte Profildatei, Schlüssel über `keystore.py`, kein neues Paket. **Keine** Übernahme des echten Werts aus deiner `config/settings.json`.
   5. Sicherheitskern, wörtlich: „du darfst noch am sicherheitskern arbeiten und das kannst du auch ändern, das ist eig später für das produkt“.
   6. Wallet: im HUD und Setup ausblenden bzw. als „zurückgestellt (nicht in 1.0)“ kennzeichnen. Code und Tests bleiben.
-- **Annahmen:** Die neue Navigation läuft hinter `ui.navigation_v2`, Standard aus (Regel 9). Branch bleibt `feature/hud-nocturne-v6`, kein Merge nach `main`.
+- **Annahmen:** Die neue Navigation läuft hinter `ui.navigation_v2`, Standard aus (Regel 9; seit 25.11. Standard an, siehe zehnter Auftrag). Branch bleibt `feature/hud-nocturne-v6`, kein Merge nach `main`.
 - **Plan (59.2):**
   - Schritt 0: Freigabe der Zieldatei (erledigt).
   - Schritt 1: Abgleich Zieldatei 46–59 mit dem Repository.

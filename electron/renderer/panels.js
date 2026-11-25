@@ -383,7 +383,7 @@
       "ui.show_token_count": ["Token-Zahl unter Antworten", "Länge der Antwort in Tokens."],
       // 2026-10-28 (Fähigkeiten-Test): diese fünf standen nur mit ihrem Schlüssel da
       "ui.feedback_buttons": ["Daumen unter Antworten", "Daumen hoch/runter bewerten Antworten — daraus lernt das Routing."],
-      "ui.navigation_v2": ["Navigation nach Bereichen (Prototyp)", "Linke Leiste mit acht Hauptbereichen statt der bisherigen Gruppen. Das HUD lädt dafür neu."],
+      "ui.navigation_v2": ["Navigation nach Bereichen", "Linke Leiste mit acht Hauptbereichen. Aus: die bisherige Leiste mit Gruppen. Das HUD lädt dafür neu."],
       "ui.answer_provenance": ["Grundlage unter Antworten (Prototyp)", "Knopf „Grundlage“: welche Fakten, Gespräche und Anhänge im Kontext standen. Nur mit Navigation nach Bereichen."],
       "ui.action_preview": ["Vorschau vor Aktionen (Prototyp)", "Ein Workflow startet erst nach der Vorschau: Schritte, Dateien, Dienste, Kosten, was sich nicht zurücknehmen lässt."],
       "jev.enabled": ["Jev (lokale Entscheidungen)", "Das lokale Modell prüft Befehle und was zu Groq darf."],

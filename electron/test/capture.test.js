@@ -151,6 +151,7 @@ describe("Capture — Dialog", () => {
     assert.deepEqual(values, V.KINDS);
     assert.match(html, /<script src="capture-view\.js"><\/script>/);
     assert.match(html, /id="tb-capture" type="button" disabled hidden/);
+    assert.match(html, /#tb-capture:disabled\{display:none;\}/);   // navigation_v2 hebt hidden auf, abgeschaltet bleibt er weg
     const app = read("renderer/app.js");
     assert.match(app, /if \(!capture \|\| !state\?\.enabled\) return;[\s\S]*captureBtn\.disabled = false;/);
     assert.match(app, /capture\?\.onMessage\(data\)/);

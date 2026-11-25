@@ -228,7 +228,7 @@ function registerBuilderResizeHandlers() {
   // sichtbar, aber wirkungslos zu lassen (die eigentliche Durchsetzung war
   // hier schon immer serverseitig, siehe builderEnabled() oben).
   ipcMain.handle("get-builder-enabled", () => builderEnabled());
-  ipcMain.handle("get-ui-flags", () => ({ navigation_v2: !!((loadSettings().ui || {}).navigation_v2) }));
+  ipcMain.handle("get-ui-flags", () => ({ navigation_v2: (loadSettings().ui || {}).navigation_v2 !== false }));   // Standard an (2026-11-25)
   ipcMain.handle("get-capture-state", () => captureState); // Produktreife 5f
   ipcMain.handle("get-ws-token", () => settingsIO.readWsToken()); // B7, auch für das Setup-Fenster
 }
