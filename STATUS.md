@@ -44,7 +44,18 @@
   - weitere Engines;
   - Distributed Local.
   Darum meldet sich Deep Local als „nicht verfügbar“ und nie als kompatibel.
-- **Nächster Schritt:** Setup neu bauen und als neues GitHub-Release hochladen, danach Fast-Forward nach `main`.
+- **Setup auf GitHub (25.11., deine Anweisung „aktualiesiere die setupdatei auf githaub“):**
+  - Neu gebaut mit `tools/make_setup.py --github` aus Commit aab0e6a.
+  - Neues Release `setup-2026-11-25-2` („Trinity Setup Beta 25.11.2026 (2)“) mit dem Ziel aab0e6a:
+    - `Trinity-Setup-2026-11-25.exe` (4.761.558 Bytes);
+    - `-1.bin` (1.995.238.400 Bytes);
+    - `-2.bin` (442.932.646 Bytes).
+  - Größe und sha256 stimmen mit den lokalen Dateien überein.
+  - Das Release vom Vormittag (`setup-2026-11-25`, a184b37) bleibt stehen. Die Dateien haben denselben Namen, darum steht in jedem Release, aus welchem Commit es gebaut wurde.
+  - `latest.json` liegt nicht im Release, weil das Repository privat ist. Die einzelne Setup-Datei und die signierte `latest.json` (Build 17:53 UTC) liegen in `trinity-build/out`.
+  - Das Setup ist nicht installiert und nicht getestet worden.
+- **Merge:** Fast-Forward von `feature/hud-nocturne-v6` nach `main` (deine Anweisung „merge“), ohne Force-Push.
+- **Nächster Schritt:** Deine Sichtabnahme am echten Bildschirm, jetzt mit dem Abschnitt „Lokale Laufzeit“ im Panel Models. Danach kommen der Frischtest und zwei Wochen Nutzung als Beginn des RC-Laufs (57.3). Deep Local (60, Personal 2.x) wird nur auf eigenen Auftrag gebaut.
 
 ## Stand 2026-11-25, zehnter Auftrag (Abnahme und Freeze, 59.2 Schritte 6–7)
 
