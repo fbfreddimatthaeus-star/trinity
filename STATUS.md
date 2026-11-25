@@ -42,6 +42,11 @@
   - Vor dem RC fehlen (8.6): deine Sichtabnahme am echten Bildschirm, ein Frischtest auf einem zweiten PC und zwei Wochen echte Nutzung. Außerdem Linie S (≥ 70 % S1, ≥ 8/10 Wirkung), eine getrennte Testinstallation für Setup, Update, Deinstallation und Wiederherstellung sowie die rechtliche Prüfung Junior.
 - **Volle Suiten am Ende:** Backend 4.127 bestanden, 1 übersprungen. Electron 796 von 796. Dateiscan 0 Funde, Hashes von settings.json, interactions.json und Vault-Fakten unverändert, `ollama stop`.
 - **Merge:** Dieser Stand geht per Fast-Forward von `feature/hud-nocturne-v6` nach `main` (deine Antwort vom 25.11.), ohne Force-Push.
+- **Setup auf GitHub (25.11., deine Anweisung „ist auch die neue setupdatei auf githaub, wenn nicht mach das noch“):**
+  - Auf GitHub lag nur die Beta vom 22.11. (Commit c2c068c). Neu gebaut mit `tools/make_setup.py --github` aus Commit a184b37, Bauzeit rund 8 Minuten.
+  - Release `setup-2026-11-25` („Trinity Setup Beta 25.11.2026“), Ziel a184b37: `Trinity-Setup-2026-11-25.exe` (4.761.277 Bytes), `-1.bin` (1.995.238.400 Bytes) und `-2.bin` (442.958.200 Bytes).
+  - Alle drei Dateien hochgeladen, Größe und sha256 stimmen mit den lokalen Dateien überein. `latest.json` liegt nicht im Release, weil das Repository privat ist.
+  - Die einzelne Setup-Datei (2,44 GB) und die signierte `latest.json` liegen in `trinity-build/out`. Das Setup ist nicht installiert und nicht getestet worden, das bleibt Teil der getrennten Testinstallation (8.6).
 - **Nächster Schritt:** Deine Sichtabnahme am echten Bildschirm (Normal, Fokus, Kompakt, Build, Monitoring; Kopfzeile bei 125 %). Danach Frischtest und zwei Wochen Nutzung als Beginn des RC-Laufs (57.3).
 
 ## Stand 2026-11-24, neunter Auftrag (Produktreife, Zieldatei 46–59)
