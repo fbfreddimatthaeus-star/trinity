@@ -931,6 +931,7 @@ class TrinityCore:
             settings, self.router, self.local, fugu_router=self.fugu_router, colibri_service=self.colibri,
             memory_service=self.memory, broadcast_fn=self.broadcast, speak_fn=self.say_when_idle,
             telegram_service=self.telegram, cloud_llm_service=self.cloud,
+            context_fn=lambda: self.context,          # 57.4: Fakten nur aus dem aktiven Kontext
         )
         # 2026-10-29 — Builder Projection System: was Trinity zeigen will, landet auf dem Display (nur an
         # Display-Clients, siehe broadcast_display). Der Wetter-Dienst wird geteilt — sein Geocoding (Open-Meteo)
@@ -1906,7 +1907,7 @@ class TrinityCore:
         """Der lokale Weg mit vollem Gedächtnis-Kontext (identity, Fakten, Sitzung, Skills)."""
         context = self.memory.get_context(current_message=text, model_router=self.router,
                                           file_texts=self._file_talk_texts(), hide_file_talk=asks_about_the_user(text),
-                                          confidential_ok=True)
+                                          context_id=self.context, confidential_ok=True)   # 57.4: nur Fakten des Kontexts
         system_prompt = context["combined"] or SYSTEM_PROMPT_DEFAULT
         # Learn Mode (2026-09-23): passt die Frage zu einem gelernten Skill (oder
         # ist einer im Skills-Panel aktiviert), kommt dessen Wissen als eigener
@@ -3313,7 +3314,8 @@ class TrinityCore:
         # Umzugsplan — die Wortwechsel zu den alten Dateien standen in [AKTIV], die Anweisung „nur dieser Datei“ half nicht
         context = self.memory.get_context(current_message=text, model_router=self.router,
                                           skip_texts=frozenset(self._earlier_file_talk),
-                                          file_texts=self._file_talk_texts(), confidential_ok=True)   # local_only
+                                          file_texts=self._file_talk_texts(), context_id=self.context,
+                                          confidential_ok=True)   # local_only
         system_prompt = (context["combined"] or SYSTEM_PROMPT_DEFAULT) + "\n\n" + block
         system_prompt += VOICE_STYLE_INSTRUCTION + honesty_instruction() + self._style_reminder()
         reply_lang = self._reply_language(text)

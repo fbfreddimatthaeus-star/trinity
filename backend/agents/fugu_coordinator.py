@@ -244,7 +244,9 @@ class FuguCoordinator:
         speak_fn=None,
         telegram_service=None,
         cloud_llm_service=None,
+        context_fn=None,
     ):
+        self.context_fn = context_fn or (lambda: "personal")
         self.enabled = bool(cfg_get(settings, "fugu.ensemble.enabled", True))
         primary = cfg_get(settings, "local_llm.primary_model", DEFAULT_PRIMARY_MODEL)
         self.primary_model = primary
@@ -471,7 +473,7 @@ class FuguCoordinator:
         if self.memory is None:
             return "Du bist Trinity, ein kluger, direkter Freund."
         try:
-            context = self.memory.get_context(current_message=question)
+            context = self.memory.get_context(current_message=question, context_id=self.context_fn())
             return context.get("combined") or "Du bist Trinity, ein kluger, direkter Freund."
         except Exception:  # noqa: BLE001
             return "Du bist Trinity, ein kluger, direkter Freund."

@@ -213,6 +213,25 @@ def test_the_core_keeps_a_confidential_context_local():
         assert core.router.ask.call_args.kwargs.get("local_only") is local_only
 
 
+def test_every_prompt_takes_the_facts_of_the_active_context():
+    """Release-Blocker 57.4 (Abnahme 2026-11-25): Chat, Datei-Chat und Fugu bauten den Kontext immer für „personal“,
+    auch wenn der Nutzer auf „Arbeit“ gewechselt hatte — private Fakten landeten im Arbeitsgespräch."""
+    from backend.tests.test_main import make_core
+
+    core = make_core()
+    core.router.ask = MagicMock(return_value={"text": "Gut.", "source": "ollama-qwen2.5:7b"})
+    core.memory.get_context = MagicMock(return_value={"combined": "", "confidential": False})
+    core.context = "work"
+    core._local_answer("Wie geht's dir?", "default")
+    assert core.memory.get_context.call_args.kwargs["context_id"] == "work"
+    core.memory.get_context.reset_mock()
+    core._local_file_answer("Fass das kurz zusammen.", "[DATEI]\nx", None)
+    assert core.memory.get_context.call_args.kwargs["context_id"] == "work"
+    core.memory.get_context.reset_mock()
+    core.fugu._context_prompt("Was meinst du?")
+    assert core.memory.get_context.call_args.kwargs["context_id"] == "work"
+
+
 def test_the_migration_tool_backs_up_first_and_prints_only_counts(tmp_path, capsys):
     import json
 
