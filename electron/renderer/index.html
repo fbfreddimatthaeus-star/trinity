@@ -176,6 +176,10 @@
   @media (max-width:1799px){ .top-bar:has(#stat-devmode:not([hidden])) :is(#mode-label,#stat-model,#stat-vault){display:none;} }
   @media (max-width:1365px){ .top-bar:has(#stat-devmode:not([hidden])) #calibrate-btn{display:none;} }
   @media (max-width:1239px){ .top-bar:has(#stat-devmode:not([hidden])) #stat-cycle{display:none;} }
+  /* navigation_v2 bringt Inbox, Kontextleiste und Einstellungen in die Kopfzeile (~260 px): Modell und Vault weichen schon unter 1800 px
+     (Abnahme 2026-11-25: bei 1920×1080 mit 125 % lagen Strg+K und Uhr im Builder außerhalb), mit Entwicklermodus auch Kalibrieren (unter 1850 px, live gemessen) */
+  @media (max-width:1799px){ #panel.nav-v2 :is(#mode-label,#stat-model,#stat-vault){display:none;} }
+  @media (max-width:1849px){ #panel.nav-v2 .top-bar:has(#stat-devmode:not([hidden])) #calibrate-btn{display:none;} }
   .cmdk{position:fixed;inset:0;z-index:20;display:flex;justify-content:center;align-items:flex-start;padding:14vh 16px 0;background:rgba(10,11,18,.55);}
   .cmdk[hidden]{display:none;}
   .cmdk-box{width:min(560px,100%);background:var(--surface);border:1px solid var(--line-card);border-radius:var(--r-card);

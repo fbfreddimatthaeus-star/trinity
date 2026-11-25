@@ -200,6 +200,11 @@ describe("Stufe 4 — Breakpoints, Builder-Dock, reduzierte Bewegung (PDF Seiten
     assert.match(html, /@media \(max-width:1365px\)\{ \.top-bar:has\(#stat-devmode:not\(\[hidden\]\)\) #calibrate-btn\{display:none;\} \}/);
   });
 
+  it("mit navigation_v2 weichen Modell und Vault schon unter 1800 px (Abnahme 2026-11-25: Strg+K bei 1536 px außerhalb)", () => {
+    assert.match(html, /@media \(max-width:1799px\)\{ #panel\.nav-v2 :is\(#mode-label,#stat-model,#stat-vault\)\{display:none;\} \}/);
+    assert.match(html, /@media \(max-width:1849px\)\{ #panel\.nav-v2 \.top-bar:has\(#stat-devmode:not\(\[hidden\]\)\) #calibrate-btn\{display:none;\} \}/);
+  });
+
   it("rechte Leiste: Abschnittsköpfe, Umschalter und Meldungen zeigen den Tastaturfokus", () => {
     assert.match(html, /\.rr-h:focus-visible,\.rr-toggle:focus-visible,\.rr-notices:focus-visible\{outline:2px solid var\(--accent\);/);
     assert.match(html, /\.chat-chip:focus-visible\{outline:2px solid var\(--accent\);/);

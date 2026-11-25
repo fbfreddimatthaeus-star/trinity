@@ -332,6 +332,15 @@ describe("Ansichten Normal, Fokus, Kompakt, Build, Monitoring (53.4, Abnahme 202
 
   it("die Befehlspalette bietet „Ansicht: …“ für jede Ansicht", () => {
     assert.match(read("renderer/app.js"), /\.\.\.\(window\.TrinityNavV2\?\.VIEWS \|\| \[\]\)\.map\(\(view\) => \(\{/);
-    assert.match(read("renderer/app.js"), /label: `Ansicht: \$\{view\}`/);
+    assert.match(read("renderer/app.js"), /label: `Ansicht: \$\{view\}`, keywords: `ansicht layout \$\{window\.TrinityNavV2\.VIEW_KEYWORDS\[view\]\}`/);
+  });
+
+  it("„Ansicht: X“ in der Palette trifft genau die Ansicht X (Befund der Abnahme 25.11.: Build lief auf Normal)", () => {
+    const Palette = require(path.join(__dirname, "..", "renderer", "command-palette.js"));
+    const entries = Nav.VIEWS.map((view) => ({ group: "Aktionen", label: `Ansicht: ${view}`, keywords: `ansicht layout ${Nav.VIEW_KEYWORDS[view]}` }));
+    for (const view of Nav.VIEWS) {
+      assert.deepEqual(Palette.filter(entries, `Ansicht: ${view}`).map((e) => e.label), [`Ansicht: ${view}`]);
+    }
+    assert.deepEqual(Palette.filter(entries, "stage").map((e) => e.label), ["Ansicht: Normal"], "Stage heißt jetzt Normal");
   });
 });

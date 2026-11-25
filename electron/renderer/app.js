@@ -616,7 +616,7 @@
       { group: "Aktionen", kind: "Aktion", label: "Inbox zeigen", keywords: "offen freigabe frage", run: showInbox },
       // 53.4: Ansichten Normal (= Stage), Fokus, Kompakt, Build, Monitoring
       ...(window.TrinityNavV2?.VIEWS || []).map((view) => ({
-        group: "Aktionen", kind: "Aktion", label: `Ansicht: ${view}`, keywords: "ansicht layout stage core builder",
+        group: "Aktionen", kind: "Aktion", label: `Ansicht: ${view}`, keywords: `ansicht layout ${window.TrinityNavV2.VIEW_KEYWORDS[view]}`,
         run: () => window.TrinityNavV2.setView(document, view, { openPanel: (id) => panels?.openPanel(id, { focus: true }), focusInput }),
       })),
     ],

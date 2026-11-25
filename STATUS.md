@@ -28,7 +28,15 @@
   - Build: Werkbank (ersetzt „Build“). Monitoring: Operations Center.
   - Es wechseln nur Klassen, darum bleiben Eingabe und Auswahl stehen. Electron 794 von 794.
   - Grenze: Fokus blendet die rechte Leiste nur in der Navigation nach Bereichen aus, in der bisherigen Leiste gibt es den Schalter nicht.
-- **Nächster Schritt:** Sandkasten-Abnahme mit CDP (56), dann Freeze (57.2).
+- **Schritt 6d, Sandkasten-Abnahme (56, technisch geprüft):** Sandkasten mit leerem Vault, CDP, 2 Themen (Nocturne, Titanium) × 6 Größen (1920×1080 mit 100/125/150 %, 1366×768, 1024×768, 1280×600) × 25 Einträge der Leiste. Bildschirmfotos nur im Scratchpad.
+  - Ergebnis: 0 Skriptfehler, keine Querlaufleiste, kein Knopf außerhalb, keiner ohne Namen, keine „null“/„undefined“.
+  - Übrig sind 72 Befunde, alle gewollt. 60 sind PROTOTYP- und „geplant“-Hinweise (Operations Center, Systemzustand, Settings, Workspace, Connections). 12 kommen von der Werkbank, die das Chatfeld ausblendet.
+  - Tastatur: Strg+K öffnet mit Fokus, Pfeil wählt, Esc schließt und gibt den Fokus an die Eingabe zurück. Eingabetext bleibt nach Panel- und Größenwechsel stehen.
+  - Ohne Backend: Banner „Trinity Backend startet noch…“ mit Neustart-Knopf, Eingabe sichtbar. Nach 60 s wechselt er wie vorgesehen auf „Trinity antwortet nicht“ (`connection-state.js`).
+  - **Gefundener Fehler 1:** „Ansicht: Build“ öffnete „Normal“. Die Palette verlangt jedes Suchwort, und alle fünf Ansichten hatten dieselben Stichwörter (auch „builder“), Enter nahm die erste. Fix: Stichwörter je Ansicht (`VIEW_KEYWORDS`), Test, dass „Ansicht: X“ genau X trifft. Live nachgeprüft: Build öffnet die Werkbank.
+  - **Gefundener Fehler 2:** Bei 1920×1080 mit 125 % (1536 px) lagen Strg+K und Uhr in der Werkbank bis zu 24 px außerhalb. Die Navigation nach Bereichen bringt ~260 px mehr in die Kopfzeile, die Stufen stammten aus der alten Leiste. Fix: mit `nav-v2` weichen Modell und Vault unter 1800 px, mit Entwicklermodus Kalibrieren unter 1850 px. Live gemessen von 960 bis 1920 px, Kern und Werkbank, mit und ohne Entwicklermodus: passt überall.
+  - Electron 796 von 796. Backend seit dem letzten vollen Lauf unverändert. Dateiscan 0 Funde, Hashes unverändert.
+- **Nächster Schritt:** Funktions-Freeze (57.2) dokumentieren, dann volle Suiten und Fast-Forward nach `main`.
 
 ## Stand 2026-11-24, neunter Auftrag (Produktreife, Zieldatei 46–59)
 

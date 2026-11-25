@@ -85,6 +85,9 @@
   // darum bleiben Eingabe und Auswahl stehen. Kompakt merkt hud-layout.js unter trinity.hud.compact (der Breakpoint
   // allein zählt nicht als Wunsch), die rechte Leiste apply() unter RIGHT_KEY.
   const VIEWS = ["Normal", "Fokus", "Kompakt", "Build", "Monitoring"];
+  // Stichwörter je Ansicht: die Palette verlangt jedes Suchwort, gemeinsame Stichwörter ließen „Build“ auf alle passen
+  const VIEW_KEYWORDS = { Normal: "stage core standard", Fokus: "focus", Kompakt: "compact", Build: "builder werkbank",
+    Monitoring: "operations ops" };
   function setView(doc, name, { storage, openPanel, focusInput } = {}) {
     const panel = doc.getElementById("panel");
     const click = (id) => doc.getElementById(id)?.click();
@@ -99,5 +102,5 @@
     if (name === "Fokus") focusInput?.();
   }
 
-  return { AREAS, DEFERRED, VIEWS, apply, setView };
+  return { AREAS, DEFERRED, VIEWS, VIEW_KEYWORDS, apply, setView };
 });
