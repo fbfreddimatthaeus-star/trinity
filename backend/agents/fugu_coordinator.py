@@ -27,6 +27,11 @@ Bestätigung und meldet sich mit dem Ergebnis (Chat, Sprache, Telegram).
 Zweiter Job-Typ: "frag das große Modell …" -> Colibri (GLM-5.2), ebenfalls im
 Hintergrund, weil es Minuten bis Stunden dauern kann.
 
+Deep Local (Zieldatei 60, Prototyp für Personal 2.x, Standard AUS über deep_local.enabled):
+"mit Deep Local: …" -> das eingetragene große lokale Modell, verteilt auf Grafikspeicher,
+Arbeitsspeicher und SSD (local_runtime.plan). Nur auf Befehl, weil es viele Minuten dauern
+kann; ein laufendes Spiel hat Vorrang (der Job wartet bzw. startet danach neu).
+
 Dritter, optionaler Teil (fugu.background_eval, Standard AUS): im Leerlauf
 beantwortet ein anderes Modell eine frühere, echte Frage noch einmal, der
 Verifier bewertet beide Antworten. So lernt der Router auch über Modelle, die
@@ -41,24 +46,37 @@ import time
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from backend.services import self_optimize
+from backend.services import local_runtime, self_optimize
 from backend.services.config import DEFAULT_CODE_MODEL, DEFAULT_FALLBACK_MODEL, DEFAULT_PRIMARY_MODEL
 from backend.services.config import get as cfg_get
 from backend.services.data_gate import register_safe_system_prompt
 from backend.services.decisions import QualityScore, parse_decision, strip_think
 from backend.services.fugu_router import arm_from_source
-from backend.services.task_manager import TaskCancelled, current_task_id
+from backend.services.local_llm_service import LocalLLMError
+from backend.services.task_manager import TaskCancelled, blocked, current_task_id
 
 logger = logging.getLogger("trinity.fugu_coordinator")
 # Aufgaben-Leiste (2026-10-31): Phase -> (Schritt, Anteil)
 PHASE_STEPS = {"thinker": ("Plane die Antwort", 0.15), "worker": ("Ein zweites Modell antwortet", 0.45),
-               "verifier": ("Prüfer bewertet die Antwort", 0.75), "colibri": ("Frage das große Modell", None)}
+               "verifier": ("Prüfer bewertet die Antwort", 0.75), "colibri": ("Frage das große Modell", None),
+               "deep_plan": ("Prüfe Speicher für Deep Local", 0.05),
+               "deep_local": ("Großes lokales Modell antwortet", None),
+               "deep_wait": ("Wartet, bis das Spiel beendet ist", None)}
 
 
 class BackgroundCancelled(Exception):
     """Ein Hintergrundvergleich wurde abgebrochen, weil Trinity gebraucht wird (2026-09-27)."""
 
 # --- Erkennung im Chat --------------------------------------------------------
+# Deep Local nur mit klarem Befehl („mit Deep Local …“, „Deep Local: …“, „frag das große lokale Modell …“) —
+# „Was ist Deep Local?“ ist eine Frage über die Funktion, kein Auftrag.
+_DEEP_LOCAL_RE = re.compile(
+    r"(?:\b(?:mit|per|über|ueber|im|in)\s+deep[\s-]local(?:[\s-]modus)?\b"
+    r"|^\W*(?:trinity\W*)?deep[\s-]local\s*[:,–—-]"
+    r"|\b(?:frag|frage|nutze|nimm|benutze)\s+(?:mal\s+)?(?:das|dem)\s+gro(?:ß|ss)e[nm]?\s+lokale[nm]?\s+modell\b"
+    r"|\bmit\s+dem\s+gro(?:ß|ss)en\s+lokalen\s+modell\b)",
+    re.IGNORECASE,
+)
 _COLIBRI_RE = re.compile(
     r"(?:\b(?:frag|frage|nutze|nimm|benutze)\s+(?:mal\s+)?(?:das|dem)\s+gro(?:ß|ss)e[nm]?\s+modell\b"
     r"|\bmit\s+dem\s+gro(?:ß|ss)en\s+modell\b"
@@ -79,10 +97,10 @@ _TRAILING = re.compile(r"[\s,;:–—-]*(?:bitte)?[\s,;:–—-]*$", re.IGNORECA
 
 
 def parse_deep_command(text: str) -> dict | None:
-    """{"mode": "colibri"|"ensemble", "question": str} oder None."""
+    """{"mode": "deep_local"|"colibri"|"ensemble", "question": str} oder None."""
     if not isinstance(text, str) or not text.strip():
         return None
-    for mode, pattern in (("colibri", _COLIBRI_RE), ("ensemble", _ENSEMBLE_RE)):
+    for mode, pattern in (("deep_local", _DEEP_LOCAL_RE), ("colibri", _COLIBRI_RE), ("ensemble", _ENSEMBLE_RE)):
         match = pattern.search(text)
         if match is None:
             continue
@@ -285,6 +303,10 @@ class FuguCoordinator:
         self.last_answer: dict | None = None     # {"question", "ok", "text", "cancelled"?} — für Rückfragen (2026-11-02)
         self._bg_done: dict[str, int] = {}
         self._bg_evaluated: set[str] = set()
+        # Deep Local: TrinityCore setzt game_active auf den Spielmodus (60.3: Gaming hat Vorrang)
+        self.game_active = lambda: False
+        self.deep_poll_seconds = 2.0
+        self.deep_max_restarts = 3
 
     # ------------------------------------------------------------------
     # Jobs (Befehl im Chat)
@@ -341,6 +363,13 @@ class FuguCoordinator:
                        "und einen laufenden Colibri-Server. Ich kann stattdessen mit mehreren lokalen Modellen gründlich "
                        "nachdenken: sag einfach 'denk gründlich nach'.")
                 return {"chat": msg, "speech": msg}
+        elif mode == "deep_local":
+            deep = local_runtime.deep_settings(self._settings)
+            if not deep["enabled"] or not deep["model"]:
+                msg = ("Deep Local ist ausgeschaltet. Einschalten in settings.json mit deep_local.enabled und einem "
+                       "großen lokalen Modell in deep_local.model." if not deep["enabled"]
+                       else "Deep Local ist an, aber kein Modell eingetragen (deep_local.model).")
+                return {"chat": msg, "speech": msg}
         elif not self.enabled:
             msg = "Das Nachdenken mit mehreren Modellen ist ausgeschaltet (fugu.ensemble.enabled)."
             return {"chat": msg, "speech": msg}
@@ -369,6 +398,10 @@ class FuguCoordinator:
         if mode == "colibri":
             msg = ("Ich frage das große Modell (GLM-5.2 über Colibri). Das dauert lange — ich melde mich, "
                    "sobald die Antwort da ist.")
+        elif mode == "deep_local":
+            msg = (f"Ich frage das große lokale Modell {local_runtime.deep_settings(self._settings)['model']}. "
+                   "Vorher prüfe ich, ob es in Grafik- und Arbeitsspeicher passt. Es ist langsam, das kann viele "
+                   "Minuten dauern — ich melde mich.")
         else:
             msg = (f"Ich lasse mehrere Modelle gründlich darüber nachdenken: {self.thinker} plant, ein zweites "
                    "Modell antwortet, ein Prüfer bewertet. Das dauert ein, zwei Minuten — ich melde mich.")
@@ -398,6 +431,8 @@ class FuguCoordinator:
         try:
             if job["mode"] == "colibri":
                 result = self.run_colibri(job["question"], on_phase=lambda p, **e: self._set_phase(job, p, **e))
+            elif job["mode"] == "deep_local":
+                result = self.run_deep_local(job["question"], on_phase=lambda p, **e: self._set_phase(job, p, **e))
             else:
                 result = self.run_ensemble(job["question"], on_phase=lambda p, **e: self._set_phase(job, p, **e))
         except TaskCancelled:
@@ -429,10 +464,15 @@ class FuguCoordinator:
         if result.get("ok"):
             answer = result["answer"]
             score = result.get("score")
-            header = "Gründlich durchdacht" if job["mode"] == "ensemble" else "Antwort vom großen Modell"
+            header = {"ensemble": "Gründlich durchdacht", "deep_local": "Antwort vom großen lokalen Modell"}.get(
+                job["mode"], "Antwort vom großen Modell")
             detail = f" (Note {score:.1f}/5)" if isinstance(score, (int, float)) else ""
+            if result.get("detail"):
+                detail = f" ({result['detail']})"
             chat_text = f"{header}{detail}: {answer}"
             speech = "Ich habe gründlich nachgedacht — die ausführliche Antwort steht im Chat."
+        elif job["mode"] == "deep_local":
+            chat_text = speech = f"Deep Local hat nicht geklappt: {result.get('error') or 'unbekannter Fehler'}."
         else:
             chat_text = speech = (
                 "Das gründliche Nachdenken hat leider nicht geklappt"
@@ -724,6 +764,74 @@ class FuguCoordinator:
         return {"ok": True, "answer": result["text"], "source": f"colibri-{result.get('model')}",
                 "roles": {"colibri": result.get("model")}, "rounds": 1,
                 "duration_s": round(time.monotonic() - started, 1)}
+
+    def run_deep_local(self, question: str, on_phase=None) -> dict:
+        """Deep Local (Zieldatei 60): erst Speicher prüfen und den Plan zeigen (60.5), dann das große lokale Modell
+        über Ollama fragen — Schichten im Grafikspeicher, Rest im Arbeitsspeicher, Überhang von der SSD (use_mmap).
+        Ein Spiel hat Vorrang (60.3): vor dem Start wird gewartet, ein laufender Aufruf bricht ab und startet nach
+        dem Spiel neu (der Spielmodus entlädt alle Modelle). Abbruch durch den Nutzer jederzeit."""
+        started = time.monotonic()
+        phase = on_phase or (lambda *_a, **_k: None)
+        deep = local_runtime.deep_settings(self._settings)
+        adapter = local_runtime.OllamaAdapter(str(cfg_get(self._settings, "local_llm.base_url",
+                                                          "http://127.0.0.1:11434")))
+        manager = self.task_manager
+
+        def stopped() -> bool:
+            user = manager.cancel_requested() if manager is not None and current_task_id() else False
+            return bool(user) or bool(self.game_active())
+
+        primary_loaded = self.local.is_model_loaded(self.primary_model)
+        restarts = 0
+        while True:
+            while self.game_active():
+                phase("deep_wait", model=deep["model"])
+                with blocked("Spiel läuft — Deep Local wartet"):
+                    time.sleep(self.deep_poll_seconds)
+            phase("deep_plan", model=deep["model"])
+            plan = local_runtime.deep_plan(adapter, deep)
+            if plan["mode"] not in local_runtime.RUNNABLE:
+                return {"ok": False, "answer": "", "error": f"{plan['model']}: {plan['text']}",
+                        "duration_s": round(time.monotonic() - started, 1)}
+            if restarts == 0:
+                self._broadcast({"type": "message", "role": "trinity",
+                                 "text": f"Deep Local mit {plan['model']}: {plan['text']}."})
+            phase("deep_local", model=plan["model"], plan_mode=plan["mode"])
+            try:
+                answer = self.local.ask(plan["model"], self._context_prompt(question),
+                                        [{"role": "user", "content": question}], task_type="deep",
+                                        timeout=deep["timeout_minutes"] * 60, options=plan["options"],
+                                        cancel=stopped)
+                break
+            except LocalLLMError as exc:
+                self._release_deep(plan["model"], primary_loaded)   # auch nach Abbruch nicht geladen lassen
+                if manager is not None and current_task_id():
+                    manager.checkpoint()                  # Abbruch durch den Nutzer -> TaskCancelled
+                if self.game_active() and restarts < self.deep_max_restarts:
+                    restarts += 1
+                    continue                              # nach dem Spiel neu, der Plan wird neu gerechnet
+                return {"ok": False, "answer": "", "error": str(exc)[:200],
+                        "duration_s": round(time.monotonic() - started, 1)}
+        seconds = time.monotonic() - started
+        usage = self.local.last_usage() or {}
+        share = next((m["gpu_share"] for m in adapter.loaded() if m["name"] == plan["model"]), None)
+        self._release_deep(plan["model"], primary_loaded)
+        detail = [plan["model"]]
+        if isinstance(share, (int, float)):
+            detail.append(f"{round(share * 100)} % im Grafikspeicher")
+        if usage.get("output") and usage.get("eval_seconds"):     # Ollamas Erzeugungsdauer, ohne Ladezeit
+            detail.append(f"gemessen {usage['output'] / usage['eval_seconds']:.1f} Token/s".replace(".", ","))
+        return {"ok": True, "answer": strip_think(answer), "source": f"deep_local:{plan['model']}",
+                "roles": {"deep_local": plan["model"]}, "rounds": 1 + restarts, "detail": ", ".join(detail),
+                "duration_s": round(seconds, 1)}
+
+    def _release_deep(self, model: str, primary_loaded: bool) -> None:
+        """Grafik- und Arbeitsspeicher zurück an das Alltagsmodell (während eines Spiels ohne Vorladen)."""
+        if model == self.primary_model:
+            return
+        self.local.unload_model(model)
+        if primary_loaded and not self.game_active():
+            self.local.warm_up(self.primary_model)
 
     # ------------------------------------------------------------------
     # Hintergrund-Vergleiche (Lerndaten für den Router, Standard AUS)

@@ -669,6 +669,21 @@ def test_last_usage_works_for_streaming_answers_too():
     assert svc.last_usage() == {"input": 30, "output": 9}
 
 
+def test_last_usage_carries_the_generation_time_without_loading():
+    # Deep Local (2026-11-25): gemessene Token/s aus Ollamas eval_duration (ns), nicht aus der Gesamtzeit
+    svc = make_service()
+    resp = MagicMock()
+    resp.raise_for_status = lambda: None
+    resp.iter_lines.return_value = _stream_lines(
+        {"message": {"content": "Hi"}, "done": False},
+        {"message": {"content": ""}, "done": True, "prompt_eval_count": 30, "eval_count": 9,
+         "eval_duration": 3_000_000_000, "load_duration": 20_000_000_000},
+    )
+    with patch("backend.services.local_llm_service.requests.post", return_value=resp):
+        svc.ask("qwen2.5:14b", "system", [{"role": "user", "content": "hi"}], cancel=lambda: False)
+    assert svc.last_usage() == {"input": 30, "output": 9, "eval_seconds": 3.0}
+
+
 def test_last_usage_is_cleared_when_the_next_call_fails():
     """Sonst würde eine gescheiterte Antwort die Zahlen der vorigen tragen."""
     svc = make_service()

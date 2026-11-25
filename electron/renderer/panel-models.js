@@ -44,7 +44,8 @@
     ["shadow", "Schatten — lernt mit, entscheidet nicht"],
     ["active", "aktiv — entscheidet bei hoher Sicherheit"],
   ];
-  const PHASES = { start: "startet", thinker: "Thinker plant", worker: "Worker antwortet", verifier: "Verifier prüft", colibri: "großes Modell denkt" };
+  const PHASES = { start: "startet", thinker: "Thinker plant", worker: "Worker antwortet", verifier: "Verifier prüft", colibri: "großes Modell denkt", deep_plan: "prüft den Speicher", deep_local: "großes lokales Modell antwortet", deep_wait: "wartet, bis das Spiel beendet ist" };
+  const JOB_NAMES = { colibri: "Colibri", deep_local: "Deep Local" };
 
   let refs = null;
   let lastInfo = null;
@@ -184,8 +185,10 @@
     ]);
   }
 
-  // Zieldatei 60.4, Stufe 1.0: lokale Laufzeit nur anzeigen (Runtime, Ressourcen, was zu diesem PC passt); Deep Local ist 2.x
+  // Zieldatei 60.4, Stufe 1.0: lokale Laufzeit nur anzeigen (Runtime, Ressourcen, was zu diesem PC passt).
+  // Deep Local (Zieldatei 60, Prototyp 2.x): Plan des eingetragenen großen Modells mit Grenzen (60.5), Start nur per Befehl im Chat
   const FIT_BADGES = { gpu: ["Grafikkarte", "on"], split: ["teilweise Prozessor", "warn"], cpu: ["nur Prozessor", "warn"], too_big: ["zu groß", "err"], unknown: ["nicht prüfbar", "off"] };
+  const DEEP_BADGES = { gpu: ["Grafikkarte", "on"], offload: ["Grafik- und Arbeitsspeicher", "warn"], stream: ["lädt von der SSD nach", "warn"], too_big: ["zu groß", "err"], missing: ["nicht installiert", "err"], unsupported: ["kein Textmodell", "err"], unknown: ["nicht prüfbar", "off"] };
   const gb = (v) => (v == null ? "?" : `${Number(v).toLocaleString("de-DE", { maximumFractionDigits: 1 })} GB`);
   function renderRuntime() {
     if (!refs || !refs.runtime || !runtimeInfo) return;
@@ -211,9 +214,15 @@
     }
     const loaded = r.loaded || [];
     el.append(
-      h("div", { class: "sp-muted sp-small", text: loaded.length ? `Geladen: ${loaded.map((m) => `${m.name} (${m.gpu_share == null ? "?" : Math.round(m.gpu_share * 100)} % im Grafikspeicher)`).join(", ")}` : "Gerade ist kein Modell geladen." }),
-      h("div", { class: "sp-muted sp-small", text: (r.deep_local || {}).text || "" })
+      h("div", { class: "sp-muted sp-small", text: loaded.length ? `Geladen: ${loaded.map((m) => `${m.name} (${m.gpu_share == null ? "?" : Math.round(m.gpu_share * 100)} % im Grafikspeicher)`).join(", ")}` : "Gerade ist kein Modell geladen." })
     );
+    const deep = r.deep_local || {};
+    const [deepLabel, deepKind] = deep.plan ? DEEP_BADGES[deep.plan.mode] || DEEP_BADGES.unknown : [deep.enabled ? "kein Modell" : "aus", "off"];
+    el.appendChild(h("div", { class: "sp-card" }, [
+      h("div", { class: "sp-row between" }, [h("span", { class: "sp-card-title sp-grow", text: "Deep Local (Prototyp)" }), P.badge(deepLabel, deepKind)]),
+      h("div", { class: "sp-muted sp-small", text: deep.text || "" }),
+      deep.plan && ["gpu", "offload", "stream"].includes(deep.plan.mode) ? h("div", { class: "sp-muted sp-small", text: "Starten im Chat: „Mit Deep Local: …“. Geschwindigkeit ist eine Schätzung; ein Spiel hat Vorrang." }) : null,
+    ]));
   }
 
   // Betriebsmodell: nur lesend — gewählt wird es in der Einrichtung, nicht hier (keine zweite Stelle für dieselbe Sache)
@@ -573,7 +582,7 @@
     }
     const model = data.model ? ` (${data.model})` : "";
     const round = data.round && data.round > 1 ? ` · Runde ${data.round}` : "";
-    bubble.textContent = `${data.mode === "colibri" ? "Colibri" : "Fugu"}: ${PHASES[data.phase] || data.phase}${model}${round} …`;
+    bubble.textContent = `${JOB_NAMES[data.mode] || "Fugu"}: ${PHASES[data.phase] || data.phase}${model}${round} …`;
   }
 
   async function save(ctx, patch, key, onSuccess) {

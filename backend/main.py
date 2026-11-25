@@ -1069,6 +1069,7 @@ class TrinityCore:
         # zugreifen.
         self.game_mode = GameModeService(settings)
         self._game_mode_active = threading.Event()
+        self.fugu.game_active = self._game_mode_active.is_set   # Deep Local wartet während eines Spiels (Zieldatei 60.3)
 
         # TrinityOS Builder — zweiter Modus im Haupt-HUD-Fenster (Zieldatei
         # Block 8, KERN; kein eigenes Electron-Fenster mehr, siehe
@@ -4996,7 +4997,8 @@ class TrinityCore:
         if not cfg_get(self.settings, "local_runtime.enabled", True):
             return {"type": "runtime_info", "enabled": False}
         adapter = local_runtime.OllamaAdapter(str(cfg_get(self.settings, "local_llm.base_url", "http://127.0.0.1:11434")))
-        return {"type": "runtime_info", "enabled": True, **local_runtime.snapshot(adapter)}
+        return {"type": "runtime_info", "enabled": True,
+                **local_runtime.snapshot(adapter, deep=local_runtime.deep_settings(self.settings))}
 
     async def _ws_runtime_get(self, ws, data) -> None:  # noqa: ARG002
         await self._reply(ws, await self._in_executor(self._runtime_info))

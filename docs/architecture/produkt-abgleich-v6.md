@@ -188,6 +188,13 @@ Antwort auf die Klärungsfrage: „Ja, Umfang 58.3 bestätigt“.
   mit seiner Stufe Personal 1.0 dazu. Das ist die Runtime-Schnittstelle mit
   der Anzeige von Modellen und Ressourcen. Deep Local mit Layer-Streaming ist
   Personal 2.x. Distributed Local gehört zum Ecosystem.
+- Nachtrag 2026-11-25, abends (Nutzer-Auftrag „mach deep local fertig“): Deep
+  Local liegt jetzt als PROTOTYP der Stufe 2.x im Stand. Ollama verteilt die
+  Schichten auf Grafik- und Arbeitsspeicher, und bei Bedarf liest es die
+  Gewichte über mmap von der SSD. Der Prototyp ist standardmäßig aus
+  (`deep_local.enabled: false`, kein Modell gesetzt) und kein Teil des
+  1.0-Umfangs. Damit bleibt 8.5 gewahrt: keine neue P1-Funktion im
+  Auslieferungsstand.
 
 ### 8.2 Funktionen und Module
 
@@ -217,6 +224,7 @@ der Kernfunktionen:
 | Setup, Sicherung, Update, Diagnose | `backup.py`, `updater.py`, `diagnostics_service.py` | `setup.html`, System-Panels | `backup.enabled`, `diagnostics.enabled` |
 | Ansichten (53.4) | — | `navigation-v2.js` (`setView`), Befehlspalette | — |
 | Lokale Laufzeit (60.4, Stufe 1.0) | `local_runtime.py` (nur lesend, Adapter Ollama) | `panel-models.js` („Lokale Laufzeit“) | `local_runtime.enabled` |
+| Deep Local (60, PROTOTYP 2.x) | `local_runtime.py` (`deep_plan`), `agents/fugu_coordinator.py` (`run_deep_local`) | `panel-models.js` („Lokale Laufzeit“), Chat-Befehl | `deep_local.enabled` (Standard aus) |
 
 ### 8.3 Doppelungen und parallele Datenquellen (begründete Ausnahmen)
 
@@ -256,6 +264,7 @@ sind aus oder ausgeblendet:
 | Shell, Display | `shell_enabled: false`, `display.enabled: false` |
 | Dashboard im Netz | `dashboard.mdns_enabled`, `https_enabled`, `auth.enabled`: aus |
 | Navigation nach Bereichen | `ui.navigation_v2: true` (Standard seit 25.11.), aus = bisherige Leiste |
+| Deep Local (60, Stufe 2.x) | `deep_local.enabled: false`, `deep_local.model: ""` |
 
 ### 8.5 Regeln während des RC-Laufs
 

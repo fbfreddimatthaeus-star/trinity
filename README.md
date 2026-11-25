@@ -236,7 +236,7 @@ Führe die Datei per **Doppelklick** aus, oder tippe `.\install.bat` (mit Punkt 
 
 ## Was noch nicht geht
 
-- **Deep Local (sehr große Modelle schrittweise aus Arbeitsspeicher und SSD):** ist für eine spätere Version geplant. Modelle, die nicht in Grafik- und Arbeitsspeicher passen, laufen noch nicht.
+- **Deep Local (große lokale Modelle über Grafik-, Arbeitsspeicher und SSD):** ist ein Prototyp und standardmäßig aus. Zum Einschalten setzt du in `config/settings.json` `deep_local.enabled` auf `true` und unter `deep_local.model` ein installiertes Ollama-Modell. Dann startest du im Chat mit „Mit Deep Local: …“ oder „Frag das große lokale Modell …“. Vorher prüft Trinity den Speicher. Den Plan siehst du unter **Models → Lokale Laufzeit**: ganz im Grafikspeicher, aufgeteilt auf Grafik- und Arbeitsspeicher oder teilweise von der SSD gelesen, mit geschätzter Geschwindigkeit. Passt das Modell nicht, startet Trinity nicht. Läuft ein Spiel, wartet die Antwort. Startet ein Spiel mitten in der Antwort, bricht Trinity ab und fängt danach neu an. Danach gibt Trinity den Speicher wieder frei. Die Geschwindigkeiten sind Schätzungen. Der Weg über die SSD ist noch nicht an einem echten, zu großen Modell gemessen.
 - **XTTS-Stimme:** läuft nur über den Prozessor und braucht dadurch mehrere Sekunden pro Satz (die Windows-Stimme ist Standard). Der Text erscheint trotzdem sofort im Chat.
 - **Dashboard-Login per Fingerabdruck:** funktioniert nur an diesem PC (localhost), nicht vom Handy. Vom Handy nur mit PIN — und nur, wenn du den Zugriff im Netzwerk bewusst freischaltest.
 - **E-Mail (Gmail) und Tagesbriefing:** noch nicht eingerichtet.

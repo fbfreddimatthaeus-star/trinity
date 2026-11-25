@@ -9,9 +9,10 @@ import pytest
 
 from backend.agents.fugu_coordinator import FuguCoordinator, parse_deep_command
 from backend.agents.orchestrator import classify_intent
-from backend.services import self_optimize
+from backend.services import local_runtime, self_optimize
 from backend.services.fugu_router import FuguRouter, LearnedRoute
 from backend.services.local_llm_service import LocalLLMError
+from backend.services.task_manager import TaskManager, current_task_id
 
 SETTINGS = {"local_llm": {"primary_model": "qwen2.5:14b", "fallback_model": "deepseek-r1:14b", "code_model": "qwen2.5-coder:14b"}}
 
@@ -217,6 +218,143 @@ def test_colibri_job_reports_the_answer():
     assert wait_for(lambda: coordinator.last_result is not None)
     final = [c.args[0] for c in coordinator.broadcast_fn.call_args_list if c.args[0].get("type") == "message"][-1]
     assert final["text"] == "Antwort vom großen Modell: 42."
+
+
+# ---------------------------------------------------------------------------
+# Deep Local (Zieldatei 60, Prototyp 2.x, 2026-11-25)
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("text, question", [
+    ("Trinity, mit Deep Local: warum ist der Himmel blau?", "warum ist der Himmel blau?"),
+    ("Deep Local: erklär mir Rost", "erklär mir Rost"),
+    ("frag das große lokale Modell, wie Rost entsteht", "wie Rost entsteht"),
+])
+def test_parse_deep_local_command(text, question):
+    assert parse_deep_command(text) == {"mode": "deep_local", "question": question}
+
+
+@pytest.mark.parametrize("text", ["Was ist Deep Local?", "Wie schnell ist Deep Local auf meinem PC?"])
+def test_questions_about_deep_local_are_no_command(text):
+    assert parse_deep_command(text) is None
+
+
+DEEP_PLAN = {"model": "gross:32b", "mode": "offload", "num_gpu": 30,
+             "text": "30 von 64 Schichten im Grafikspeicher (9,0 GB), 10,0 GB im Arbeitsspeicher; geschätzt etwa 2,0 Token/s",
+             "options": {"use_mmap": True, "num_ctx": 4096, "num_gpu": 30}}
+
+
+def deep_coordinator(monkeypatch, answers, plan=None, primary_loaded=True):
+    coordinator, calls = make_coordinator(answers)
+    coordinator._settings["deep_local"] = {"enabled": True, "model": "gross:32b", "timeout_minutes": 1}
+    monkeypatch.setattr(local_runtime, "deep_plan", lambda adapter, deep, **kw: dict(plan or DEEP_PLAN))
+
+    class FakeAdapter:
+        def __init__(self, base_url, **kw):
+            self.base_url = base_url
+
+        def loaded(self):
+            return [{"name": "gross:32b", "gpu_share": 0.47}]
+    monkeypatch.setattr(local_runtime, "OllamaAdapter", FakeAdapter)
+    coordinator.local.is_model_loaded.return_value = primary_loaded
+    coordinator.local.last_usage.return_value = {"output": 50, "eval_seconds": 20.0}
+    coordinator.deep_poll_seconds = 0.01
+    return coordinator, calls
+
+
+def test_deep_local_off_or_without_model_is_refused():
+    coordinator, _ = make_coordinator(lambda *a: "x")
+    assert "ausgeschaltet" in coordinator.start_threadsafe({"mode": "deep_local", "question": "?"})["chat"]
+    coordinator._settings["deep_local"] = {"enabled": True, "model": " "}
+    assert "kein Modell" in coordinator.start_threadsafe({"mode": "deep_local", "question": "?"})["chat"]
+    assert coordinator.job is None
+
+
+def test_deep_local_runs_the_plan_and_gives_the_memory_back(monkeypatch):
+    coordinator, calls = deep_coordinator(monkeypatch, lambda *a: "<think>hm</think>Weil Licht streut.")
+    result = coordinator.run_deep_local("Warum ist der Himmel blau?")
+    assert result["ok"] and result["answer"] == "Weil Licht streut." and result["source"] == "deep_local:gross:32b"
+    model, _system, _prompt, kwargs = calls[0]
+    assert model == "gross:32b" and kwargs["options"] == DEEP_PLAN["options"] and kwargs["timeout"] == 60
+    assert kwargs["task_type"] == "deep" and kwargs["cancel"]() is False
+    assert result["detail"] == "gross:32b, 47 % im Grafikspeicher, gemessen 2,5 Token/s"
+    coordinator.local.unload_model.assert_called_once_with("gross:32b")      # Speicher zurück an das Alltagsmodell
+    coordinator.local.warm_up.assert_called_once_with("qwen2.5:14b")
+    messages = [c.args[0] for c in coordinator.broadcast_fn.call_args_list]
+    assert {"type": "message", "role": "trinity", "text": f"Deep Local mit gross:32b: {DEEP_PLAN['text']}."} in messages
+
+
+def test_deep_local_stops_before_the_model_when_the_plan_says_no(monkeypatch):
+    plan = {"model": "gross:32b", "mode": "too_big", "text": "zu groß für Grafik- und Arbeitsspeicher"}
+    coordinator, calls = deep_coordinator(monkeypatch, lambda *a: "x", plan=plan)
+    result = coordinator.run_deep_local("?")
+    assert result == {"ok": False, "answer": "", "error": "gross:32b: zu groß für Grafik- und Arbeitsspeicher",
+                      "duration_s": result["duration_s"]}
+    assert calls == [] and not coordinator.local.unload_model.called
+
+
+def test_deep_local_waits_for_a_running_game(monkeypatch):
+    coordinator, _ = deep_coordinator(monkeypatch, lambda *a: "Antwort", primary_loaded=False)
+    states = iter([True, True])
+    coordinator.game_active = lambda: next(states, False)
+    phases = []
+    result = coordinator.run_deep_local("Frage", on_phase=lambda p, **e: phases.append(p))
+    assert result["ok"] and phases == ["deep_wait", "deep_wait", "deep_plan", "deep_local"]
+    assert not coordinator.local.warm_up.called                              # war vorher nicht geladen
+
+
+def test_a_game_during_deep_local_cancels_the_call_and_restarts_afterwards(monkeypatch):
+    game = {"on": False}
+    phases = []
+
+    def game_active():
+        if game["on"] and phases[-1:] == ["deep_wait"]:
+            game["on"] = False                                               # Spiel endet, während Deep Local wartet
+        return game["on"]
+
+    def answers(model, system, prompt, kwargs):
+        if len(phases) == 2:
+            game["on"] = True                                                # Spiel startet mitten in der Antwort
+            assert kwargs["cancel"]() is True
+            return LocalLLMError("abgebrochen", kind="cancelled")
+        return "Antwort nach dem Spiel"
+    coordinator, calls = deep_coordinator(monkeypatch, answers)
+    coordinator.game_active = game_active
+    result = coordinator.run_deep_local("Frage", on_phase=lambda p, **e: phases.append(p))
+    assert result["ok"] and result["answer"] == "Antwort nach dem Spiel" and result["rounds"] == 2
+    assert phases == ["deep_plan", "deep_local", "deep_wait", "deep_plan", "deep_local"]
+    plan_messages = [c for c in coordinator.broadcast_fn.call_args_list if c.args[0].get("type") == "message"]
+    assert len(plan_messages) == 1 and len(calls) == 2
+
+
+def test_deep_local_gives_up_after_too_many_restarts(monkeypatch):
+    coordinator, _ = deep_coordinator(monkeypatch, lambda *a: LocalLLMError("abgebrochen", kind="cancelled"))
+    coordinator.game_active = lambda: False
+    coordinator.deep_max_restarts = 0
+    result = coordinator.run_deep_local("Frage")
+    assert result["ok"] is False and result["error"] == "abgebrochen"
+    coordinator.local.unload_model.assert_called_once_with("gross:32b")
+
+
+def test_deep_local_job_can_be_cancelled_and_unloads_the_model(monkeypatch):
+    seen = {}
+
+    def answers(model, system, prompt, kwargs):
+        seen["task"] = current_task_id()
+        deadline = time.monotonic() + 5
+        while not kwargs["cancel"]():
+            if time.monotonic() > deadline:
+                return "zu spät"
+            time.sleep(0.01)
+        return LocalLLMError("abgebrochen", kind="cancelled")
+    coordinator, _ = deep_coordinator(monkeypatch, answers)
+    manager = TaskManager(log_fn=lambda *a, **k: None)
+    coordinator.task_manager = manager
+    reply = coordinator.start_threadsafe({"mode": "deep_local", "question": "Lange Frage"})
+    assert "gross:32b" in reply["chat"] and "viele Minuten" in reply["chat"]
+    assert wait_for(lambda: seen.get("task"))
+    assert manager.cancel_task(seen["task"])
+    assert wait_for(lambda: coordinator.job is None and coordinator.last_result is not None)
+    assert coordinator.last_result["cancelled"] is True
+    coordinator.local.unload_model.assert_called_once_with("gross:32b")
 
 
 # ---------------------------------------------------------------------------

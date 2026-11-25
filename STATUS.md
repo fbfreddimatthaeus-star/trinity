@@ -4,6 +4,47 @@
 >
 > **Seit 2026-11-07 ist diese Datei ein Überblick über den aktuellen Stand** (Nutzer-Anweisung). Die ausführliche Historie vom 07.09. bis 07.11. (4.900 Zeilen, mit allen Messungen und Befunden) steht in Git: `git show 4a3882a:STATUS.md`. Neue Einträge kommen kurz unter „Verlauf“: Datum, Änderung, Tests, offen, nächster Schritt. Überholtes fliegt raus, statt sich zu stapeln.
 
+## Stand 2026-11-25, zwölfter Auftrag (Zieldatei 60, Deep Local als Prototyp 2.x)
+
+- **Dein Auftrag:** „mach deep local fertig und aktualiesiere, pushe und merge alles, auch die setupdatei auf github“.
+- **Umfang:** Deep Local aus 60.2–60.4, so weit es mit dem Stack ehrlich geht. Ollama bleibt die Runtime, darum gibt es keinen eigenen Layer-Streamer:
+  - Ollama verteilt die Schichten mit `num_gpu` auf Grafik- und Arbeitsspeicher.
+  - Mit `use_mmap` liest Ollama Gewichte bei Bedarf von der SSD nach.
+  - Kennzeichnung: PROTOTYP, standardmäßig aus, nicht Teil von 1.0 (Produkt-Abgleich 8.1, 8.4).
+- **Gebaut:**
+  - `local_runtime.py`:
+    - `OllamaAdapter.show` liest Schichten, KV-Köpfe und ob das Modell Text erzeugt.
+    - `plan` rechnet vor dem Start. Der KV-Cache ergibt sich aus Schichten, KV-Köpfen und Kontext. 4 GB Arbeitsspeicher und 1 GB Grafikspeicher bleiben frei, und das Alltagsmodell bleibt im Grafikspeicher.
+    - Der Plan hat sieben Stufen: ganz im Grafikspeicher, aufgeteilt, teilweise von der SSD, zu groß, nicht installiert, kein Textmodell, nicht prüfbar. Ohne gesicherte Zahlen meldet er nie „läuft“.
+    - Geschätzte Geschwindigkeit: Sekunden je Token = GB im Grafikspeicher / 400 + GB im Arbeitsspeicher / 30 + GB von der SSD / `ssd_read_gbps`.
+    - Neu sind `deep_settings`, `deep_plan` und `deep_status`. Der Snapshot für das Panel enthält den Plan.
+  - `fugu_coordinator.py`:
+    - Befehle im Chat: „Mit Deep Local: …“, „Deep Local: …“, „Frag das große lokale Modell …“. Die Frage „Was ist Deep Local?“ startet nichts.
+    - Ablauf als Hintergrundaufgabe: Plan prüfen, Antwort holen, Speicher freigeben. Freigeben heißt: großes Modell entladen und das Alltagsmodell wieder laden.
+    - Ein Spiel hat Vorrang (60.3). Läuft schon eines, wartet die Aufgabe. Startet eines während der Antwort, bricht der Aufruf ab und beginnt nach dem Spiel neu, höchstens dreimal.
+    - Abbrechen geht über die Aufgabenliste. Pausieren mitten in der Antwort geht nicht, weil Ollama das nicht kann.
+    - Das Ergebnis nennt das Modell, den Anteil im Grafikspeicher und die gemessenen Token/s.
+  - `local_llm_service.py`: `last_usage` enthält jetzt `eval_seconds`, die reine Erzeugungszeit ohne Laden.
+  - Models-Panel „Lokale Laufzeit“: Deep Local mit Zustand (aus, kein Modell, Plan) und dem Text des Plans.
+  - `settings.example.json`: `deep_local` mit `enabled: false`, `model: ""`, `num_ctx: 4096`, `timeout_minutes: 60` und `ssd_read_gbps: 1.5` (Regel 9).
+- **Live geprüft (25.11.):** Die Hashes von settings.json und den Logs sind unverändert, und danach war kein Modell geladen.
+  - qwen3:14b: Plan „ganz im Grafikspeicher“, geschätzt 46,5 Token/s, gemessen 49,2 Token/s, 100 % im Grafikspeicher.
+  - Erzwungene Aufteilung mit 30 von 40 Schichten: Ollama meldet 71 % im Grafikspeicher. Gemessen 10,0 Token/s, geschätzt etwa 10,8.
+  - Simuliertes Spiel mitten in der Antwort: Der Aufruf bricht ab, und das Modell wird entladen.
+- **Gefundene Fehler (behoben):**
+  - Nach einem Abbruch blieb das große Modell geladen. Jetzt gibt Trinity den Speicher auch bei Abbruch und Fehler frei (Test).
+  - Die Token/s enthielten die Ladezeit: live 0,4 statt 49. Jetzt rechnet Trinity mit Ollamas `eval_duration`.
+- **Grenzen und Annahmen:**
+  - Der Weg über die SSD ist nicht live gemessen. Kein installiertes Modell ist größer als der Arbeitsspeicher, und Downloads waren nicht freigegeben. Getestet ist er nur mit Ersatz-Ollama.
+  - Beim Test waren nur etwa 3,4 GB Arbeitsspeicher frei (Discord u. a.). Mit 4 GB Reserve plant Trinity darum gerade jede Aufteilung als „zu groß“. Das ist gewollt vorsichtig.
+  - Deep Local läuft nur auf Befehl, nie automatisch. Es gibt keinen Compute Scheduler, keine weiteren Engines und kein Distributed Local.
+  - „Lokale Modelle über 14B werden nicht geladen“ (CLAUDE.md) bleibt der Standard, denn Deep Local ist aus und hat kein Modell. Wer es einschaltet, wählt das Modell selbst.
+  - Der Hinweis „Deep Local nicht verfügbar“ aus dem elften Auftrag ist damit überholt.
+- **Tests:** `test_local_runtime.py` 14 (vorher 9), `test_fugu_coordinator.py` 9 neue, `test_local_llm_service.py` 1 neuer.
+  - Volle Suiten: Backend 4.154 bestanden, 1 übersprungen. Electron 801 von 801 (vorher 800).
+  - Dateiscan 0 Funde. Hash von settings.json unverändert. Danach `ollama stop`.
+- **Nächster Schritt:** Deine Sichtabnahme am echten Bildschirm. Danach kommen der Frischtest und zwei Wochen Nutzung als RC-Lauf (57.3). Deep Local mit einem echten Modell über dem Arbeitsspeicher misst Trinity nur mit deiner Freigabe für den Download.
+
 ## Stand 2026-11-25, elfter Auftrag (Zieldatei 60, Deep Local Runtime)
 
 - **Dein Auftrag:** „ich hab noch einen abschnitt 60 in die zieldatei hinzugefügt, setz den um, aktualiesiere die setupdatei auf githaub, merge und committe alles und mach fertig zum runterfahren“.

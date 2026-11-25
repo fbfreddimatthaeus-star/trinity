@@ -351,6 +351,8 @@ class LocalLLMService:
             "input": token_log.as_count(data.get("prompt_eval_count")),
             "output": token_log.as_count(data.get("eval_count")),
         }
+        if isinstance(data.get("eval_duration"), (int, float)) and data["eval_duration"] > 0:
+            self._tls.usage["eval_seconds"] = data["eval_duration"] / 1e9   # reine Erzeugung, ohne Laden (Deep Local)
         try:
             token_log.log_usage(
                 model=model,

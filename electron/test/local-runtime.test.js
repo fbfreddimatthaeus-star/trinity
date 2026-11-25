@@ -1,7 +1,7 @@
 "use strict";
 
 // 2026-11-25 (Zieldatei 60.4, Stufe Personal 1.0): Abschnitt „Lokale Laufzeit“ im Models-Panel — Runtime, Ressourcen,
-// installierte Modelle mit Einschätzung, geladene Modelle; Deep Local nur als „nicht verfügbar“ (60.5).
+// installierte Modelle mit Einschätzung, geladene Modelle. Deep Local (Prototyp 2.x, 2026-11-25): Plan mit Grenzen (60.5).
 
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
@@ -70,7 +70,7 @@ const INFO = {
     { name: "riesig:70b", size_gb: 40, parameters: "70B", quantization: "Q4_K_M", fit: "too_big", fit_text: "zu groß für Grafik- und Arbeitsspeicher dieses PCs" },
   ],
   loaded: [{ name: "klein:7b", size_gb: 5.1, vram_gb: 5.1, gpu_share: 1 }],
-  deep_local: { available: false, text: "Deep Local … ist für Personal 2.x geplant und in dieser Version nicht verfügbar." },
+  deep_local: { available: true, prototype: true, enabled: false, model: "", plan: null, text: "Deep Local ist aus (deep_local.enabled). Prototyp: …" },
 };
 
 describe("Models-Panel: Lokale Laufzeit (Zieldatei 60.4, Stufe 1.0)", () => {
@@ -81,7 +81,7 @@ describe("Models-Panel: Lokale Laufzeit (Zieldatei 60.4, Stufe 1.0)", () => {
     assert.ok(sent.some((m) => m.type === "runtime_get"));
   });
 
-  it("zeigt Runtime, Ressourcen, Einschätzung je Modell, geladene Modelle und Deep Local als nicht verfügbar", () => {
+  it("zeigt Runtime, Ressourcen, Einschätzung je Modell, geladene Modelle und Deep Local als aus", () => {
     const { spec, ctx, runtime } = load();
     assert.ok(texts(runtime()).includes("Lade Laufzeit …"));
     spec.onMessage(INFO, ctx);
@@ -93,8 +93,26 @@ describe("Models-Panel: Lokale Laufzeit (Zieldatei 60.4, Stufe 1.0)", () => {
     assert.match(t, /17,5 GB · 24B · Q4_K_M: passt nur teilweise/);
     assert.ok(!/passt in den Grafikspeicher/.test(t), "bei gpu nur die Eckdaten, kein Zusatztext");
     assert.match(t, /Geladen: klein:7b \(100 % im Grafikspeicher\)/);
-    assert.match(t, /in dieser Version nicht verfügbar/);
-    assert.deepEqual(badges(runtime()), [["erreichbar", "on"], ["Grafikkarte", "on"], ["teilweise Prozessor", "warn"], ["zu groß", "err"]]);
+    assert.match(t, /Deep Local \(Prototyp\)\naus\nDeep Local ist aus/);
+    assert.ok(!/Starten im Chat/.test(t), "ohne lauffähigen Plan kein Start-Hinweis");
+    assert.deepEqual(badges(runtime()), [["erreichbar", "on"], ["Grafikkarte", "on"], ["teilweise Prozessor", "warn"], ["zu groß", "err"], ["aus", "off"]]);
+  });
+
+  it("Deep Local an: Plan mit Aufteilung, Schätzung und Start-Hinweis; zu groß ohne Start-Hinweis", () => {
+    const { spec, ctx, runtime } = load();
+    const plan = { model: "mittel:24b", mode: "offload", num_gpu: 30, layers: 40, gpu_gb: 11.9, ram_gb: 5.6, ssd_gb: 0,
+      text: "30 von 40 Schichten im Grafikspeicher (11,9 GB), 5,6 GB im Arbeitsspeicher; geschätzt etwa 4,3 Token/s" };
+    spec.onMessage({ ...INFO, deep_local: { available: true, prototype: true, enabled: true, model: "mittel:24b", plan, text: `Deep Local mit mittel:24b: ${plan.text}.` } }, ctx);
+    let t = texts(runtime()).join("\n");
+    assert.match(t, /Deep Local mit mittel:24b: 30 von 40 Schichten im Grafikspeicher/);
+    assert.match(t, /Starten im Chat: „Mit Deep Local: …“\. Geschwindigkeit ist eine Schätzung/);
+    assert.deepEqual(badges(runtime()).at(-1), ["Grafik- und Arbeitsspeicher", "warn"]);
+    spec.onMessage({ ...INFO, deep_local: { available: true, enabled: true, model: "riesig:70b", plan: { model: "riesig:70b", mode: "too_big", text: "zu groß" }, text: "Deep Local mit riesig:70b: zu groß." } }, ctx);
+    t = texts(runtime()).join("\n");
+    assert.ok(!/Starten im Chat/.test(t));
+    assert.deepEqual(badges(runtime()).at(-1), ["zu groß", "err"]);
+    spec.onMessage({ ...INFO, deep_local: { available: true, enabled: true, model: "", plan: null, text: "Deep Local ist an, aber kein Modell eingetragen (deep_local.model)." } }, ctx);
+    assert.deepEqual(badges(runtime()).at(-1), ["kein Modell", "off"]);
   });
 
   it("Runtime nicht erreichbar oder abgeschaltet: klare Meldung, kein Absturz", () => {
@@ -106,7 +124,7 @@ describe("Models-Panel: Lokale Laufzeit (Zieldatei 60.4, Stufe 1.0)", () => {
     assert.match(t, /Grafikkarte: keine erkannt/);
     assert.match(t, /Grafikspeicher \? von \? belegt/);
     assert.match(t, /Gerade ist kein Modell geladen/);
-    assert.deepEqual(badges(runtime()), [["nicht erreichbar", "err"]]);
+    assert.deepEqual(badges(runtime()), [["nicht erreichbar", "err"], ["aus", "off"]]);
     spec.onMessage({ type: "runtime_info", enabled: false }, ctx);
     assert.deepEqual(texts(runtime()).slice(1), ["Ausgeschaltet (local_runtime.enabled)."]);
   });
