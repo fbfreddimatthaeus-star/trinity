@@ -103,6 +103,9 @@
   "hardware": {
     "small_model": "qwen2.5:3b"
   },
+  "local_runtime": {
+    "enabled": true
+  },
   "logs": {
     "retention_days": 0
   },

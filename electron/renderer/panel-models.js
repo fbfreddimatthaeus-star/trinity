@@ -49,6 +49,7 @@
   let refs = null;
   let lastInfo = null;
   let fuguInfo = null;
+  let runtimeInfo = null;
   const progressBubbles = new Map();
   // Status-Zeilen überleben das Neuzeichnen nach providers_reload: Meldung je
   // Provider (bzw. "_mode") merken und in die jeweils aktuelle Zeile schreiben.
@@ -181,6 +182,38 @@
       h("div", { class: "sp-row" }, [add, saveBtn]),
       status,
     ]);
+  }
+
+  // Zieldatei 60.4, Stufe 1.0: lokale Laufzeit nur anzeigen (Runtime, Ressourcen, was zu diesem PC passt); Deep Local ist 2.x
+  const FIT_BADGES = { gpu: ["Grafikkarte", "on"], split: ["teilweise Prozessor", "warn"], cpu: ["nur Prozessor", "warn"], too_big: ["zu groß", "err"], unknown: ["nicht prüfbar", "off"] };
+  const gb = (v) => (v == null ? "?" : `${Number(v).toLocaleString("de-DE", { maximumFractionDigits: 1 })} GB`);
+  function renderRuntime() {
+    if (!refs || !refs.runtime || !runtimeInfo) return;
+    const el = refs.runtime;
+    const r = runtimeInfo;
+    clear(el);
+    if (r.enabled === false) return el.appendChild(h("div", { class: "sp-empty", text: "Ausgeschaltet (local_runtime.enabled)." }));
+    const res = r.resources || {};
+    el.append(
+      h("div", { class: "sp-row between" }, [h("span", { text: `Runtime: ${r.label || r.adapter}${r.version ? ` ${r.version}` : ""}` }), P.badge(r.reachable ? "erreichbar" : "nicht erreichbar", r.reachable ? "on" : "err")]),
+      h("div", { class: "sp-muted sp-small", text: `Grafikkarte: ${(res.gpus || []).map((g) => (g.vram_gb ? `${g.name} (${gb(g.vram_gb)})` : g.name)).join(", ") || "keine erkannt"}` }),
+      h("div", { class: "sp-muted sp-small", text: `Grafikspeicher ${gb(res.vram_used_gb)} von ${gb(res.vram_gb)} belegt · Arbeitsspeicher ${gb(res.ram_used_gb)} von ${gb(res.ram_gb)} · frei auf der Festplatte ${gb(res.disk_free_gb)}` })
+    );
+    const models = r.models || [];
+    if (!models.length) el.appendChild(h("div", { class: "sp-empty", text: r.reachable ? "Keine Modelle installiert." : `${r.label || "Runtime"} läuft nicht, keine Modelle lesbar.` }));
+    for (const m of models) {
+      const [label, kind] = FIT_BADGES[m.fit] || FIT_BADGES.unknown;
+      const meta = [gb(m.size_gb), m.parameters, m.quantization].filter(Boolean).join(" · ");
+      el.appendChild(h("div", { class: "sp-card" }, [
+        h("div", { class: "sp-row between" }, [h("span", { class: "sp-card-title sp-grow", text: m.name }), P.badge(label, kind)]),
+        h("div", { class: "sp-muted sp-small", text: m.fit === "gpu" ? meta : `${meta}: ${m.fit_text}` }),
+      ]));
+    }
+    const loaded = r.loaded || [];
+    el.append(
+      h("div", { class: "sp-muted sp-small", text: loaded.length ? `Geladen: ${loaded.map((m) => `${m.name} (${m.gpu_share == null ? "?" : Math.round(m.gpu_share * 100)} % im Grafikspeicher)`).join(", ")}` : "Gerade ist kein Modell geladen." }),
+      h("div", { class: "sp-muted sp-small", text: (r.deep_local || {}).text || "" })
+    );
   }
 
   // Betriebsmodell: nur lesend — gewählt wird es in der Einrichtung, nicht hier (keine zweite Stelle für dieselbe Sache)
@@ -571,7 +604,7 @@
   P.register("models", {
     title: "Models",
     subtitle: "Lokale Modelle, Cloud-Provider und Routing",
-    messages: ["providers_info", "provider_test_result", "service_status", "provider_models_result", "fugu_info", "fugu_mode_saved", "colibri_test_result", "fugu_progress", "fugu_result", "routing_saved", "chain_saved", "model_pull_started", "model_pull_progress", "model_pull_done", "model_assigned"],
+    messages: ["providers_info", "provider_test_result", "service_status", "provider_models_result", "fugu_info", "fugu_mode_saved", "colibri_test_result", "fugu_progress", "fugu_result", "routing_saved", "chain_saved", "runtime_info", "model_pull_started", "model_pull_progress", "model_pull_done", "model_assigned"],
     open(ctx) {
       const mode = h("div", { class: "sp-list" });
       const local = h("div", { class: "sp-list" });
@@ -581,7 +614,8 @@
       const chains = h("div", { class: "sp-list" });
       const opmode = h("div", { class: "sp-list" });
       const services = h("div", { class: "sp-list" }, [h("div", { class: "sp-empty", text: "Lade Status …" })]);
-      refs = { opmode, mode, services, tasks, chains, local, providers, fugu };
+      const runtime = h("div", { class: "sp-list" }, [h("div", { class: "sp-empty", text: "Lade Laufzeit …" })]);
+      refs = { opmode, mode, services, tasks, chains, local, runtime, providers, fugu };
       ctx.body.append(
         P.section("Betriebsmodell", [opmode]),
         P.section("Routing-Präferenz", [mode]),
@@ -595,6 +629,7 @@
           chains,
         ]),
         P.section("Lokal (Ollama)", [local]),
+        P.section("Lokale Laufzeit", [runtime]),
         P.section("Cloud-Provider", [
           h("div", { class: "sp-muted sp-small", text: "Keys liegen geschützt in der Windows-Anmeldeinformationsverwaltung (nie in Git, nie im Klartext in settings.json) und werden nie angezeigt." }),
           providers,
@@ -604,9 +639,11 @@
       renderFugu(ctx);
       ctx.send({ type: "providers_get" });
       ctx.send({ type: "fugu_status" });
+      ctx.send({ type: "runtime_get" });
     },
     close() {
       refs = null;
+      runtimeInfo = null;
       lines.clear();
       modelFields.clear();
     },
@@ -615,6 +652,11 @@
         lastInfo = data;
         modelLists.clear();   // nach Speichern/Neuladen: Key oder Modell kann sich geändert haben
         if (ctx.isOpen("models")) render(ctx);
+        return;
+      }
+      if (data.type === "runtime_info") {
+        runtimeInfo = data;
+        renderRuntime();
         return;
       }
       if (data.type === "service_status") {
@@ -635,6 +677,7 @@
           pullingNames.delete(data.model);
           note("_catalog", `${data.model}: ${data.message || (data.ok ? "geladen." : "Download fehlgeschlagen.")}`, data.ok ? "ok" : "err");
           ctx.send({ type: "providers_get" });   // neu zeichnen: Modell in den Rollen wählbar
+          ctx.send({ type: "runtime_get" });     // neues Modell mit Einschätzung in „Lokale Laufzeit“
         }
         return;
       }

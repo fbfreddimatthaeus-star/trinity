@@ -484,6 +484,7 @@ PANEL_WS_HANDLERS = {
     "piper_voice_get": "_ws_piper_voice_get",     # Setup und Settings → Sprachen (2026-11-12)
     # 2026-11-07 — Hardware-Erkennung und Modell-Download auf Knopfdruck (Kriterium 6)
     "hardware_get": "_ws_hardware_get",
+    "runtime_get": "_ws_runtime_get",              # Zieldatei 60.4 (2026-11-25): lokale Laufzeit im Models-Panel
     "function_test": "_ws_function_test",          # Ende des Setups (27.1 Punkt 10, 2026-11-18)
     "model_pull": "_ws_model_pull",
     "model_assign": "_ws_model_assign",   # 2026-11-17: Rollen zuweisen (Setup und Models-Panel)
@@ -4986,6 +4987,19 @@ class TrinityCore:
 
     async def _ws_hardware_get(self, ws, data) -> None:  # noqa: ARG002
         await self._reply(ws, await self._in_executor(self._hardware_info))
+
+    def _runtime_info(self) -> dict:
+        """Zieldatei 60.4, Stufe 1.0: Runtime-Schnittstelle, Modelle mit Einschätzung und Ressourcen. Nur lesen,
+        abschaltbar mit `local_runtime.enabled` (Regel 9)."""
+        from backend.services import local_runtime
+
+        if not cfg_get(self.settings, "local_runtime.enabled", True):
+            return {"type": "runtime_info", "enabled": False}
+        adapter = local_runtime.OllamaAdapter(str(cfg_get(self.settings, "local_llm.base_url", "http://127.0.0.1:11434")))
+        return {"type": "runtime_info", "enabled": True, **local_runtime.snapshot(adapter)}
+
+    async def _ws_runtime_get(self, ws, data) -> None:  # noqa: ARG002
+        await self._reply(ws, await self._in_executor(self._runtime_info))
 
     def _function_test(self) -> dict:
         from backend.services import function_test

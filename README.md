@@ -232,9 +232,11 @@ Führe die Datei per **Doppelklick** aus, oder tippe `.\install.bat` (mit Punkt 
 - **Weitere Sprachen:** Unter **Settings → Sprachen und Stimmen …** wählst du, in welchen Sprachen Trinity dich erkennt und antwortet (gesprochen und getippt), und lädst dazu je Sprache eine lokale Stimme (ca. 67 MB). Es gibt 32 Sprachen, von Albanisch bis Vietnamesisch, alle mit Stimmen, die auch kommerziell genutzt werden dürfen. Ohne geladene Stimme antwortet Trinity in der Sprache als Text. Weniger gewählte Sprachen heißt weniger Verwechslungen bei kurzen Sätzen.
 - **Junior-Modus (unter 18):** Wer im Setup „jünger als 18“ wählt, bekommt Trinity mit Schutzregeln und ohne Wallet, Entwicklermodus und Selbstentwicklung. Unter 16 braucht es die Einwilligung eines Elternteils und eine Eltern-PIN. Unter **Settings → Junior-Modus …** wählen Eltern mit der PIN die Module (Bilder, Erweiterungen, Recherche) und sehen eine Nutzungsübersicht mit Zahlen, nie mit Gesprächen. Das Alter ist eine Selbstauskunft, und der Modus ist noch nicht rechtlich und fachlich geprüft.
 - **Erweiterung auf Wunsch:** „Bau dir eine Erweiterung, die mir bei ‚Goldpreis‘ den aktuellen Goldpreis sucht“ — Trinity entwirft daraus einen Skill aus festen Bausteinen (Recherche, Wetter, Text nach Anleitung, feste Antwort), prüft ihn und legt ihn dir zur Genehmigung vor. PC-Steuerung und eigener Programmcode gehen so nicht.
+- **Lokale Laufzeit:** Unter **Models → Lokale Laufzeit** siehst du, welche Version von Ollama läuft und welche Grafikkarte erkannt ist. Dort steht auch, wie viel Grafik-, Arbeits- und Festplattenspeicher belegt bzw. frei ist. Zu jedem installierten Modell zeigt Trinity, ob es in den Grafikspeicher passt, nur teilweise oder gar nicht.
 
 ## Was noch nicht geht
 
+- **Deep Local (sehr große Modelle schrittweise aus Arbeitsspeicher und SSD):** ist für eine spätere Version geplant. Modelle, die nicht in Grafik- und Arbeitsspeicher passen, laufen noch nicht.
 - **XTTS-Stimme:** läuft nur über den Prozessor und braucht dadurch mehrere Sekunden pro Satz (die Windows-Stimme ist Standard). Der Text erscheint trotzdem sofort im Chat.
 - **Dashboard-Login per Fingerabdruck:** funktioniert nur an diesem PC (localhost), nicht vom Handy. Vom Handy nur mit PIN — und nur, wenn du den Zugriff im Netzwerk bewusst freischaltest.
 - **E-Mail (Gmail) und Tagesbriefing:** noch nicht eingerichtet.

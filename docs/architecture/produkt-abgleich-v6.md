@@ -184,6 +184,10 @@ Antwort auf die Klärungsfrage: „Ja, Umfang 58.3 bestätigt“.
 - Nicht in 1.0: Wallet (zurückgestellt, 5h), Gmail, Hand-Tracking.
 - Navigation nach Bereichen (`ui.navigation_v2`) ist seit dem 25.11. Standard.
   Die bisherige Leiste bleibt über den Schalter erreichbar (Regel 9).
+- Nachtrag 2026-11-25 (Nutzer-Auftrag, vor dem RC-Lauf): Abschnitt 60 gehört nur
+  mit seiner Stufe Personal 1.0 dazu. Das ist die Runtime-Schnittstelle mit
+  der Anzeige von Modellen und Ressourcen. Deep Local mit Layer-Streaming ist
+  Personal 2.x. Distributed Local gehört zum Ecosystem.
 
 ### 8.2 Funktionen und Module
 
@@ -212,6 +216,7 @@ der Kernfunktionen:
 | Junior und Profil | `junior.py`, `profile.py`, `keystore.py` | `panel-junior.js` | `junior.enabled` |
 | Setup, Sicherung, Update, Diagnose | `backup.py`, `updater.py`, `diagnostics_service.py` | `setup.html`, System-Panels | `backup.enabled`, `diagnostics.enabled` |
 | Ansichten (53.4) | — | `navigation-v2.js` (`setView`), Befehlspalette | — |
+| Lokale Laufzeit (60.4, Stufe 1.0) | `local_runtime.py` (nur lesend, Adapter Ollama) | `panel-models.js` („Lokale Laufzeit“) | `local_runtime.enabled` |
 
 ### 8.3 Doppelungen und parallele Datenquellen (begründete Ausnahmen)
 

@@ -4,6 +4,48 @@
 >
 > **Seit 2026-11-07 ist diese Datei ein Überblick über den aktuellen Stand** (Nutzer-Anweisung). Die ausführliche Historie vom 07.09. bis 07.11. (4.900 Zeilen, mit allen Messungen und Befunden) steht in Git: `git show 4a3882a:STATUS.md`. Neue Einträge kommen kurz unter „Verlauf“: Datum, Änderung, Tests, offen, nächster Schritt. Überholtes fliegt raus, statt sich zu stapeln.
 
+## Stand 2026-11-25, elfter Auftrag (Zieldatei 60, Deep Local Runtime)
+
+- **Dein Auftrag:** „ich hab noch einen abschnitt 60 in die zieldatei hinzugefügt, setz den um, aktualiesiere die setupdatei auf githaub, merge und committe alles und mach fertig zum runterfahren“.
+- **Zieldatei:** Abschnitt 60 unverändert übernommen (Commit da75bab).
+- **Umfang:** nur die Stufe Personal 1.0 aus 60.4. Das sind eine einheitliche Runtime-Schnittstelle, eine grundlegende Modellverwaltung und das Erkennen und Anzeigen der vorhandenen Ressourcen. Layer-Streaming ist laut 60.4 keine Voraussetzung für 1.0.
+- **Gebaut (Kennzeichnung: GEBAUT, getestet mit Ersatz-Ollama und einmal lesend gegen das echte Ollama):**
+  - `backend/services/local_runtime.py`:
+    - `RuntimeAdapter` ist die einheitliche Schnittstelle mit den drei Aufrufen Status, installierte Modelle und geladene Modelle.
+    - `OllamaAdapter` ist der einzige Adapter, denn Ollama ist der Stack. Weitere Engines bekommen später eine eigene Unterklasse (60.5: unabhängig von einem Runtime-Projekt).
+  - Die Einschätzung vor dem Start (60.5) kennt fünf Stufen:
+    - „passt in den Grafikspeicher“;
+    - „teilweise Prozessor, deutlich langsamer“;
+    - „nur Prozessor, langsam“;
+    - „zu groß“;
+    - „nicht prüfbar“.
+  - Die Einschätzung rechnet für Kontext und KV-Cache pauschal 3 % der Modellgröße dazu, mindestens 0,5 GB. 4 GB Arbeitsspeicher bleiben für Windows und Trinity frei.
+  - Ohne bekannte Größe oder Hardware meldet Trinity nie „passt“. Eine Grafikkarte ohne lesbaren Grafikspeicher gilt als „nicht prüfbar“.
+  - WS `runtime_get` → `runtime_info`. Das Backend fragt Ollama nur, wenn das Models-Panel offen ist, und abschaltbar ist das mit `local_runtime.enabled` (Regel 9, in `settings.example.json`).
+  - Models-Panel, neuer Abschnitt „Lokale Laufzeit“:
+    - Runtime und Version mit „erreichbar“ oder „nicht erreichbar“.
+    - Grafikkarte, belegter Grafik- und Arbeitsspeicher, freier Platz auf der Festplatte.
+    - Jedes installierte Modell mit Größe, Parametern, Quantisierung und Einschätzung.
+    - Die geladenen Modelle mit ihrem Anteil im Grafikspeicher.
+    - Der Hinweis, dass Deep Local in dieser Version nicht verfügbar ist.
+  - Die Modellverwaltung (Laden und Zuweisen) gab es schon im selben Panel. Nach einem Download fragt das Panel die Laufzeit neu ab.
+  - Die Runtime ist kein Agent (60.3): Sie liest nur, startet nichts, lädt nichts und schickt nichts nach außen.
+- **Live gelesen (25.11.):**
+  - Ollama 0.40.18, RX 6800 XT mit 16 GB, 15,9 GB Arbeitsspeicher.
+  - Alle sieben installierten Modelle passen in den Grafikspeicher, das größte ist qwen3:14b mit 8,6 GB.
+- **Gefundener Fehler:** `hardware.detect` liefert Grafikkarten als `{name, vram_gb}`, nicht als Text. Das Panel hätte „[object Object]“ gezeigt. Behoben, die Testdaten haben jetzt die echte Form.
+- **Tests:** neu `backend/tests/test_local_runtime.py` (9) und `electron/test/local-runtime.test.js` (4, Panel im Ersatz-DOM).
+  - Volle Suiten: Backend 4.136 bestanden, 1 übersprungen. Electron 800 von 800.
+  - Dateiscan 0 Funde. Die Hashes von settings.json, interactions.json und Vault-Fakten sind unverändert. Danach `ollama stop`.
+- **Bewusst nicht gebaut (Personal 2.x bzw. Ecosystem, 60.2–60.4):**
+  - Layer-Streaming, Auslagern auf die SSD, Caching und Prefetch;
+  - der Compute Scheduler;
+  - die Steuerung durch den Orchestrator mit Zurückstellen, Pausieren, Fortsetzen und Abbrechen;
+  - weitere Engines;
+  - Distributed Local.
+  Darum meldet sich Deep Local als „nicht verfügbar“ und nie als kompatibel.
+- **Nächster Schritt:** Setup neu bauen und als neues GitHub-Release hochladen, danach Fast-Forward nach `main`.
+
 ## Stand 2026-11-25, zehnter Auftrag (Abnahme und Freeze, 59.2 Schritte 6–7)
 
 - **Dein Auftrag:** „lies statu.md und die zieldatei und mach fertig“.
