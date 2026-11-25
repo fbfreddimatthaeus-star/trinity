@@ -5462,3 +5462,52 @@ Freigabe, alle aufgeführten Funktionen sofort umzusetzen, keine Erlaubnis
 zum Merge nach `main` und keine Änderung an gesperrten Dateien oder
 Sicherheitskomponenten. Jeder Umsetzungsschritt benötigt weiterhin die
 Freigabe und die Arbeitsregeln aus `CLAUDE.md`.
+
+## 60. Trinity Deep Local Runtime – Große Modelle auf begrenzter Hardware
+
+### 60.1 Ziel und Grundidee
+
+Trinity soll langfristig auch große lokale KI-Modelle ausführen können, deren vollständige Gewichte nicht in den verfügbaren GPU-Speicher passen. Dazu wird eine eigene Runtime- und Orchestrierungsschicht mit dem Arbeitstitel **Trinity Deep Local Runtime** vorgesehen.
+
+Das System soll Modellgewichte und benötigte Berechnungsdaten abhängig von der Hardware zwischen GPU-VRAM, Arbeitsspeicher (RAM) und lokalem SSD-Speicher verteilen beziehungsweise schrittweise laden und auslagern können. Dadurch sollen auch speicherintensive Modelle auf vergleichsweise schwacher Hardware lokal nutzbar werden. Der Nutzer akzeptiert dabei bewusst längere Ladezeiten und eine geringere Generierungsgeschwindigkeit zugunsten größerer Modellkapazität und lokaler Unabhängigkeit.
+
+### 60.2 Technische Architektur
+
+Trinity entwickelt eine eigene Steuerungs-, Ressourcenverwaltungs- und Integrationsschicht. Bestehende Inferenz-Engines wie AirLLM, llama.cpp oder geeignete zukünftige Lösungen sollen über austauschbare Runtime-Adapter eingebunden werden können. Eine vollständige Neuentwicklung der Inferenz-Engine ist nicht grundsätzlich erforderlich.
+
+Die Architektur umfasst insbesondere:
+
+- **Model Manager:** Verwaltung, Installation, Kompatibilitätsprüfung und Ressourcenanforderungen lokaler Modelle.
+- **Memory Manager:** Dynamische Verwaltung von VRAM, RAM und SSD-Speicher.
+- **Layer Streaming Engine:** Schrittweises Laden und Auslagern von Modellbestandteilen.
+- **Prefetch und Cache Management:** Vorausschauendes Bereitstellen häufig benötigter Modellbestandteile, soweit die jeweilige Engine dies unterstützt.
+- **Compute Scheduler:** Verteilung und Priorisierung von Berechnungsaufträgen anhand verfügbarer Ressourcen.
+- **Runtime Adapter:** Einheitliche Schnittstelle zu unterschiedlichen lokalen Inferenz-Engines.
+
+### 60.3 Kontrolle durch den Orchestrator
+
+Die Deep Local Runtime ist kein unabhängiger Agent, sondern eine vom Trinity-Orchestrator kontrollierte Ausführungsumgebung. Der Orchestrator entscheidet anhand von Aufgabe, Modellanforderungen, verfügbarer Hardware, Priorität und gewünschter Antwortzeit, ob ein normaler lokaler Modellbetrieb oder Deep Local sinnvoll ist.
+
+Laufende Aufträge müssen hinsichtlich Ressourcenverbrauch, Fortschritt und Status überwacht werden können. Der Orchestrator soll Aufträge je nach technischer Unterstützung zurückstellen, pausieren, fortsetzen oder abbrechen können. Nutzerprioritäten müssen berücksichtigt werden, insbesondere Gaming, interaktive Sprachsteuerung und andere zeitkritische Anwendungen.
+
+Die Runtime darf weder eigenständig zusätzliche Datenquellen freigeben noch Berechtigungen oder Datenschutzregeln des Orchestrators umgehen.
+
+### 60.4 Betriebsmodi und Produktstufen
+
+- **Standard Local:** Schnelle lokale Modelle für alltägliche Gespräche, Sprachsteuerung und Agentenaufgaben.
+- **Deep Local:** Größere lokale Modelle mit speichersparender Ausführung und gegebenenfalls deutlich längeren Antwortzeiten. Geeignet für komplexe Analysen, Code-Reviews und umfangreiche Dokumentenverarbeitung.
+- **Distributed Local:** Spätere Erweiterung für die koordinierte Nutzung mehrerer eigener Geräte und deren Rechenressourcen. Diese Funktion gehört zum Trinity Ecosystem und ist von der Ausführung eines einzelnen Modells auf einem Rechner zu unterscheiden.
+
+**Personal 1.0:** Einheitliche Runtime-Schnittstelle, grundlegende Modellverwaltung sowie Erkennung und Anzeige verfügbarer Ressourcen. Eine vollständige Layer-Streaming-Implementierung ist keine Voraussetzung für 1.0.
+
+**Personal 2.x:** Entwicklung und Integration der Deep Local Runtime mit Layer-Streaming, Offloading, Caching, Prefetching und intelligenter Ressourcenplanung.
+
+**Trinity Ecosystem:** Erweiterung auf mehrere Geräte, koordinierte Rechenressourcen und verteilte lokale Modellbereitstellung.
+
+### 60.5 Leistungsgrenzen und Qualitätsanforderungen
+
+Deep Local macht größere Modelle speicherseitig nutzbar, garantiert jedoch keine hohe Verarbeitungsgeschwindigkeit. Leistung und Stabilität hängen unter anderem von Modellgröße, Quantisierung, Architektur, RAM-Kapazität, GPU-Kompatibilität, SSD-Geschwindigkeit und Speicherbandbreite ab. Auch der Speicherbedarf für Kontext und KV-Cache muss berücksichtigt werden.
+
+Trinity muss vor dem Start eines Auftrags die erwarteten Ressourcen prüfen und mögliche Einschränkungen transparent darstellen. Nicht unterstützte Modellarchitekturen und Hardwarekonfigurationen dürfen nicht als kompatibel ausgewiesen werden. Ein langsamer lokaler Betrieb darf nicht als gleichwertig mit einer leistungsstarken GPU- oder Cloud-Inferenz dargestellt werden.
+
+Die Komponente soll modular, hardwareabhängig erweiterbar und unabhängig von einem einzelnen Modellanbieter oder Runtime-Projekt bleiben.
