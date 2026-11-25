@@ -1207,6 +1207,8 @@ class Orchestrator:
             if english:
                 fact = re.sub(r"^(?:that|to)\s+", "", text.strip()[english.end():].strip(" ,:."), flags=re.IGNORECASE)
         fact = clean_fact(fact)          # Fähigkeiten-Test 2026-10-28: „Gemerkt: dass mein Testfahrrad …“
+        if getattr(self.memory, "session_context", "personal") == "work":   # ADR 0001.3, wie Capture
+            return "Merken geht nur im Kontext Personal, nichts gespeichert."
         if not fact:
             return "Ich habe nicht verstanden, was ich mir merken soll."
 

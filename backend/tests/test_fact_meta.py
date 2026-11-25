@@ -232,6 +232,33 @@ def test_every_prompt_takes_the_facts_of_the_active_context():
     assert core.memory.get_context.call_args.kwargs["context_id"] == "work"
 
 
+def test_the_work_context_gets_no_vault_content_and_writes_nothing_into_the_vault(tmp_path):
+    """ADR 0001.3/0001.4 (Abnahme 2026-11-25): HEUTE.md war für beide Kontexte dieselbe Datei — private Nachrichten
+    standen im Arbeits-Prompt, Arbeitsgespräche im privaten Vault. Im Kontext Arbeit: weder identity.md noch Fakten
+    noch Sitzungen, das Gespräch nur im Arbeitsspeicher, nichts wird automatisch oder auf Zuruf gemerkt."""
+    from backend.agents.orchestrator import Orchestrator
+
+    vault = make_vault(tmp_path)
+    memory = MemoryService({"memory": {"vault_path": str(vault)}})
+    memory.log_message("user", "Mein Bruder heißt Privatname.")
+    memory.set_session_context("work")
+    memory.log_message("user", "Das Angebot für Kunde Nord geht morgen raus.")
+    work = memory.get_context("Was steht an?", context_id="work")["combined"]
+    assert "Kunde Nord" in work and "Privatname" not in work
+    assert "Ich bin Trinity." not in work and "Testperson" not in work and "Kontext Arbeit" in work
+    assert "Kunde Nord" not in (vault / "Sessions" / "HEUTE.md").read_text(encoding="utf-8")
+    router = MagicMock()
+    assert memory.maybe_extract_fact("Ich arbeite seit Montag im Vertrieb.", model_router=router) is None
+    router.ask.assert_not_called()
+    assert "nichts gespeichert" in Orchestrator(MagicMock(), memory, MagicMock()).handle_remember("Merk dir Raum 4")
+    assert "Raum 4" not in memory.facts()
+
+    memory.set_session_context("personal")
+    personal = memory.get_context("Wie heißt mein Bruder?", context_id="personal")["combined"]
+    assert "Privatname" in personal and "Kunde Nord" not in personal and "Ich bin Trinity." in personal
+    assert "Kunde Nord" not in memory.get_context("x", context_id="work")["combined"]   # Sitzung des anderen Kontexts
+
+
 def test_the_migration_tool_backs_up_first_and_prints_only_counts(tmp_path, capsys):
     import json
 

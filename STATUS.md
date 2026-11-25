@@ -14,8 +14,14 @@
   4. Am Ende Fast-Forward nach `main`, nur wenn alle Suiten grün sind.
 - **Volle Suiten vor Schritt 6:** Backend 4.127 bestanden, 1 übersprungen. Electron 790 von 790. Dateiscan 0 Funde, Hashes von settings.json, interactions.json und Vault-Fakten unverändert.
 - **Schritt 6a, Navigation Standard an:** `ui.navigation_v2` steht im Schema, in `settings.example.json` und in `electron/main.js` auf an. Nur ein ausdrückliches `false` schaltet zurück. Der Capture-Knopf bleibt ausgeblendet, solange `capture.enabled` aus ist (vorher sichtbar, aber gesperrt).
-- **Annahmen:** Die Sichtabnahme im Sandkasten ist eine technische Prüfung (CDP, Bildschirmfotos nur im Scratchpad). Deine eigene Abnahme am echten Bildschirm ersetzt sie nicht.
-- **Nächster Schritt:** Arbeitskontext ohne Vault-Inhalt (Befund aus der Abnahme), dann Ansichten (53.4), dann Sandkasten-Abnahme und Freeze.
+- **Schritt 6b, Befund Datenvermischung (57.4, Blocker):** Im Kontext Work bekam der Prompt `identity.md` und die Sitzung aus dem Vault, und das Gespräch landete in `Sessions/HEUTE.md`. Das HUD sperrt die Eingabe in Work, aber Stimme, Telegram und Dashboard chatten dort weiter. Behoben in `memory_service.py`:
+  - `set_session_context()` (aus `_ws_context_set`): in Work liegt die Sitzung unter `@arbeit/` nur im Arbeitsspeicher.
+  - Im Prompt steht statt `identity.md` eine neutrale Rolle, Fakten nur die für Work markierten.
+  - Kein automatisches Merken in Work, „merk dir …“ antwortet „Merken geht nur im Kontext Personal, nichts gespeichert.“
+  - Test `test_the_work_context_gets_no_vault_content_and_writes_nothing_into_the_vault`.
+  - Bekannte Grenze: `user_mentioned()` prüft in Work weiter alle Fakten. Das ist eine lokale Faustregel, nichts davon geht in den Prompt.
+- **Annahmen:** Die Sichtabnahme im Sandkasten ist eine technische Prüfung (CDP, Bildschirmfotos nur im Scratchpad). Deine eigene Abnahme am echten Bildschirm ersetzt sie nicht. Das Arbeitsgespräch ist nach Neustart oder Kontextwechsel weg, das ist gewollt (ADR 0001.3).
+- **Nächster Schritt:** Ansichten Normal, Fokus, Kompakt, Build, Monitoring (53.4), dann Sandkasten-Abnahme und Freeze.
 
 ## Stand 2026-11-24, neunter Auftrag (Produktreife, Zieldatei 46–59)
 

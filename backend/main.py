@@ -6180,6 +6180,7 @@ class TrinityCore:
         context = workflows.normalize_context(data.get("context"))
         if context != self.context:
             self.context = context
+            self.memory.set_session_context(context)            # ADR 0001.4: Arbeitsgespräch nur im RAM, kein Vault im Prompt
             self_optimize.log_event("context", context=context)  # Regel 3: Kontextwechsel im Protokoll
             if context != "personal" and self.memory.area:      # 37.1: Lebensbereiche gibt es nur in Personal
                 self.memory.set_area("")

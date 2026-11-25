@@ -146,6 +146,12 @@ MAX_OPENING_CHARS = 100
 # Einstein in keiner Zusammenfassung mehr, Trinity verwechselte ihn mit Gutenberg. Was die Kompression aus HEUTE.md
 # nimmt, landet wörtlich im Tagesverlauf; fragt der Nutzer zurück, kommt der passende Wortwechsel in den Kontext.
 TRANSCRIPT_PATH = "Sessions/HEUTE-verlauf.md"
+# ADR 0001.3/0001.4 (Abnahme 2026-11-25): im Kontext Arbeit liegt das Gespräch nur im Arbeitsspeicher, nie im Vault, und
+# statt identity.md steht diese neutrale Rolle im Prompt. Kein gültiger Vault-Pfad, _read/_write leiten ihn um.
+WORK_SESSION_DIR = "@arbeit/"
+WORK_IDENTITY = ("Du bist Trinity, hier im Kontext Arbeit. Kurze Sätze, direkt, eine eigene Meinung ist erlaubt, kein "
+                 "„Gerne!“. Das private Gedächtnis des Nutzers und frühere private Gespräche siehst du in diesem Kontext "
+                 "nicht; fragt er danach, sag das.")
 RECALL_HEADER = "[RÜCKBLICK — wörtlich aus dem früheren Teil des heutigen Gesprächs]"
 MAX_RECALL_EXCHANGES = 2
 MAX_RECALL_CHARS = 240
@@ -326,6 +332,8 @@ class MemoryService:
         # Zieldatei 37 (2026-11-21): aktiver Lebensbereich ("" = allgemein) und die eingerichteten Bereiche
         self.area = ""
         self.areas: list[dict] = []
+        self.session_context = "personal"                 # ADR 0001.4, set_session_context
+        self._work_session: dict[str, str] = {}           # Pfad unter WORK_SESSION_DIR -> Inhalt, nur im RAM
         # 2026-11-11: Langzeit-Erinnerung über frühere Tage (memory_recall.py, lokal mit Ollama-Embeddings)
         self.long_term = None
         if self.vault_path is not None and cfg_get(settings, "memory.long_term_recall", True):
@@ -369,6 +377,8 @@ class MemoryService:
 
     # ------------------------------------------------------------------
     def _read(self, rel_path: str) -> str:
+        if rel_path.startswith(WORK_SESSION_DIR):
+            return self._work_session.get(rel_path, "")
         if self.vault_path is None:
             return ""
         path = self.vault_path / rel_path
@@ -378,6 +388,9 @@ class MemoryService:
             return ""
 
     def _write(self, rel_path: str, content: str) -> None:
+        if rel_path.startswith(WORK_SESSION_DIR):
+            self._work_session[rel_path] = content   # shortcut: Archiv alter Tage bleibt bis zum Neustart im RAM, winzig
+            return
         if self.vault_path is None:
             return
         path = self.vault_path / rel_path
@@ -590,7 +603,18 @@ class MemoryService:
                 self.area = area
                 self.pending_fact_notice = None
 
+    def set_session_context(self, context: str) -> None:
+        """Kontext der Sitzung wechseln (ADR 0001.4): "work" führt das Gespräch nur im Arbeitsspeicher. Ein noch nicht
+        angesagter Fakt gehört zum alten Kontext und fällt weg."""
+        context = "work" if context == "work" else "personal"
+        with self._session_lock:
+            if context != self.session_context:
+                self.session_context = context
+                self.pending_fact_notice = None
+
     def _area_dir(self) -> str:
+        if self.session_context != "personal":
+            return WORK_SESSION_DIR
         return f"Sessions/Bereiche/{self.area}/" if self.area else "Sessions/"
 
     def _recall_areas(self) -> set[str] | None:
@@ -750,7 +774,9 @@ class MemoryService:
             return None
         if _SINGLE_QUESTION_RE.match(user_text.strip()):
             return None                      # eine reine Frage enthält keine neue Tatsache über den Nutzer
-        area = self.area
+        if self.session_context != "personal":
+            return None                      # ADR 0001.3: automatisch gemerkt wird nur im Kontext Personal (wie Capture)
+        area = self._area_dir()
         existing = self.facts()
         shown = self._area_facts()          # 37.4: Fakten anderer Bereiche nicht ins Modell, doppelt prüft `existing`
         prompt = (
@@ -782,7 +808,7 @@ class MemoryService:
             if is_known_fact(answer, existing):
                 logger.info("Automatische Fakt-Extraktion: schon bekannt, nicht gespeichert: %s", answer)
                 return None
-            if self.area != area:           # inzwischen ein anderer Bereich: der Fakt gehörte zum alten
+            if self._area_dir() != area:    # inzwischen ein anderer Bereich oder Kontext: der Fakt gehörte zum alten
                 return None
             if not self.append_fact(answer, source="auto"):
                 return None
@@ -852,7 +878,7 @@ class MemoryService:
         return self._area_dir() + "HEUTE.md"         # 37: im Lebensbereich dessen eigene Sitzung
 
     def _transcript_path(self) -> str:
-        return self._area_dir() + "HEUTE-verlauf.md" if self.area else TRANSCRIPT_PATH
+        return self._area_dir() + "HEUTE-verlauf.md" if self._area_dir() != "Sessions/" else TRANSCRIPT_PATH
 
     def _today_header(self) -> str:
         return f"# Session {datetime.now().date().isoformat()}"
@@ -959,7 +985,7 @@ class MemoryService:
         `file_texts`: Nachrichten, die zu Wortwechseln über Dateien gehören (siehe _file_talk_flags).
         """
         with self._session_lock:
-            area = self.area
+            area = self._area_dir()
             content = self._ensure_today()
             summary, messages = self._parse_heute(content)
         if len(messages) < self.compress_after:
@@ -1004,7 +1030,7 @@ class MemoryService:
         with self._session_lock:
             # Während der Modell-Aufruf lief, kamen evtl. neue Nachrichten dazu — die bleiben im Verlauf. Gehört die
             # Datei inzwischen einem neuen Tag oder hat sich der alte Teil verändert, wird nichts überschrieben.
-            if self.area != area:                  # Bereich gewechselt: die Zusammenfassung gehört zur alten Sitzung
+            if self._area_dir() != area:           # Bereich/Kontext gewechselt: die Zusammenfassung gehört zur alten Sitzung
                 return False
             current = self._parse_heute(self._ensure_today())[1]
             if current[:len(messages)] != messages:
@@ -1050,7 +1076,7 @@ class MemoryService:
         Abschnitte, die die Fakt-Regeln einhalten, _gate_recall_hits). Zweiter Wert: ein vertraulicher steht darin."""
         today = self._recall_today(current_message, older)
         text = current_message or ""
-        if today or self.long_term is None or _OPENING_ASK_RE.search(text):
+        if today or self.long_term is None or context_id != "personal" or _OPENING_ASK_RE.search(text):   # ADR 0001.4
             if today and refs is not None:
                 refs.append({"kind": "heute"})      # 46.5: nur der Verweis, nie der Wortlaut
             return today, False
@@ -1118,13 +1144,16 @@ class MemoryService:
         `hide_file_talk` (Fragen nach dem Nutzer selbst, asks_about_the_user) fehlen sie ganz. Fakten nur für
         `context_id` und ohne die ausgenommenen (usable_facts, 36.6); vertrauliche nur mit `confidential_ok`,
         `confidential` im Ergebnis: einer steht darin, der Aufrufer fragt dann nur lokal."""
-        identity = self.identity()
+        # ADR 0001.4: im Kontext Arbeit weder identity.md noch Sitzungen des Vaults; Fakten nur die für "work" markierten
+        identity = self.identity() if context_id == "personal" else WORK_IDENTITY
         raw_facts, confidential = self.usable_facts(context_id, confidential_ok)
         # GATE "Kontext-Relevanz" — best-effort Auswahl, siehe
         # _select_relevant_facts(). identity.md ist davon nie betroffen.
         facts = self._select_relevant_facts(raw_facts, current_message, model_router)
         content = self._ensure_today()
         summary, messages = self._parse_heute(content)
+        if context_id != self.session_context:      # die laufende Sitzung gehört dem anderen Kontext: nie hinüber
+            summary, messages = "", []
         if skip_texts:
             messages = [m for m in messages if m["text"] not in skip_texts]
         flags = _file_talk_flags(messages, file_texts)
