@@ -68,7 +68,7 @@ gibt keinen erfundenen Zustand. Umgesetzt in `backend/services/ops_center.py`
 | D Agenten und Automatisierung | PROTOTYP | Agent Registry (`agents_get`, `agent_save`, `agent_op`), Workflows (`workflow_*`), Inbox (`inbox.js`), Selbstentwicklung (`code_*`) | Operations Center (46.4), Action Preview (46.6) |
 | E Erfassung, Suche, Integration | PROTOTYP | Befehlspalette, Dateifreigaben (`file_access_*`), WindowsAgent, Recherche durch die Datenschleuse | Global Capture (46.2), Unified Search (46.3) |
 | F Modell, System, Daten | PROTOTYP | Setup mit Hardwareerkennung, Profile lokal/gemischt/Cloud, Keystore (`keystore.py`), Diagnosepaket, Update mit Signatur, Sicherung mit Prüfung | System Health (46.7) |
-| G Oberfläche | PROTOTYP | Nocturne und vier weitere Themes (`appearance.js`), Befehlspalette, `keyboard-nav.js`, Chat-Zustände und Kompakt-Rail (`hud-layout.js`), Dichte (`layout.js`) | Hauptbereiche (53), zentrale Tokens und Bibliothek (55), Ansichten Fokus und Monitoring, Emoji |
+| G Oberfläche | PROTOTYP | Nocturne und vier weitere Themes (`appearance.js`), Befehlspalette, `keyboard-nav.js`, Chat-Zustände und Kompakt-Rail (`hud-layout.js`), Dichte (`layout.js`) | Hauptbereiche (53), zentrale Tokens und Bibliothek (55), Emoji (Ansichten seit 25.11. über `setView`, siehe 8.2) |
 | H Profil und Junior | PROTOTYP | `junior.py` (Module, PIN, Selbsthilfe-Signal), `panel-junior.js` mit Karte „Persönliches Profil“, `profile.py` (Geburtsdatum verschlüsselt in `profile.enc`, Schlüssel `profile.key` im Schlüsselspeicher, Export, Löschen), Setup fragt die Altersgruppe ab | Setup fragt kein Geburtsdatum; die Altersgruppe aus dem Profil schaltet nur den Junior-Modus ein; keine weiteren Profilfelder; rechtliche Prüfung (siehe 5) |
 
 ## 4. Zuordnung der Panels zu den Hauptbereichen (53)
@@ -93,6 +93,9 @@ Ansichten nach 53.4: Normal (Standard), Kompakt (Kompakt-Rail und Dichte
 „kompakt“ gibt es schon), Build (Werkbank), Fokus (Chat-Zustand
 „Chatbereich“ ohne Seitenleisten) und Monitoring (Operations Center und
 Health). Fokus und Monitoring entstehen aus vorhandenen Zuständen.
+Umgesetzt am 2026-11-25 als „Ansicht: …“ in der Befehlspalette
+(`navigation-v2.js` `setView`): Fokus = Kompakt-Rail und rechte Leiste aus,
+Monitoring = Operations Center.
 
 ## 5. Eigene Abnahmepunkte: Junior-Profil und Wallet
 
@@ -145,7 +148,8 @@ Umgesetzt in Schritt 3 (2026-11-24): `electron/renderer/tokens.css`, `icons.js`,
 ## 7. Plan und Reihenfolge (59.2, Schritte 1–5)
 
 1. Dieses Dokument.
-2. Klickbarer IA-Prototyp hinter `ui.navigation_v2` (Standard aus): die acht
+2. Klickbarer IA-Prototyp hinter `ui.navigation_v2` (Standard aus, seit
+   2026-11-25 Standard an): die acht
    Hauptbereiche, Topbar mit Kontext, Suche, Capture, Inbox-Zähler und
    Status, linke Navigation nach Bereichen, rechte Kontextleiste
    einklappbar. Ist der Schalter an, verschwinden die alten Rail-Gruppen
@@ -162,3 +166,135 @@ Sicherheitsrelevante Änderungen (Planversion in der Policy Engine, Junior)
 sind durch die Nutzer-Freigabe vom 2026-11-24 gedeckt: „du darfst noch am
 sicherheitskern arbeiten und das kannst du auch ändern, das ist eig später
 für das produkt“.
+
+## 8. Funktions-Freeze Personal 1.0 (57.2), Stand 2026-11-25
+
+Zehnter Auftrag, 59.2 Schritte 6 und 7. Der Freeze legt den Umfang fest. Er
+erklärt **nicht**, dass Personal 1.0 fertig ist. Der Release-Candidate-Lauf
+(57.3) hat noch nicht begonnen. Was dafür fehlt, steht in 8.6.
+
+### 8.1 Umfang, vom Nutzer bestätigt (2026-11-25)
+
+Antwort auf die Klärungsfrage: „Ja, Umfang 58.3 bestätigt“.
+
+- Abschnitte 35–45 (Trinity Personal) und aus 46 die sechs Ergänzungen:
+  Global Capture, Unified Search, Operations Center, Answer Provenance,
+  Action Preview, System Health.
+- Junior gehört dazu: Profil, Geburtsdatum als Selbstauskunft, Schutzlogik.
+- Nicht in 1.0: Wallet (zurückgestellt, 5h), Gmail, Hand-Tracking.
+- Navigation nach Bereichen (`ui.navigation_v2`) ist seit dem 25.11. Standard.
+  Die bisherige Leiste bleibt über den Schalter erreichbar (Regel 9).
+
+### 8.2 Funktionen und Module
+
+Jede Funktion hat genau ein Modul als kanonische Quelle. Die Bereiche A–H
+stehen in Abschnitt 3, die Panels in Abschnitt 4. Ergänzend die Zuordnung
+der Kernfunktionen:
+
+| Funktion | Backend (kanonisch) | Oberfläche | Schalter |
+|---|---|---|---|
+| Chat und Stimme | `main.py` (`handle_user_text`), `model_router.py`, `stt_service.py`, `tts_service.py` | `app.js`, `hud-layout.js` | `voice_loop.enabled`, `wake_word.enabled` |
+| Kontexte Personal/Work | `workflows.py` (`normalize_context`, `data_dir`), `memory_service.py` (`set_session_context`) | `context-bar.js` | — |
+| Gedächtnis und Fakten | `memory_service.py` (mit Herkunft), `memory_explorer.py`, `memory_recall.py` | `panels.js` (Memory) | `memory_explorer.enabled` |
+| Lebensbereiche | `memory_service.py` (`Sessions/Bereiche/`) | `context-bar.js` | — |
+| Wissenszentrale | `knowledge_center.py` | Memory-Panel | `knowledge_center.enabled` |
+| Ziele, Entscheidungs-Akten | `agents/goal_agent.py`, `decision_record.py` | `panel-goals.js` | `goal_engine.enabled`, `decision_records.enabled` |
+| Lernen | `personal_learning.py` | `panel-learning.js` | `personal_learning.enabled` |
+| Zeitleiste | `personal_timeline.py` | `panel-timeline.js` | `personal_timeline.enabled` |
+| Graph | `knowledge_graph.py` | `panel-graph.js` | `knowledge_graph.enabled` |
+| Agenten, Workflows | `agent_registry.py`, `workflows.py`, `task_manager.py` | `panel-agents.js`, `panel-workflows.js` | `agents.enabled`, `workflows.enabled` |
+| Operations Center (46.4) | `ops_center.py` (ohne eigenen Zustand) | `panel-ops.js` | nur mit `ui.navigation_v2` |
+| Unified Search (46.3) | `unified_search.py` | `command-palette.js` | `unified_search.enabled` |
+| Answer Provenance (46.5) | `provenance.py` | `answer-basis.js` | `ui.answer_provenance` |
+| Action Preview (46.6) | `action_preview.py` | `action-preview.js` | `ui.action_preview` |
+| System Health (46.7) | `health.py` | `panel-health.js` | nur mit `ui.navigation_v2` |
+| Global Capture (46.2) | `capture.py` | `electron/capture.js`, `capture-view.js` | `capture.enabled` (Standard aus) |
+| Junior und Profil | `junior.py`, `profile.py`, `keystore.py` | `panel-junior.js` | `junior.enabled` |
+| Setup, Sicherung, Update, Diagnose | `backup.py`, `updater.py`, `diagnostics_service.py` | `setup.html`, System-Panels | `backup.enabled`, `diagnostics.enabled` |
+| Ansichten (53.4) | — | `navigation-v2.js` (`setView`), Befehlspalette | — |
+
+### 8.3 Doppelungen und parallele Datenquellen (begründete Ausnahmen)
+
+Keine Funktion hat zwei Engines. Diese Stellen halten Daten zusätzlich und
+bleiben so, mit Begründung:
+
+- **Operations Center:** liest nur `task_manager` und `workflows`. Die
+  Verlaufsliste des TaskManagers liegt im Arbeitsspeicher und ist nach einem
+  Neustart leer. Ein Speicher auf Platte wäre eine zweite Quelle neben den
+  Workflow-Dateien.
+- **Answer Provenance:** Die Verweise der letzten 50 Antworten liegen im
+  Arbeitsspeicher. Die Quelle bleibt das Gedächtnis selbst. Der Speicher ist
+  nur ein Index darauf.
+- **Unified Search:** liest den Vault bei jeder Anfrage neu, statt einen
+  eigenen Index zu führen. Das ist langsamer, aber es gibt keine zweite
+  Wahrheit.
+- **Arbeitsgespräch (seit 25.11.):** Im Kontext Work liegt das Gespräch nur
+  im Arbeitsspeicher, nicht im Vault (ADR 0001.3/0001.4). Nach einem
+  Neustart oder Kontextwechsel ist es weg. Das ist gewollt: Arbeitsdaten
+  gehören nicht in den privaten Vault.
+- **Junior-Altersgruppe:** `setup.age_group` in settings.json bleibt Rückfall
+  neben `profile.enc` (Nutzer-Entscheidung 4b vom 24.11., keine Migration).
+
+### 8.4 Prototypen und Schalter
+
+Alles aus 46 und 53 ist PROTOTYP (Zieldatei 12). Nicht freigegebene Teile
+sind aus oder ausgeblendet:
+
+| Teil | Zustand im Auslieferungsstand (`settings.example.json`) |
+|---|---|
+| Global Capture | `capture.enabled: false`, Knopf in der Topbar ausgeblendet |
+| Wallet | `wallet.enabled: false`, in jeder Navigation verborgen |
+| Selbstentwicklung | `self_dev.enabled: false` |
+| Cloud-Spezialisten | `specialists.enabled: false`, alle Rollen aus |
+| Websuche | `web_research.enabled: false` |
+| Bilderzeugung | `image_gen.enabled: false` |
+| Shell, Display | `shell_enabled: false`, `display.enabled: false` |
+| Dashboard im Netz | `dashboard.mdns_enabled`, `https_enabled`, `auth.enabled`: aus |
+| Navigation nach Bereichen | `ui.navigation_v2: true` (Standard seit 25.11.), aus = bisherige Leiste |
+
+### 8.5 Regeln während des RC-Laufs
+
+- Keine neue P1-Funktion, außer zur Behebung eines Blockers (57.4).
+- Jede Änderung am Umfang bekommt einen eigenen Abschnitt hier mit Datum und
+  wird erneut abgenommen.
+- Zieldatei, CLAUDE.md und Benchmark-Maßstab ändert nur der Nutzer.
+
+### 8.6 Was vor dem Release Candidate fehlt
+
+- **Deine Sichtabnahme:** Die technische Prüfung im Sandkasten (8.7) ersetzt
+  sie nicht.
+- **Frischtest** auf einem zweiten PC.
+- **Zwei Wochen echte Nutzung.**
+- **Linie S:** ≥ 70 % S1 und ≥ 8/10 Wirkung, im 2-Wochen-Rhythmus.
+- **Getrennte Testinstallation** für Setup, Update, Deinstallation und
+  Wiederherstellung.
+- **Rechtliche Prüfung Junior** (58.1).
+- **Bekannte Grenze:** `user_mentioned()` nutzt im Kontext Work alle Fakten.
+  Das ist eine lokale Faustregel und kommt nicht in den Prompt.
+
+### 8.7 Technische Abnahme im Sandkasten (56), 2026-11-25
+
+Geprüft mit CDP im Sandkasten (leerer Vault, eigenes Backend, echte
+`config/settings.json` unberührt). Größen 1920×1080 mit 100, 125 und 150 %
+(emuliert), 1366×768, 1024×768 und 1280×600, Themen Nocturne und Titanium,
+jeder der 25 Einträge der Leiste.
+
+- 0 Skriptfehler im verbundenen Lauf. Nach dem gewollten Backend-Abbruch kam
+  nur der erwartete Verbindungsfehler. Kein Querlauf, kein Knopf außerhalb des Fensters, keiner
+  ohne Namen, keine „null“ oder „undefined“ im Text.
+- 60 Befunde, alle gewollt: PROTOTYP- oder „geplant“-Hinweise (siehe 8.4).
+  Bei den 12 in der Werkbank ist zusätzlich das Chatfeld ausgeblendet, auch
+  das ist gewollt.
+- Tastatur: Strg+K, Pfeiltasten und Esc funktionieren, der Fokus kehrt in die
+  Eingabe zurück. Der Eingabetext bleibt bei Panel-, Größen- und
+  Ansichtswechsel stehen.
+- Ansichten: Normal, Fokus, Kompakt, Build und Monitoring setzen die
+  erwarteten Schalter.
+- Ohne Backend zeigt das HUD einen Hinweis mit Neustart-Knopf statt leerer
+  Felder. Live gewartet wurden 6 s. Der Wechsel auf „Trinity antwortet nicht“
+  nach 60 s ist durch `connection-state.test.js` abgedeckt.
+- Zwei Fehler gefunden und behoben (Commit `b25ec49`). „Ansicht: Build“
+  öffnete Normal. Bei 1536 px lagen Strg+K und die Uhr außerhalb.
+
+Grenzen: Die Skalierung ist emuliert, nicht am echten Bildschirm. Die
+Sichtabnahme durch den Nutzer steht aus (8.6).
