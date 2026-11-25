@@ -81,5 +81,23 @@
     return true;
   }
 
-  return { AREAS, DEFERRED, apply };
+  // 53.4 (Abnahme 2026-11-25): fünf Ansichten über die vorhandenen Schalter, kein neues Layout. Es wechseln nur Klassen,
+  // darum bleiben Eingabe und Auswahl stehen. Kompakt merkt hud-layout.js unter trinity.hud.compact (der Breakpoint
+  // allein zählt nicht als Wunsch), die rechte Leiste apply() unter RIGHT_KEY.
+  const VIEWS = ["Normal", "Fokus", "Kompakt", "Build", "Monitoring"];
+  function setView(doc, name, { storage, openPanel, focusInput } = {}) {
+    const panel = doc.getElementById("panel");
+    const click = (id) => doc.getElementById(id)?.click();
+    if (name === "Build") return click("builder-link");
+    if (panel.classList.contains("builder-active")) click("mode-core-btn");
+    if (name === "Monitoring") return openPanel?.("ops");
+    const store = storage || doc.defaultView?.localStorage;
+    let compact = false;
+    try { compact = store?.getItem("trinity.hud.compact") === "1"; } catch (_err) { compact = false; }
+    if (compact !== (name !== "Normal")) click("rail-compact-btn");
+    if (panel.classList.contains("nav2-right-hidden") !== (name === "Fokus")) click("tb-right");
+    if (name === "Fokus") focusInput?.();
+  }
+
+  return { AREAS, DEFERRED, VIEWS, apply, setView };
 });

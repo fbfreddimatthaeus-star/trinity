@@ -276,3 +276,62 @@ describe("Tastatur und Befehlspalette folgen den Bereichen (Produktreife Schritt
     assert.match(read("renderer/app.js"), /workspaceBtn\?\.setAttribute\("aria-pressed", "true"\)/);
   });
 });
+
+describe("Ansichten Normal, Fokus, Kompakt, Build, Monitoring (53.4, Abnahme 2026-11-25)", () => {
+  // Attrappe der Schalter mit dem Verhalten aus hud-layout.js, navigation-v2.js und app.js
+  function viewDoc({ compact = false, rightHidden = false, builder = false } = {}) {
+    const store = memoryStore(compact ? { "trinity.hud.compact": "1" } : {});
+    const panel = el("div", ' id="panel"');
+    if (rightHidden) panel.classList.add("nav2-right-hidden");
+    if (builder) panel.classList.add("builder-active");
+    const input = el("textarea", ' id="text-input"');
+    input.value = "halb geschrieben";
+    const buttons = {
+      "rail-compact-btn": () => store.setItem("trinity.hud.compact", store.getItem("trinity.hud.compact") === "1" ? "0" : "1"),
+      "tb-right": () => panel.classList.toggle("nav2-right-hidden"),
+      "builder-link": () => panel.classList.add("builder-active"),
+      "mode-core-btn": () => panel.classList.toggle("builder-active", false),
+    };
+    const byId = { panel, "text-input": input };
+    for (const [id, fn] of Object.entries(buttons)) { byId[id] = el("button", ` id="${id}"`); byId[id].addEventListener("click", fn); }
+    const opened = [];
+    let focused = 0;
+    const doc = { getElementById: (id) => byId[id] || null };
+    const set = (name) => Nav.setView(doc, name, { storage: store, openPanel: (id) => opened.push(id), focusInput: () => { focused += 1; } });
+    return { set, store, panel, input, opened, focused: () => focused };
+  }
+  const state = (d) => ({ compact: d.store.getItem("trinity.hud.compact") === "1", right: !d.panel.classList.contains("nav2-right-hidden"),
+    build: d.panel.classList.contains("builder-active") });
+
+  it("fünf Ansichten in fester Reihenfolge", () => {
+    assert.deepEqual(Nav.VIEWS, ["Normal", "Fokus", "Kompakt", "Build", "Monitoring"]);
+  });
+
+  it("jede Ansicht setzt die Schalter, die Eingabe bleibt stehen", () => {
+    const d = viewDoc();
+    d.set("Fokus");
+    assert.deepEqual(state(d), { compact: true, right: false, build: false });
+    assert.equal(d.focused(), 1, "Fokus setzt den Cursor in die Eingabe");
+    d.set("Kompakt");
+    assert.deepEqual(state(d), { compact: true, right: true, build: false });
+    d.set("Build");
+    assert.deepEqual(state(d), { compact: true, right: true, build: true });
+    d.set("Monitoring");
+    assert.deepEqual(state(d), { compact: true, right: true, build: false }, "Monitoring verlässt Build");
+    assert.deepEqual(d.opened, ["ops"]);
+    d.set("Normal");
+    assert.deepEqual(state(d), { compact: false, right: true, build: false });
+    assert.equal(d.input.value, "halb geschrieben");
+  });
+
+  it("schon gesetzte Schalter werden nicht noch einmal umgelegt", () => {
+    const d = viewDoc({ compact: true, rightHidden: true });
+    d.set("Fokus");
+    assert.deepEqual(state(d), { compact: true, right: false, build: false });
+  });
+
+  it("die Befehlspalette bietet „Ansicht: …“ für jede Ansicht", () => {
+    assert.match(read("renderer/app.js"), /\.\.\.\(window\.TrinityNavV2\?\.VIEWS \|\| \[\]\)\.map\(\(view\) => \(\{/);
+    assert.match(read("renderer/app.js"), /label: `Ansicht: \$\{view\}`/);
+  });
+});

@@ -614,8 +614,11 @@
       { group: "Aktionen", kind: "Aktion", label: "Kontext wechseln (Personal / Work)", keywords: "privat arbeit", run: () => contextBar?.toggle() },
       { group: "Aktionen", kind: "Aktion", label: "Eingabe fokussieren", keywords: "chat schreiben nachricht", run: focusInput },
       { group: "Aktionen", kind: "Aktion", label: "Inbox zeigen", keywords: "offen freigabe frage", run: showInbox },
-      { group: "Aktionen", kind: "Aktion", label: "Stage", keywords: "core ansicht", run: () => document.getElementById("mode-core-btn")?.click() },
-      { group: "Aktionen", kind: "Aktion", label: "Build", keywords: "builder layout", run: () => document.getElementById("builder-link")?.click() },
+      // 53.4: Ansichten Normal (= Stage), Fokus, Kompakt, Build, Monitoring
+      ...(window.TrinityNavV2?.VIEWS || []).map((view) => ({
+        group: "Aktionen", kind: "Aktion", label: `Ansicht: ${view}`, keywords: "ansicht layout stage core builder",
+        run: () => window.TrinityNavV2.setView(document, view, { openPanel: (id) => panels?.openPanel(id, { focus: true }), focusInput }),
+      })),
     ],
   });
   // Produktreife 5f (Zieldatei 46.2, PROTOTYP): Global Capture nur mit capture.enabled; „Frage“ landet nur in der Eingabe

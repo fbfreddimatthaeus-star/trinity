@@ -21,7 +21,14 @@
   - Test `test_the_work_context_gets_no_vault_content_and_writes_nothing_into_the_vault`.
   - Bekannte Grenze: `user_mentioned()` prüft in Work weiter alle Fakten. Das ist eine lokale Faustregel, nichts davon geht in den Prompt.
 - **Annahmen:** Die Sichtabnahme im Sandkasten ist eine technische Prüfung (CDP, Bildschirmfotos nur im Scratchpad). Deine eigene Abnahme am echten Bildschirm ersetzt sie nicht. Das Arbeitsgespräch ist nach Neustart oder Kontextwechsel weg, das ist gewollt (ADR 0001.3).
-- **Nächster Schritt:** Ansichten Normal, Fokus, Kompakt, Build, Monitoring (53.4), dann Sandkasten-Abnahme und Freeze.
+- **Schritt 6c, Ansichten (53.4):** Befehlspalette „Ansicht: Normal / Fokus / Kompakt / Build / Monitoring“ (`navigation-v2.js` `setView`). Kein neues Layout, nur die vorhandenen Schalter:
+  - Normal: volle linke Leiste, rechte Leiste sichtbar (ersetzt den Paletten-Eintrag „Stage“).
+  - Fokus: linke Leiste kompakt, rechte Leiste aus, Cursor in die Eingabe.
+  - Kompakt: linke Leiste kompakt, rechte Leiste sichtbar.
+  - Build: Werkbank (ersetzt „Build“). Monitoring: Operations Center.
+  - Es wechseln nur Klassen, darum bleiben Eingabe und Auswahl stehen. Electron 794 von 794.
+  - Grenze: Fokus blendet die rechte Leiste nur in der Navigation nach Bereichen aus, in der bisherigen Leiste gibt es den Schalter nicht.
+- **Nächster Schritt:** Sandkasten-Abnahme mit CDP (56), dann Freeze (57.2).
 
 ## Stand 2026-11-24, neunter Auftrag (Produktreife, Zieldatei 46–59)
 

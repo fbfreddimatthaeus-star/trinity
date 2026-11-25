@@ -253,7 +253,7 @@ describe("Befehlspalette — keine Speicherung, Markup, Verdrahtung", () => {
     const at = app.indexOf("window.TrinityPalette?.create(");
     assert.ok(at > app.indexOf("const contextBar = window.TrinityContext?.create("));
     assert.match(app, /window\.TrinityPalette\.railEntries\(document\.getElementById\("rail-left"\)\)/);
-    for (const label of ["Kontext wechseln", "Eingabe fokussieren", "Inbox zeigen", "Stage", "Build"]) {
+    for (const label of ["Kontext wechseln", "Eingabe fokussieren", "Inbox zeigen"]) {
       assert.ok(app.indexOf(`label: "${label}`, at) > at, label);
     }
     assert.match(html, /<aside class="rail" id="rail-left">/);
