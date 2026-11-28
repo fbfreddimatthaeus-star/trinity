@@ -2197,11 +2197,11 @@ class TrinityCore:
         return targets, decision.klass
 
     def _setup_behavior(self) -> dict | None:
-        """Die Verhaltens-Wahl aus dem Setup, wenn ihre Erweiterung aktiv ist — sonst None."""
-        active = cfg_get(self.settings, "extensions.active", []) or []
+        """Die Verhaltens-Wahl aus dem Setup, wenn ihre Erweiterung wirkt (nicht nur freigegeben, sondern auch nicht
+        ruhend, weil ein anderes Profil den Platz hält) — sonst None."""
         behavior = cfg_get(self.settings, "setup.behavior", None)
-        if not any(isinstance(e, dict) and e.get("id") == setup_profile.EXT_ID for e in active) \
-                or not setup_profile.valid(behavior):
+        if not setup_profile.valid(behavior) \
+                or not any(e.id == setup_profile.EXT_ID for e in self.extensions.active()):
             return None
         return behavior
 
@@ -4549,7 +4549,8 @@ class TrinityCore:
         secret_paths = keystore.secret_paths(self.settings)
         stored = sum(1 for p in secret_paths if cfg_get(self.settings, p) == keystore.REF)
         events = self_optimize._read_interactions()
-        extensions = [e for e in (self.extensions.info().get("items") or []) if e.get("status") == "active"]
+        extensions = [e for e in (self.extensions.info().get("items") or [])
+                      if e.get("status") in ("active", "needs_decision")]   # beide wirken (Resolver, ADR 0005)
         dev = ({"since": cfg_get(self.settings, "dev_mode.since", ""), "until": dev_mode.until(self.settings).isoformat()}
                if dev_mode.active(self.settings) else None)
         return {
@@ -5969,7 +5970,8 @@ class TrinityCore:
         ext_id = data.get("id") if isinstance(data.get("id"), str) else ""
         if action == "activate":
             fingerprint = data.get("fingerprint") if isinstance(data.get("fingerprint"), str) else ""
-            ok, message = await self._in_executor(self.extensions.activate, ext_id, fingerprint)
+            ok, message = await self._in_executor(self.extensions.activate, ext_id, fingerprint,
+                                                  data.get("choose") is True)   # „Stattdessen verwenden“
         else:
             ok, message = await self._in_executor(getattr(self.extensions, action), ext_id)
         self_optimize.log_event("extension", action=action, id=ext_id[:48], ok=ok)

@@ -56,7 +56,7 @@ def test_sie_from_the_setup_is_not_overruled_by_the_closing_du_sentence():
     core = make_core()
     core.router.ask = MagicMock(return_value={"text": "Antwort", "source": "ollama-qwen2.5:7b"})
     core.settings["setup"] = {"behavior": {"address": "sie", "tone": "sachlich", "length": "kurz", "humor": False}}
-    core.settings["extensions"] = {"enabled": True, "active": [{"id": setup_profile.EXT_ID}]}
+    core.extensions.active = MagicMock(return_value=[MagicMock(id=setup_profile.EXT_ID)])   # Einrichtungsprofil wirkt
     core.handle_user_text("Wie spät ist es?")
     prompt = next(c.args[0] for c in core.router.ask.call_args_list if c.args[1][-1]["content"] == "Wie spät ist es?")
     assert prompt.endswith(STYLE_REMINDER_SIE) and "nie mit „Sie“" not in prompt
@@ -82,7 +82,7 @@ def test_sie_from_the_setup_is_not_overruled_by_the_closing_du_sentence():
         core._event_loop.close()
     assert [m["text"] for m in sent] == ["Kein Mikrofon gefunden. Bitte prüfen Sie Ihre Audio-Einstellungen.",
                                          "Sagen Sie mir einfach, was Sie brauchen.", "Sag mir einfach was du brauchst."]
-    core.settings["extensions"]["active"] = []                 # Erweiterung aus -> wieder die du-Fassung
+    core.extensions.active.return_value = []                   # Erweiterung aus/ruhend -> wieder die du-Fassung
     assert core._style_reminder() == STYLE_REMINDER
     assert core._for_address(user_messages.ONBOARDING_CLOSING) == user_messages.ONBOARDING_CLOSING
 

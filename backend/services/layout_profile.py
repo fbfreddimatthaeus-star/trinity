@@ -54,7 +54,7 @@ def apply(settings: dict, manager: extensions.ExtensionManager) -> bool:
     if not ext.valid:
         logger.warning("Layout aus den Einstellungen abgelehnt: %s", "; ".join(ext.errors))
         return False
-    ok, message = manager.activate(EXT_ID, ext.fingerprint)
+    ok, message = manager.activate(EXT_ID, ext.fingerprint, choose=True)   # die Einrichtung ist die Wahl des Nutzers
     if not ok:
         logger.warning("Layout konnte nicht aktiviert werden: %s", message)
     return ok

@@ -362,7 +362,13 @@ describe("Models/Connect/Skills — IPC und Inhalte", () => {
     assert.match(src, /line\("Datenzugriffe"/);
     assert.match(src, /line\("Netzwerk"/);
     assert.match(src, /text: item\.content\.join\("\\n"\)/);           // Inhalt vor dem Aktivieren sichtbar
-    assert.match(src, /text: "Ja, aktivieren"/);
+    assert.match(src, /text: displaces\.length \? "Stattdessen verwenden" : "Ja, aktivieren"/);
+    // Marketplace 4a (ADR 0005): ruhende Module, Grund sichtbar, „Stattdessen verwenden“ erst nach der Vorschau
+    assert.match(src, /blocked: \["ruht", "warn"\]/);
+    assert.match(src, /needs_decision: \["bitte wählen", "warn"\]/);
+    assert.match(src, /if \(item\.reason\) body\.push/);
+    assert.match(src, /Dann ruhen: \$\{displaces\.join\(", "\)\}/);
+    assert.match(src, /choose: displaces\.length > 0/);
     // Marketplace 3b: Löschen fragt das Backend (confirm_offer), das Panel schickt die Bitte direkt
     assert.match(src, /text: "Löschen …", on: \{ click: \(\) => ctx\.send\(\{ type: "extension_delete", id: item\.id \}\) \}/);
     assert.match(src, /type: "extension_activate", id: item\.id, fingerprint: item\.fingerprint/);

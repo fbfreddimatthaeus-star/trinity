@@ -103,7 +103,7 @@ def _wired_core(monkeypatch, chain_entries=None, behavior=None):
     if behavior is not None:
         from backend.services import setup_profile
         core.settings["setup"] = {"behavior": behavior}
-        core.settings["extensions"] = {"enabled": True, "active": [{"id": setup_profile.EXT_ID}]}
+        core.extensions.active = MagicMock(return_value=[MagicMock(id=setup_profile.EXT_ID)])   # Einrichtungsprofil wirkt
     return core
 
 

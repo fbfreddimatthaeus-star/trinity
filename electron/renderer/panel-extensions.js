@@ -3,7 +3,9 @@
 // Erweiterungen-Panel (2026-11-07, Zieldatei v5.2 Abschnitt 5, 1.0-Kriterium 1).
 //
 // - Liste aller Erweiterungen aus extensions/<id>/ (WS `extensions_get` -> `extensions_info`):
-//   Name, Typ, Version, Herkunft, Status (aktiv / aus / geändert / ungültig).
+//   Name, Typ, Version, Herkunft, Status (aktiv / aus / geändert / ruht / bitte wählen / ungültig) mit Grund.
+// - Belegt ein anderes Modul denselben Platz (Resolver, ADR 0005), heißt der Knopf „Stattdessen verwenden …“;
+//   die Rückfrage nennt, wer dann ruht (`displaces`), erst dann geht `choose: true` mit.
 // - Vor dem Aktivieren sieht der Nutzer Beschreibung, Rechte, Daten- und Netzwerkzugriffe und Abhängigkeiten
 //   (Regel ④); „Ja, aktivieren“ schickt den gezeigten Fingerabdruck mit — das Backend aktiviert nur genau diesen
 //   Stand (`extension_activate`). Dazu Deaktivieren und Löschen (Papierkorb).
@@ -21,8 +23,12 @@
     off: ["aus", "off"],
     changed: ["geändert — neu freigeben", "warn"],
     missing_dependency: ["wartet auf Abhängigkeit", "warn"],
+    blocked: ["ruht", "warn"],
+    needs_decision: ["bitte wählen", "warn"],
     invalid: ["ungültig", "err"],
   };
+  // Marketplace Schritt 4a (ADR 0005): der Resolver schaltet nie still ab — wer wirkt, entscheidet der Nutzer
+  const LIVE = ["active", "needs_decision"];
 
   let refs = null;
   let last = null;
@@ -63,23 +69,30 @@
     if (item.errors && item.errors.length) {
       body.push(h("ul", { class: "sp-list sp-small" }, item.errors.map((e) => h("li", { class: "sp-status err", text: `• ${e}` }))));
     }
+    if (item.reason) body.push(h("div", { class: "sp-status warn", text: item.reason }));
 
+    const displaces = Array.isArray(item.displaces) ? item.displaces : [];
     const buttons = [];
     if (confirming === item.id) {
-      body.push(h("div", { class: "sp-status", text: `„${item.name}“ mit diesen Rechten aktivieren?` }));
+      const rest = displaces.length ? ` Dann ruhen: ${displaces.join(", ")} — sie bleiben freigegeben.` : "";
+      body.push(h("div", { class: "sp-status", text: `„${item.name}“ mit diesen Rechten aktivieren?${rest}` }));
       buttons.push(h("button", {
-        class: "sp-btn primary", type: "button", text: "Ja, aktivieren",
+        class: "sp-btn primary", type: "button", text: displaces.length ? "Stattdessen verwenden" : "Ja, aktivieren",
         on: { click: () => {
           confirming = null;
-          ctx.send({ type: "extension_activate", id: item.id, fingerprint: item.fingerprint });
+          // choose nur, wenn der Nutzer gerade gesehen hat, wer ruht
+          ctx.send({ type: "extension_activate", id: item.id, fingerprint: item.fingerprint, choose: displaces.length > 0 });
         } },
       }));
       buttons.push(h("button", { class: "sp-btn", type: "button", text: "Abbrechen", on: { click: () => { confirming = null; render(ctx); } } }));
     } else {
-      if (item.status === "active") {
+      const live = LIVE.includes(item.status);
+      if (live || item.status === "blocked") {
         buttons.push(h("button", { class: "sp-btn", type: "button", text: "Deaktivieren", on: { click: () => ctx.send({ type: "extension_deactivate", id: item.id }) } }));
-      } else if (item.status !== "invalid") {
-        buttons.push(h("button", { class: "sp-btn primary", type: "button", text: "Aktivieren …", on: { click: () => { confirming = item.id; render(ctx); } } }));
+      }
+      if (item.status !== "invalid" && (!live || displaces.length)) {
+        const label = displaces.length ? "Stattdessen verwenden …" : "Aktivieren …";
+        buttons.push(h("button", { class: "sp-btn primary", type: "button", text: label, on: { click: () => { confirming = item.id; render(ctx); } } }));
       }
       // Marketplace Schritt 3b: die Rückfrage stellt der Server (confirm_offer), nicht das Panel
       buttons.push(h("button", { class: "sp-btn danger", type: "button", text: "Löschen …", on: { click: () => ctx.send({ type: "extension_delete", id: item.id }) } }));

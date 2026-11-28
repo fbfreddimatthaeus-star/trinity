@@ -289,9 +289,8 @@ class SelfDevOrchestrator:
             self._discard_staging(suggestion_id)
             self._fail(suggestion_id, "test_failed", "Rauchtest nicht bestanden: " + "; ".join(probe["problems"]))
             return
-        # Aussehen/Verhalten gibt es je nur einmal aktiv — die Nachricht sagt, was die Genehmigung ausschaltet
-        replaces = [e.name for e in self.extensions.active()
-                    if e.type == ext.type and ext.type in extensions_service.EXCLUSIVE_TYPES and e.id != ext.id]
+        # Belegte Plätze (Aussehen, Profil, …) fragt der Resolver — die Nachricht sagt, was die Genehmigung ruhen lässt
+        replaces = self.extensions.displaced_by(ext)
         self._stage("Frage dich per Telegram nach der Freigabe", 0.95)
         self._request_approval(suggestion_id, "", {**suggestion, "probe": probe, "extension_fingerprint": ext.fingerprint,
                                                    "replaces": replaces}, {})
@@ -366,7 +365,8 @@ class SelfDevOrchestrator:
             probe_line = (f"🧪 Prüfung: Profil gültig (höchstens {extensions_service.PROFILE_MAX_CHARS} Zeichen, "
                           "hebt keine Regeln auf); gilt nur für lokale Antworten, identity.md bleibt unverändert\n")
         if suggestion.get("replaces"):
-            probe_line += f"↔️ Ersetzt die aktive Erweiterung: {', '.join(suggestion['replaces'])}\n"
+            probe_line += (f"↔️ Ersetzt die aktive Erweiterung: {', '.join(suggestion['replaces'])} "
+                           "(sie ruht und lässt sich im Panel zurückholen)\n")
         return (
             "🧩 Trinity schlägt eine neue Erweiterung vor\n\n"
             f"Vorschlag: {suggestion.get('description', '')}\n"
@@ -400,7 +400,9 @@ class SelfDevOrchestrator:
             except OSError as exc:
                 error = f"konnte nicht anlegen: {exc}"
             else:
-                ok, message = self.extensions.activate(ext_id, str(suggestion.get("extension_fingerprint") or ""))
+                # die Genehmigung nannte, was ruht — sie gilt als „Stattdessen verwenden“
+                ok, message = self.extensions.activate(ext_id, str(suggestion.get("extension_fingerprint") or ""),
+                                                       choose=True)
                 if not ok:
                     error = message
                     shutil.rmtree(target, ignore_errors=True)

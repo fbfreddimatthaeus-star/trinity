@@ -65,7 +65,7 @@ LINK_FIELDS = SIGNED_FIELDS + ("channel", "previous_build")
 # sie waren. Achtung: jede Änderung an SIGNED_FIELDS, LINK_FIELDS oder INFO_FIELDS macht die Signaturen aller
 # veröffentlichten latest.json ungültig (canonical setzt fehlende Felder auf null).
 INFO_FIELDS = SIGNED_FIELDS + ("notes", "compat")
-COMPAT_KEYS = ("extension_types", "permissions", "skill_actions", "agent_tools", "agent_levels")
+COMPAT_KEYS = ("extension_types", "permissions", "skill_actions", "agent_tools", "agent_levels", "extension_points")
 MAX_NOTES = 20
 MAX_NOTE_CHARS = 200
 _NOTE_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
@@ -198,11 +198,11 @@ def _signed_info(manifest: dict, public_key: Path = PUBLIC_KEY) -> tuple[list[st
 
 def compat_data() -> dict:
     """Schritt 22: was dieser Build kennt. tools/make_setup.py schreibt es in die latest.json."""
-    from backend.services import agent_registry, extensions
+    from backend.services import agent_registry, extension_points, extensions
 
     return {"extension_types": sorted(extensions.CONTENT_FILES), "permissions": sorted(extensions.PERMISSIONS),
             "skill_actions": sorted(extensions.SKILL_ACTIONS), "agent_tools": sorted(agent_registry.TOOLS),
-            "agent_levels": sorted(agent_registry.AGENT_LEVELS)}
+            "agent_levels": sorted(agent_registry.AGENT_LEVELS), "extension_points": sorted(extension_points.POINTS)}
 
 
 def incompatible(compat: dict | None, extensions: list, agents: list[dict]) -> list[str]:
@@ -219,9 +219,15 @@ def incompatible(compat: dict | None, extensions: list, agents: list[dict]) -> l
     for ext in extensions:
         if not ext.valid:
             continue
-        action = ext.content.get("action") if ext.type == "skill" and isinstance(ext.content, dict) else None
-        gaps = missing("extension_types", [ext.type]) + missing("permissions", _strings(ext.manifest.get("permissions"))) \
-            + missing("skill_actions", [action] if isinstance(action, str) else [])
+        if ext.manifest_version == 2:   # Module (ADR 0005): Punkte mit Version statt Typ, Rechte als {id, purpose}
+            perms = ext.manifest.get("permissions") or []
+            gaps = missing("extension_points", sorted({c.point for c in ext.contributions})) + missing(
+                "permissions", sorted({p["id"] for p in perms if isinstance(p, dict) and isinstance(p.get("id"), str)}))
+        else:
+            action = ext.content.get("action") if ext.type == "skill" and isinstance(ext.content, dict) else None
+            gaps = missing("extension_types", [ext.type]) \
+                + missing("permissions", _strings(ext.manifest.get("permissions"))) \
+                + missing("skill_actions", [action] if isinstance(action, str) else [])
         if gaps:
             found.append(f"Erweiterung „{ext.name}“ ({', '.join(gaps)})")
     for agent in agents:

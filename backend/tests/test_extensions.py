@@ -133,14 +133,25 @@ def test_manifest_checksum_matching_the_file_is_accepted(ext_dir):
     assert load_extension(folder).valid
 
 
-def test_only_one_theme_is_active_at_a_time(ext_dir):
+def test_a_second_theme_blocks_instead_of_switching_silently(ext_dir):
+    # Marketplace §6.4: nichts wird still abgeschaltet — ohne Wahl abgelehnt, mit Wahl ruht das alte Theme
     write_ext(ext_dir, "blau")
     write_ext(ext_dir, "gruen", content={"vars": {"--accent": "#00ff88"}})
     mgr = manager()
     activate(mgr, "blau")
     ok, message = activate(mgr, "gruen")
-    assert ok and "Test blau" in message
-    assert [(i["id"], i["status"]) for i in mgr.info()["items"]] == [("blau", "off"), ("gruen", "active")]
+    assert not ok and "Farben" in message and "Stattdessen verwenden" in message
+    assert mgr.theme_vars() == {"--accent": "#00d4ff", "--bg": "#050a0e"}
+    fingerprint = next(e for e in mgr.scan() if e.id == "gruen").fingerprint
+    ok, message = mgr.activate("gruen", fingerprint, choose=True)
+    assert ok and "Es ruhen: Test blau" in message
+    items = {i["id"]: i for i in mgr.info()["items"]}
+    assert (items["blau"]["status"], items["gruen"]["status"]) == ("blocked", "active")
+    assert items["blau"]["reason"] == "Farben hält „Test gruen“" and items["blau"]["collisions"] == ["Farben"]
+    assert mgr.theme_vars() == {"--accent": "#00ff88"} and set(mgr._approved()) == {"blau", "gruen"}
+    ok, message = mgr.deactivate("gruen")
+    assert ok and "Wieder aktiv: Test blau" in message
+    assert mgr.theme_vars()["--accent"] == "#00d4ff"
 
 
 def test_dependencies_must_be_active_and_block_deletion(ext_dir):

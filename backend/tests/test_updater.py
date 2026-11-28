@@ -384,6 +384,20 @@ def test_own_extensions_and_agents_the_new_build_no_longer_knows_are_named():
     assert updater.incompatible(None, [weather], agents) == []
 
 
+def test_v2_modules_are_checked_by_point_version_and_permission_id():
+    from backend.services.extension_points import Contribution
+    from backend.services.extensions import Extension
+
+    module = Extension("acme.theme.blau", Path("blau"), manifest={
+        "manifestVersion": 2, "name": "Blau", "permissions": [{"id": "ui.theme", "purpose": "Farben"}]},
+        contributions=[Contribution("acme.theme.blau.teil", "ui.theme.global@1", {})])
+    assert updater.incompatible({"extension_points": ["ui.theme.global@1"], "permissions": ["ui.theme"]},
+                                [module], []) == []
+    assert updater.incompatible({"extension_points": ["ui.theme.global@2"], "permissions": []}, [module], []) == [
+        "Erweiterung „Blau“ (ui.theme.global@1, ui.theme)"]
+    assert updater.incompatible({"extension_types": []}, [module], []) == []   # alter Build: v2 bleibt ungeprüft
+
+
 def test_this_build_knows_everything_its_builtin_agents_use():
     from backend.services import agent_registry
 

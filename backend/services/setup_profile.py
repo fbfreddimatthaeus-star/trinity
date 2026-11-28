@@ -86,7 +86,7 @@ def apply(settings: dict, manager: extensions.ExtensionManager, memory=None) -> 
     if not ext.valid:
         logger.warning("Verhaltens-Erweiterung aus der Einrichtung abgelehnt: %s", "; ".join(ext.errors))
         return None
-    ok, message = manager.activate(EXT_ID, ext.fingerprint)
+    ok, message = manager.activate(EXT_ID, ext.fingerprint, choose=True)   # die Einrichtung ist die Wahl des Nutzers
     if not ok:
         logger.warning("Verhaltens-Erweiterung konnte nicht aktiviert werden: %s", message)
         return None

@@ -79,8 +79,10 @@ def test_a_changed_choice_rewrites_the_profile_and_switches_off_another_behavior
                 "extensions": {"enabled": True, "active": [{"id": "stil-pirat", "fingerprint": pirat.fingerprint}]}}
     manager = extensions.ExtensionManager(settings)
     assert setup_profile.apply(settings, manager, memory)
-    assert [e["id"] for e in store["extensions"]["active"]] == [setup_profile.EXT_ID]   # nur ein Verhalten aktiv
-    assert memory.facts == []                                                          # kein Name, kein Fakt
+    # Resolver (ADR 0005): das andere Verhalten ruht, bleibt aber freigegeben — nichts wird still gelöscht
+    assert {e["id"] for e in store["extensions"]["active"]} == {setup_profile.EXT_ID, "stil-pirat"}
+    assert [e.id for e in manager.active()] == [setup_profile.EXT_ID]                  # nur ein Verhalten wirkt
+    assert memory.facts == []                                                        # kein Name, kein Fakt
 
 
 def test_nothing_happens_without_a_choice(env):
