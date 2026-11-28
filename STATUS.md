@@ -51,7 +51,15 @@
     - `update_install` hat heute nur ein `window.confirm` im Renderer (`panels.js`). Das Backend prüft nichts.
     - Diese Tests prüfen heute `confirm: true` und werden in Schritt 3 angepasst: `panels.test.js`, `file-access.test.js`, `test_backup.py`, `test_main.py` (Restore und Update), `test_main_extensions.py`, `test_personal_areas_37.py`, `test_memory_explorer.py`, `test_fact_meta.py`.
   - Grenze: Eine frische Windows-VM für das Lab (§10) gibt es hier nicht. Betriebssystem-Prüfungen laufen in einem eigenen Testordner auf diesem PC.
-- **Nächster Schritt:** Schritt 3 Sicherheitshärtung nach ADR 0006: WS-Token immer, Nonces und Gegenzeichnung, Preload, Absenderprüfung, Navigationsschutz, Sandbox, CSP, Dashboard.
+- **Schritt 3a (WS-Token immer, Dashboard, ADR 0006 Punkt 1):** IMPLEMENTIERT. Schritt 3 hat drei Teile (3a Verbindungen, 3b Bestätigungen, 3c Electron), jeder mit eigenem Commit.
+  - Der WebSocket-Server auf 8765 verlangt den Token jetzt von jeder Verbindung, auch von Skripten ohne Origin. Bisher galt die Prüfung nur für `Origin: file://`. Abgewiesene Verbindungen werden zum Sicherheitshinweis `security-ws`.
+  - Ist `websocket.require_token` aus oder lässt sich der Token nicht schreiben, warnt Health mit dem neuen Punkt „Verbindungen“.
+  - Dashboard 8090: Ist die Anmeldung aus, lauscht es nur auf `127.0.0.1`, egal was `dashboard.host` sagt. Health erklärt das. Deine Einstellungen haben die Anmeldung an, für dich ändert sich nichts.
+  - Alle Python-Clients senden den Token: `sandbox.ws_url(box, port)` liest ihn aus `<Sandkasten>/config/ws_token`. Umgestellt sind `s2.py` (und damit Linie S, Trainingslager, `runner.py`), `long_session.py`, `zeitbudget.py`, `close_app_check.py` und `xtts_notice_check.py`. Tagestest, `cli.py` und `launcher.py` sendeten ihn schon.
+  - ADR 0006 korrigiert: Die Nachrichtengrenze ist nicht fest 1 MB, sondern `attachments.ws_max_size`, weil Dateien im Chat über dieselbe Verbindung kommen.
+  - Tests: Backend 4157 bestanden, 1 übersprungen, Electron 801/801. Neu: Probe gegen den echten Server mit acht Fällen (Skript ohne Origin und ohne Token wird jetzt abgewiesen), Sicherheitshinweis bei Abweisung, Dashboard ohne Anmeldung nie im WLAN, Health „Verbindungen“.
+  - Annahme: `s2.ws_url(port)` findet den Sandkasten über den Port, den `Backend.start()` merkt. So bleiben die Aufrufe `ask(port, text)` gleich.
+- **Nächster Schritt:** Schritt 3b: Server-Nonces (Stufe A) und Gegenzeichnung durch Electron Main (Stufe B) für Restore, Update, Löschen und Bereichs-Zusammenführung. `confirm: true` vom Client wird ignoriert.
 
 ## Stand 2026-11-25, zwölfter Auftrag (Zieldatei 60, Deep Local als Prototyp 2.x)
 

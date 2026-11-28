@@ -233,9 +233,10 @@ WS_ALLOWED_ORIGINS = [None, "file://"]
 # B7 (2026-09-26) schließt diese Restlücke: das Backend erzeugt bei jedem Start einen
 # Zufalls-Token und legt ihn neben settings.json ab (nicht im Git); die Electron-Fenster
 # lesen ihn und hängen ihn als ?token= an die Verbindungs-URL. Eine lokal geöffnete
-# HTML-Datei (Origin ebenfalls "file://") kennt ihn nicht und wird abgewiesen. Clients
-# OHNE Origin (Skripte, Tests) bleiben erlaubt — sie laufen ohnehin lokal und könnten
-# die Datei selbst lesen. Abschaltbar mit websocket.require_token: false.
+# HTML-Datei (Origin ebenfalls "file://") kennt ihn nicht und wird abgewiesen.
+# Marketplace Schritt 3a (ADR 0006 Punkt 1, 2026-11-28): auch Clients OHNE Origin
+# (Skripte, Tagestest, Beta-Szenarien) brauchen den Token. Sie lesen ihn aus
+# ws_token_path(). Abschaltbar mit websocket.require_token: false, dann warnt Health.
 WS_TOKEN_FILENAME = "ws_token"
 
 
@@ -262,12 +263,13 @@ def write_ws_token() -> str | None:
 def make_ws_token_check(token: str | None):
     """process_request für websockets.serve (läuft vor der Origin-Prüfung)."""
     def process_request(connection, request):
-        if token is None or request.headers.get("Origin") != "file://":
-            return None  # kein Origin: erlaubt; Web-Origins lehnt origins= ab
+        if token is None:
+            return None  # require_token aus oder Datei nicht schreibbar: nur die Origin-Liste gilt
         offered = urllib.parse.parse_qs(urllib.parse.urlsplit(request.path).query).get("token", [""])[0]
         if hmac.compare_digest(offered.encode("utf-8"), token.encode("utf-8")):
-            return None
-        logger.warning("WebSocket-Verbindung (Origin file://) ohne gültigen Token abgewiesen")
+            return None  # Web-Origins lehnt origins= danach trotzdem ab
+        logger.warning("WebSocket-Verbindung ohne gültigen Token abgewiesen (Origin %s)",
+                       request.headers.get("Origin") or "keiner")
         return connection.respond(http.HTTPStatus.FORBIDDEN, "Ungültiger oder fehlender Token.\n")
     return process_request
 
@@ -276,7 +278,7 @@ def make_ws_token_check(token: str | None):
 # Dashboard-Anmeldung) gehören zum Sicherheitskern und bleiben unverändert — dieser Beobachter liest nur ihre
 # Log-Warnungen mit. (Logger, Nachrichtenvorlage) -> (Code, verständlicher Text)
 SECURITY_LOG_EVENTS = {
-    ("trinity.main", "WebSocket-Verbindung (Origin file://) ohne gültigen Token abgewiesen"):
+    ("trinity.main", "WebSocket-Verbindung ohne gültigen Token abgewiesen (Origin %s)"):
         ("security-ws", "Ein Programm wollte sich ohne gültigen Schlüssel mit Trinity verbinden und wurde abgewiesen."),
     ("trinity.telegram_service", "Telegram-Update von nicht erlaubter User-ID ignoriert"):
         ("security-telegram", "Eine Telegram-Nachricht von einem fremden Konto wurde ignoriert."),
@@ -1140,6 +1142,9 @@ class TrinityCore:
         # Fähigkeiten-Übersicht) — main_async()/_start_dashboard_server setzen es.
         self.dashboard_running = False
         self.dashboard_port = cfg_get(settings, "dashboard.port", 8080)
+        # Marketplace Schritt 3a (ADR 0006 Punkt 1): für Health. main_async() und _start_dashboard_server setzen es.
+        self.ws_token_active = True
+        self.dashboard_local_reason = ""
         # Beta 2.1/2.2: Ansagen, die der Voice Loop zwischen zwei Zyklen spricht
         # (nie in das eigene offene Mikrofon hinein), und Wake-Word-Hinweis-Status.
         self._pending_speech: queue.Queue = queue.Queue()
@@ -6296,6 +6301,7 @@ class TrinityCore:
             health_view.tasks(self.task_manager.history(), now),
             health_view.backup(self.backup.enabled, self.backup.list(), getattr(self, "_backup_last_check", None), now),
             health_view.version(updater.installed(), getattr(self, "_update_last", None), now),
+            health_view.connections(self.ws_token_active, self.dashboard_local_reason, now),
         ]
         return health_view.report(items, now)
 
@@ -6940,6 +6946,7 @@ async def _start_dashboard_server(core: TrinityCore, settings: dict):
     try:
         import uvicorn
 
+        from backend.dashboard import auth as dashboard_auth
         from backend.dashboard import mdns
         from backend.dashboard.server import create_app
 
@@ -6950,6 +6957,11 @@ async def _start_dashboard_server(core: TrinityCore, settings: dict):
         # Zugriff/Tailscale ändern ihr Verhalten nicht ohne eigenes Zutun).
         host = cfg_get(settings, "dashboard.host", "0.0.0.0")
         local_only = host in ("127.0.0.1", "localhost", "::1")
+        # Marketplace Schritt 3a (ADR 0006 Punkt 1): ohne Anmeldung nie im WLAN, sonst steuert jeder dort Trinity
+        if not local_only and not dashboard_auth.is_enabled(settings):
+            logger.warning("Dashboard ohne Anmeldung: nur auf diesem PC erreichbar (dashboard.host=%s ignoriert)", host)
+            core.dashboard_local_reason = "Die Anmeldung ist aus, darum ist das Dashboard nur auf diesem PC erreichbar."
+            host, local_only = "127.0.0.1", True
         app = create_app(core, port)
         config = uvicorn.Config(app, host=host, port=port, log_level="warning")
         uvicorn_server = uvicorn.Server(config)
@@ -7468,6 +7480,7 @@ async def main_async() -> None:
         await _ws_handler(core, websocket)
 
     ws_token = write_ws_token() if cfg_get(settings, "websocket.require_token", True) else None
+    core.ws_token_active = ws_token is not None
     SecurityLogWatcher(core.notice).attach()   # E.7: abgewiesene Zugriffe als Meldung „Sicherheit“
     server = await websockets.serve(
         handler, host, port, origins=WS_ALLOWED_ORIGINS, process_request=make_ws_token_check(ws_token),

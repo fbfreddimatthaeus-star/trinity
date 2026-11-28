@@ -38,7 +38,9 @@ async def ask(port: int, text: str, timeout: float = 120) -> dict:
     started = time.monotonic()
     feedback = first_word = None
     answer, source = "", ""
-    async with websockets.connect(f"ws://127.0.0.1:{port}", open_timeout=15, max_size=None) as ws:
+    from tools.beta_scenarios.linie_s.s2 import ws_url
+
+    async with websockets.connect(ws_url(port), open_timeout=15, max_size=None) as ws:
         await ws.send(json.dumps({"type": "text", "text": text}))
         while time.monotonic() - started < timeout:
             try:

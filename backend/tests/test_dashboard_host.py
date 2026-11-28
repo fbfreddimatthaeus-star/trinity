@@ -83,13 +83,26 @@ def test_localhost_only_binds_loopback_and_skips_mdns(spies):
 
 def test_without_host_setting_behaviour_is_unchanged_for_existing_installations(spies):
     captured, register = spies
-    settings = {"dashboard": {"enabled": True, "port": free_port(), "mdns_enabled": True}}
+    settings = {"dashboard": {"enabled": True, "port": free_port(), "mdns_enabled": True, "auth": {"enabled": True}}}
 
     reachable = start(settings)
 
     assert captured["host"] == "0.0.0.0"
     assert reachable["loopback"] is True
     register.assert_called_once()
+
+
+def test_without_login_the_dashboard_never_listens_on_the_lan(spies):
+    """Marketplace Schritt 3a (ADR 0006 Punkt 1): ohne Anmeldung könnte jeder im WLAN Trinity steuern."""
+    captured, register = spies
+    core = MagicMock()
+    core.dashboard_local_reason = ""
+    for auth in ({}, {"auth": {"enabled": False}}):
+        settings = {"dashboard": {"enabled": True, "port": free_port(), "host": "0.0.0.0", "mdns_enabled": True, **auth}}
+        asyncio.run(main_module._start_dashboard_server(core, settings))
+        assert captured["host"] == "127.0.0.1"
+        assert "Anmeldung ist aus" in core.dashboard_local_reason
+    register.assert_not_called()
 
 
 def test_localhost_alias_is_treated_as_local_only(spies):

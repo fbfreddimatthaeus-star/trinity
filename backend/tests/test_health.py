@@ -34,6 +34,15 @@ def test_unknown_or_stale_is_never_ok():
     assert health.ram("ok", None, NOW)["level"] == health.UNKNOWN
 
 
+def test_connections_warn_without_token_and_explain_a_local_only_dashboard():
+    """Marketplace Schritt 3a (ADR 0006 Punkt 1)."""
+    assert health.connections(True, "", NOW)["level"] == health.OK
+    off = health.connections(False, "", NOW)
+    assert off["level"] == health.WARNING and "require_token" in off["next_step"]
+    local = health.connections(True, "Die Anmeldung ist aus.", NOW)
+    assert local["level"] == health.INFO and local["cause"] == "Die Anmeldung ist aus."
+
+
 def test_backup_needs_a_fresh_checked_copy():
     newest = [{"name": "b.zip", "created": _at(days=2)}]
     assert health.backup(True, [], None, NOW)["level"] == health.WARNING

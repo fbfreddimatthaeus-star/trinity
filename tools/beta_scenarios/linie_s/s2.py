@@ -231,6 +231,17 @@ def listening(port: int) -> bool:
         return sock.connect_ex(("127.0.0.1", port)) == 0
 
 
+_BOXES: dict[int, Path] = {}   # Port -> Sandkasten, gesetzt von Backend.start()
+
+
+def ws_url(port: int) -> str:
+    """Marketplace Schritt 3a: Verbindung mit dem Token des Sandkasten-Backends auf diesem Port."""
+    sys.path.insert(0, str(HERE.parent))
+    import sandbox
+
+    return sandbox.ws_url(_BOXES.get(port), port)
+
+
 class Backend:
     def __init__(self, box: Path, port: int = DEFAULT_PORT, code_root: Path | None = None):
         """`code_root`: das Backend läuft mit dem Code aus diesem Ordner (2026-10-25: Worktree eines Vorschlags,
@@ -241,6 +252,7 @@ class Backend:
     def start(self, timeout: float = 240) -> None:
         if listening(self.port):
             raise RuntimeError(f"Port {self.port} ist schon belegt")
+        _BOXES[self.port] = self.box
         out = open(self.box / "backend.out", "wb")
         self.proc = subprocess.Popen([sys.executable, "-u", "-m", "tools.beta_scenarios.linie_s.s2_backend",
                                       "--box", str(self.box)], cwd=str(self.code_root), stdout=out,
@@ -304,7 +316,7 @@ async def ask(port: int, text: str, timeout: float = 240) -> dict:
     ttft = None
     replies: list[str] = []
     pending_tasks: set[str] = set()      # Presence-Schicht (2026-10-31): Ergebnis kommt später mit task_final
-    async with websockets.connect(f"ws://127.0.0.1:{port}", open_timeout=15, max_size=None) as ws:
+    async with websockets.connect(ws_url(port), open_timeout=15, max_size=None) as ws:
         await ws.send(json.dumps({"type": "text", "text": text}))
         deadline = started + timeout
         got_reply_at = None

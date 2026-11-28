@@ -81,10 +81,10 @@ async def ask(ws, text: str, timeout: float = 400) -> dict:
     return seen
 
 
-async def drive() -> list[dict]:
+async def drive(box: Path) -> list[dict]:
     import websockets
 
-    async with websockets.connect(f"ws://127.0.0.1:{PORT}", open_timeout=10) as ws:
+    async with websockets.connect(sandbox.ws_url(box, PORT), open_timeout=10) as ws:
         return [await ask(ws, q) for q in QUESTIONS]
 
 
@@ -120,7 +120,7 @@ def main() -> int:
                 print("FAIL Backend startet nicht, siehe", args.box / "backend.out")
                 return 1
             time.sleep(1)
-        cold, warm = asyncio.run(drive())
+        cold, warm = asyncio.run(drive(args.box))
     finally:
         subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True)
         out.close()

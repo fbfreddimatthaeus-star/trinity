@@ -59,6 +59,16 @@ def settings_path(box: Path) -> Path:
     return Path(box) / "config" / "settings.json"
 
 
+def ws_url(box: Path | None, port: int) -> str:
+    """Marketplace Schritt 3a (ADR 0006 Punkt 1): das Backend im Sandkasten verlangt seinen Token. Es schreibt
+    ihn beim Start nach <box>/config/ws_token (neben die Sandkasten-settings.json). Fehlt er: ohne Token."""
+    try:
+        token = (settings_path(box).parent / "ws_token").read_text(encoding="utf-8").strip() if box else ""
+    except OSError:
+        token = ""
+    return f"ws://127.0.0.1:{port}/" + (f"?token={token}" if token else "")
+
+
 def prepare(box: Path, model: str | None = None, empty_vault: bool = False) -> Path:
     box = Path(box)
     if box.exists():

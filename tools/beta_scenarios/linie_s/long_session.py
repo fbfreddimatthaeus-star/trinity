@@ -276,7 +276,9 @@ async def ask(port: int, text: str, attachments: list[dict] | None = None, timeo
     payload = {"type": "text", "text": text}
     if attachments:
         payload["attachments"] = attachments
-    async with websockets.connect(f"ws://127.0.0.1:{port}", open_timeout=15, max_size=None) as ws:
+    from tools.beta_scenarios.linie_s.s2 import ws_url
+
+    async with websockets.connect(ws_url(port), open_timeout=15, max_size=None) as ws:
         await ws.send(json.dumps(payload))
         deadline = started + timeout
         last_reply = None
@@ -318,7 +320,9 @@ async def ask(port: int, text: str, attachments: list[dict] | None = None, timeo
 async def send_only(port: int, message: dict) -> None:
     import websockets
 
-    async with websockets.connect(f"ws://127.0.0.1:{port}", open_timeout=15) as ws:
+    from tools.beta_scenarios.linie_s.s2 import ws_url
+
+    async with websockets.connect(ws_url(port), open_timeout=15) as ws:
         await ws.send(json.dumps(message))
         await asyncio.sleep(1.0)
 

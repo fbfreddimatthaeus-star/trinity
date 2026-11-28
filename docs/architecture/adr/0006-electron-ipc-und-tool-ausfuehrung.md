@@ -1,6 +1,6 @@
 # ADR 0006: Electron-IPC, Bestätigungen und Tool-Ausführung
 
-- **Status:** GEPLANT, entschieden 2026-11-28 (Marketplace, Schritt 2). Der Bau der Härtung folgt in Schritt 3, der Tool Broker in Schritt 7. Weicht der Bau ab, wird dieses ADR im selben Commit nachgezogen.
+- **Status:** GEPLANT, entschieden 2026-11-28 (Marketplace, Schritt 2). Der Bau der Härtung folgt in Schritt 3, der Tool Broker in Schritt 7. Weicht der Bau ab, wird dieses ADR im selben Commit nachgezogen. Punkt 1 und 2 sind seit Schritt 3a IMPLEMENTIERT (die Tabelle „Ist-Stand“ zeigt den Stand davor). Die Ablehnung kritischer Aktionen ohne Token folgt mit Punkt 3.
 - **Zieldatei:** v7.2 §6 (geschützter Kern), §9 (Vertrauenszonen, Tool Broker), §10 (Release-Gates). Marketplace-Plan v1.1 §5, §9.1, §9.2.
 - **Entscheidungen:** Nutzer-Antwort 3 vom 2026-11-28: Sicherheitskern-Code darf für diese Härtung geändert werden.
 
@@ -49,7 +49,7 @@ Marketplace §9.2 verlangt ein ADR für IPC und Tool-Ausführung, bevor Code-Mod
 - Das Token ist für jede Verbindung Pflicht, unabhängig vom Origin. `websocket.require_token` bleibt als Schalter (Regel 9). Ist er aus, meldet Health eine Warnung, und alle kritischen Aktionen aus Punkt 3 werden abgelehnt.
 - Ein Origin ist nur erlaubt, wenn er fehlt (Python-Clients) oder `file://` ist. Jeder andere Origin wird abgelehnt, auch mit gültigem Token. Das schließt Webseiten im Browser und in der Stage aus.
 - Alle Python-Clients lesen das Token über `ws_token_path()` (`main.py:242`). Die Liste oben wird in Schritt 3 im selben Commit umgestellt. Tests nutzen ein Token in einem tmp-Ordner.
-- Nachrichten über 1 MB werden ohne Verarbeitung verworfen (`max_size` am Server). Felder werden je Handler auf Typ und Länge geprüft, wie es die meisten Handler schon tun.
+- Übergroße Nachrichten werden ohne Verarbeitung verworfen (`max_size` am Server). Die Grenze ist nicht fest 1 MB: Dateien im Chat kommen base64-kodiert über dieselbe Verbindung, darum gilt `attachments.ws_max_size` (`attachments.max_total_mb` × 1,37 plus 1 MiB, `backend/services/attachments.py`). Felder werden je Handler auf Typ und Länge geprüft, wie es die meisten Handler schon tun.
 
 ### 2. Dashboard
 

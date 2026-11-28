@@ -83,10 +83,10 @@ def open_hta(path: Path) -> subprocess.Popen:
     return proc
 
 
-async def say(text: str, timeout: float = 180) -> str:
+async def say(box: Path, text: str, timeout: float = 180) -> str:
     import websockets
 
-    async with websockets.connect(f"ws://127.0.0.1:{PORT}", open_timeout=10) as ws:
+    async with websockets.connect(sandbox.ws_url(box, PORT), open_timeout=10) as ws:
         await ws.send(json.dumps({"type": "text", "text": text}))
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
@@ -146,7 +146,7 @@ def main() -> int:
             app = open_hta(hta)
             apps_opened.append(app)
             started = time.monotonic()
-            reply = asyncio.run(say(COMMAND))
+            reply = asyncio.run(say(args.box, COMMAND))
             took = time.monotonic() - started
             time.sleep(1)
             alive, wins = app.poll() is None, windows_of(app.pid)

@@ -216,6 +216,20 @@ def version(installed: dict, last: dict | None, now: datetime) -> dict:
                       next_step="Settings → Updates: „Prüfen“."), now, UPDATE_MAX_AGE, "Update-Prüfung")
 
 
+def connections(ws_token_active: bool, dashboard_local_reason: str, now: datetime) -> dict:
+    """Marketplace Schritt 3a (ADR 0006 Punkt 1): Schlüssel für Verbindungen und Reichweite des Dashboards."""
+    label = "Verbindungen"
+    if not ws_token_active:
+        return item("connections", label, WARNING, _iso(now), "Verbindungen ohne Schlüssel",
+                    "websocket.require_token ist aus oder der Schlüssel konnte nicht geschrieben werden. "
+                    "Jedes Programm auf diesem PC kann sich verbinden.", "Jede lokale Verbindung zu Trinity.",
+                    "In settings.json websocket.require_token auf true setzen und Trinity neu starten.")
+    if dashboard_local_reason:
+        return item("connections", label, INFO, _iso(now), "Dashboard nur auf diesem PC", dashboard_local_reason,
+                    "Zugriff vom Handy oder über Tailscale.", "Im Dashboard am PC die Anmeldung einrichten.")
+    return item("connections", label, OK, _iso(now), "Alle Verbindungen brauchen einen Schlüssel")
+
+
 def report(items: list[dict], now: datetime) -> dict:
     ordered = sorted(items, key=lambda i: ORDER.index(i["level"]))
     counts = {level: sum(1 for i in ordered if i["level"] == level) for level in ORDER}

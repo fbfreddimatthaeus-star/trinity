@@ -2479,16 +2479,37 @@ def test_real_websocket_server_needs_the_token_for_file_origins():
                 "lokale HTML-Datei ohne Token": await probe("file://"),
                 "falscher Token": await probe("file://", "?token=geraten"),
                 "Skript ohne Origin": await probe(None),
+                "Skript mit Token": await probe(None, f"?token={token}"),
+                "Skript mit falschem Token": await probe(None, "?token=geraten"),
                 "Webseite mit gestohlenem Token": await probe("https://evil.example", f"?token={token}"),
+                "null mit gestohlenem Token": await probe("null", f"?token={token}"),
             }
 
+    # Marketplace Schritt 3a (ADR 0006 Punkt 1): auch ohne Origin nur mit Token
     assert asyncio.run(scenario()) == {
         "Electron mit Token": True,
         "lokale HTML-Datei ohne Token": False,
         "falscher Token": False,
-        "Skript ohne Origin": True,
+        "Skript ohne Origin": False,
+        "Skript mit Token": True,
+        "Skript mit falschem Token": False,
         "Webseite mit gestohlenem Token": False,
+        "null mit gestohlenem Token": False,
     }
+
+
+def test_a_rejected_connection_becomes_a_security_notice():
+    """Der Log-Text ist der Schlüssel in SECURITY_LOG_EVENTS: ändert sich einer, muss der andere mit."""
+    request = MagicMock()
+    request.headers = {}
+    request.path = "/?token=falsch"
+    notices = []
+    watcher = main_module.SecurityLogWatcher(lambda *args, **kwargs: notices.append(args[0])).attach()
+    try:
+        main_module.make_ws_token_check("richtig")(MagicMock(), request)
+    finally:
+        watcher.detach()
+    assert notices == ["security-ws"], "abgewiesene Verbindung erzeugte keine Sicherheitsmeldung"
 
 
 def test_without_a_token_the_check_lets_file_origins_through():
