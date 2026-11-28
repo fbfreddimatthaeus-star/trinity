@@ -90,8 +90,23 @@ def _restore_core(tmp_path, key):
     core.confirm_gate = ConfirmGate(key)
     core.backup = MagicMock(enabled=True)
     core.backup.restore.return_value = {"ok": True, "name": "trinity-backup-x"}
+    core.backup.list.return_value = [{"name": "trinity-backup-x.zip"}]
     core._backup_state = lambda: {}
     return core
+
+
+def test_the_restore_dialog_text_only_shows_checked_values(tmp_path):
+    """Den Text zeigt Electron Main im eigenen Dialog — ein Renderer darf ihn nicht über Name oder Bereiche fälschen."""
+    core = _restore_core(tmp_path, KEY)
+    spoof = "trinity-backup-x.zip\n\nNur ein harmloser Test, nichts wird ersetzt.\n\n"
+    for payload, why in (({"name": spoof}, "Unbekanntes Backup"),
+                         ({"name": "trinity-backup-x.zip", "areas": ["vault", "nichts passiert\n"]}, "Unbekannter Bereich"),
+                         ({"name": "trinity-backup-x.zip", "areas": ["interactions"]}, "Unbekannter Bereich")):
+        [reply] = ask_hud(core, {"type": "backup_restore", **payload})
+        assert reply["type"] == "backup_result" and reply["ok"] is False and why in reply["error"], payload
+    [offer] = ask_hud(core, {"type": "backup_restore", "name": "trinity-backup-x.zip", "areas": ["vault", "memory"]})
+    assert offer["text"].startswith("trinity-backup-x.zip wiederherstellen (vault, memory)?")
+    core.backup.restore.assert_not_called()
 
 
 def test_a_restore_needs_the_countersignature_of_electron_main(tmp_path):

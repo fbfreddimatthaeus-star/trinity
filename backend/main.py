@@ -4675,9 +4675,14 @@ class TrinityCore:
         areas = fields.get("areas") if isinstance(fields.get("areas"), list) else None
 
         def describe():
+            # Electron Main zeigt diesen Text in seinem eigenen Dialog (Stufe B): nur geprüfte Werte, nie Client-Text
             if not self.backup.enabled:
                 return "Backup ist ausgeschaltet (backup.enabled)."
-            chosen = ", ".join(str(a) for a in areas) if areas else "alle Bereiche"
+            if name not in {b["name"] for b in self.backup.list()}:
+                return "Unbekanntes Backup."
+            if areas is not None and not all(a in backup_service.RESTORABLE for a in areas):
+                return "Unbekannter Bereich."
+            chosen = ", ".join(areas) if areas else "alle Bereiche"
             return (f"{name} wiederherstellen ({chosen})? Vorher wird automatisch ein Backup des jetzigen Stands "
                     "angelegt. Dateien werden überschrieben, aber nichts gelöscht; Keys, PIN, Freigaben und die "
                     "App-Liste (Programmpfade) bleiben unverändert, aus den Einstellungen kommen nur die Panel-Schalter "
