@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Tray, Menu, globalShortcut, nativeImage, ipcMain, clipboard, screen } = require("electron");
+const { app, BrowserWindow, Tray, Menu, globalShortcut, nativeImage, ipcMain, clipboard, screen, dialog } = require("electron");
 const windowState = require("./window-state");
 const path = require("path");
 
@@ -9,6 +9,7 @@ const setupWindow = require("./setup-window");
 const appearanceMain = require("./appearance-main"); // Anhang D.6: Aussehen live an alle Fenster
 const { wizardNeeded } = require("./setup-logic");
 const capture = require("./capture"); // Produktreife 5f (Zieldatei 46.2): Global Capture
+const confirmCritical = require("./confirm-critical"); // Marketplace Schritt 3b: Gegenzeichnung (ADR 0006 Punkt 3)
 
 let mainWindow = null;
 let tray = null;
@@ -250,6 +251,20 @@ function registerHudIpc() {
   ipcMain.on("open-setup", (event, mode) => {
     if (!isFromMainWindow(event)) return;
     setupWindow.open({ mode });
+  });
+
+  // Marketplace Schritt 3b (ADR 0006 Punkt 3, Stufe B): Restore und Update bestätigt der Nutzer in einem Dialog von
+  // Electron Main, nicht im Renderer. Nur ein vom Backend gezeichnetes Angebot öffnet ihn (confirm-critical.js);
+  // die Zusage geht als Signatur zurück, die nur mit config/confirm_key entsteht.
+  ipcMain.handle("confirm-critical", async (event, offer) => {
+    if (!isFromMainWindow(event)) return null;
+    const key = settingsIO.readConfirmKey();
+    if (!confirmCritical.verifyOffer(key, offer)) return null;
+    const { response } = await dialog.showMessageBox(mainWindow, {
+      type: "warning", title: "Trinity", buttons: ["Abbrechen", "Fortfahren"],
+      defaultId: 0, cancelId: 0, noLink: true, message: offer.text,
+    });
+    return response === 1 ? { sig: confirmCritical.signConsent(key, offer.nonce) } : null;
   });
 
   // 2026-09-23 (Aufgabe 2): Models-Panel speichert Cloud-Provider-Keys/

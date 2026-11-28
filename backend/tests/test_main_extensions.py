@@ -6,7 +6,7 @@ import pytest
 
 from backend.services import extensions
 from backend.tests.test_extensions import write_ext
-from backend.tests.test_main_panels import ask, make_core
+from backend.tests.test_main_panels import ask, ask_hud, confirmed, make_core
 
 
 @pytest.fixture
@@ -39,8 +39,8 @@ def test_panel_lists_and_activates_only_the_shown_state(ext_dir):
 def test_delete_via_panel_and_bad_payloads_are_answered(ext_dir):
     write_ext(ext_dir, "blau")
     core = make_core()
-    assert ask(core, {"type": "extension_delete", "id": "blau"})[0]["ok"] is True
-    assert ask(core, {"type": "extension_delete", "id": 42})[0]["ok"] is False
+    assert confirmed(core, {"type": "extension_delete", "id": "blau"})[0]["ok"] is True
+    assert ask_hud(core, {"type": "extension_delete", "id": 42})[0]["ok"] is False
     assert ask(core, {"type": "extension_activate"})[0]["ok"] is False
 
 

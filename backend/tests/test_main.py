@@ -2631,15 +2631,20 @@ UPDATE_INFO = {"type": "update_info", "available": True, "error": None,
 
 
 def run_update_install(monkeypatch, tmp_path, payload, info=UPDATE_INFO, backup=None, enabled=True, before=True):
-    """_ws_update_install ohne Download, ohne Setup-Start, ohne echtes Backup (alles ersetzt)."""
-    from backend.services import updater
+    """_ws_update_install ohne Download, ohne Setup-Start, ohne echtes Backup (alles ersetzt). Marketplace 3b: wie das
+    HUD mit Angebot, Nonce und Gegenzeichnung von Electron Main (Stufe B). `info` darf eine Funktion sein (check)."""
+    from backend.services import confirm_gate, updater
+    from backend.services.confirm_gate import ConfirmGate
+    from backend.tests.test_main_panels import ask_hud, hud_ws
 
     core = make_spy_core()
+    key = bytes(range(32))
+    core.confirm_gate = ConfirmGate(key)
     core.settings = {**core.settings, "update": {"url": "https://u.example.org/latest.json", "backup_before": before}}
     setup = tmp_path / "Trinity-Setup.exe"
     setup.write_bytes(b"MZ")
     log = {"sent": [], "downloaded": [], "pending": [], "launched": []}
-    monkeypatch.setattr(updater, "check", lambda settings: info)
+    monkeypatch.setattr(updater, "check", info if callable(info) else lambda settings: info)
     monkeypatch.setattr(updater, "download", lambda settings, target, progress=None: (
         log["downloaded"].append(target["build"]), setup)[1])
     monkeypatch.setattr(updater, "mark_pending", lambda target, backup="": log["pending"].append((target["build"], backup)))
@@ -2647,11 +2652,37 @@ def run_update_install(monkeypatch, tmp_path, payload, info=UPDATE_INFO, backup=
     core._code_send = lambda ws, message: log["sent"].append(message)
     core.backup = MagicMock(enabled=enabled)
     core.backup.create.return_value = backup or {"ok": True, "name": "trinity-backup-20261119-100000-vor-update"}
-    ws_message(core, {"type": "update_install", **payload})
+    ws = hud_ws()
+    replies = ask_hud(core, {"type": "update_install", **payload}, ws)
+    if replies and replies[-1]["type"] == "confirm_offer":
+        offer = replies[-1]
+        replies = ask_hud(core, {**offer["request"], "nonce": offer["nonce"],
+                                 "sig": confirm_gate.mac(key, "ok", offer["nonce"])}, ws)
     for thread in threading.enumerate():
         if thread.name == "update":
             thread.join(5)
+    log["sent"].extend(replies)
     return core, log, setup
+
+
+def test_an_update_whose_build_changed_after_the_confirmation_is_not_installed(monkeypatch, tmp_path):
+    """Marketplace 3b: bestätigt wird ein Build — liegt nach der Zusage ein anderer an der Adresse, passiert nichts."""
+    answers = iter([UPDATE_INFO, {**UPDATE_INFO, "latest": {"build": "2026-11-13T09:00:00Z", "version": "Anders"}}])
+    _core, log, _setup = run_update_install(monkeypatch, tmp_path, {}, info=lambda settings: next(answers))
+    assert log["downloaded"] == [] and log["launched"] == [] and log["pending"] == []
+    assert log["sent"][-1]["ok"] is False and "seit der Bestätigung geändert" in log["sent"][-1]["message"]
+
+
+def test_an_update_never_starts_without_the_countersignature(monkeypatch, tmp_path):
+    from backend.services import updater
+    from backend.tests.test_main_panels import ask_hud, hud_ws
+
+    core = make_spy_core()                      # Stufe B ohne Schlüssel (config/confirm_key fehlt): gesperrt
+    monkeypatch.setattr(updater, "check", lambda settings: UPDATE_INFO)
+    monkeypatch.setattr(updater, "download", MagicMock())
+    [refused] = ask_hud(core, {"type": "update_install", "confirm": True}, hud_ws())
+    assert refused["ok"] is False and "Gegenzeichnung fehlt" in refused["message"]
+    updater.download.assert_not_called()
 
 
 def test_an_update_makes_a_checked_backup_and_marks_itself_before_the_setup_starts(monkeypatch, tmp_path):

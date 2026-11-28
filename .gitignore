@@ -25,6 +25,9 @@ config/profile.enc.tmp
 # 2026-11-11: Kennung dieser Installation fuer den Schluesselspeicher (keystore._PerInstallation)
 config/instance_id
 config/ws_token.tmp
+# Marketplace Schritt 3b: Schlüssel für die Gegenzeichnung, bei jedem Backend-Start neu (backend/main.py write_confirm_key)
+config/confirm_key
+config/confirm_key.tmp
 # Portable-Instanz (2026-11-07, make_portable.bat): verschlüsselter Schlüsselspeicher, Kennung, Whisper-Modelle
 config/keys.enc
 config/keys.enc.tmp

@@ -41,6 +41,8 @@ from backend.agents.web_research_agent import WebResearchAgent
 from backend.services import config as config_module
 from backend.services import diagnostics_service, error_codes, followup_math, language, self_optimize, token_log
 from backend.services.budget_guard import BudgetGuard
+from backend.services import confirm_gate
+from backend.services.confirm_gate import ConfirmGate
 from backend.services.challenge_service import ChallengeService
 from backend.services.challenge_service import describe as describe_challenge_run
 from backend.services.challenge_service import evidence_challenges
@@ -257,6 +259,26 @@ def write_ws_token() -> str | None:
         return token
     except OSError as exc:
         logger.error("WebSocket-Token konnte nicht geschrieben werden (%s) — Verbindungen ohne Token-Prüfung", exc)
+        return None
+
+
+# Marketplace Schritt 3b (ADR 0006 Punkt 3): Schlüssel K für die Gegenzeichnung durch Electron Main.
+# Neu bei jedem Start, liegt neben ws_token, geht nie über WebSocket oder IPC und nie ins Log.
+CONFIRM_KEY_FILENAME = "confirm_key"
+
+
+def write_confirm_key() -> bytes | None:
+    """None, wenn die Datei nicht geschrieben werden kann — dann sind Restore und Update gesperrt."""
+    key = secrets.token_bytes(32)
+    path = ws_token_path().with_name(CONFIRM_KEY_FILENAME)
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(key.hex(), encoding="utf-8")
+        os.replace(tmp, path)
+        return key
+    except OSError as exc:
+        logger.error("Schlüssel für die Gegenzeichnung nicht geschrieben (%s) — Restore und Update gesperrt", exc)
         return None
 
 
@@ -1145,6 +1167,8 @@ class TrinityCore:
         # Marketplace Schritt 3a (ADR 0006 Punkt 1): für Health. main_async() und _start_dashboard_server setzen es.
         self.ws_token_active = True
         self.dashboard_local_reason = ""
+        # Marketplace Schritt 3b (ADR 0006 Punkt 3): ohne Schlüssel K nur Stufe A; main_async() setzt den echten.
+        self.confirm_gate = ConfirmGate(None)
         # Beta 2.1/2.2: Ansagen, die der Voice Loop zwischen zwei Zyklen spricht
         # (nie in das eigene offene Mikrofon hinein), und Wake-Word-Hinweis-Status.
         self._pending_speech: queue.Queue = queue.Queue()
@@ -1213,6 +1237,7 @@ class TrinityCore:
 
     async def unregister(self, ws) -> None:
         self.clients.discard(ws)
+        self.confirm_gate.forget(id(ws))
         self._display_clients.discard(ws)
         self._workspace_clients.discard(ws)
         for key in [k for k in getattr(self, "_code_sessions", {}) if k[0] == id(ws)]:
@@ -4162,6 +4187,37 @@ class TrinityCore:
     async def _in_executor(self, fn, *args):
         return await asyncio.get_running_loop().run_in_executor(None, fn, *args)
 
+    # --- Kritische Aktionen (Marketplace Schritt 3b, ADR 0006 Punkt 3) ------
+    @staticmethod
+    def _is_hud(ws) -> bool:
+        """Selbstauskunft des HUD (?client=hud). Gegen einen kompromittierten Renderer hält nur Stufe B."""
+        path = getattr(getattr(ws, "request", None), "path", None)
+        return isinstance(path, str) and \
+            urllib.parse.parse_qs(urllib.parse.urlsplit(path).query).get("client") == ["hud"]
+
+    async def _critical(self, ws, action: str, data: dict, describe) -> tuple[bool, dict | str | None]:
+        """(True, extra): gültige Bestätigung — ausführen NUR mit confirm_gate.target(action, data).
+        (False, Text): abgelehnt, der Handler meldet den Text in seinem Antworttyp. (False, None): Angebot verschickt.
+        describe() läuft im Executor und gibt (Text, extra) oder einen Fehlertext. Ein `confirm` vom Client zählt nie."""
+        reason = self.confirm_gate.refusal(action) or (
+            None if self._is_hud(ws) else "Kritische Aktionen gehen nur aus dem HUD.")
+        if reason:
+            return False, reason
+        fields = confirm_gate.target(action, data)
+        if data.get("nonce") is None:
+            described = await self._in_executor(describe)
+            if isinstance(described, str):
+                return False, described
+            text, extra = described
+            offer = self.confirm_gate.offer(id(ws), action, fields, text, extra)
+            await self._reply(ws, {**offer, "request": {"type": action, **fields}})
+            return False, None
+        error, extra = self.confirm_gate.redeem(id(ws), action, fields, data.get("nonce"), data.get("sig"))
+        if error:
+            logger.warning("Bestätigung für %s abgewiesen: %s", action, error)
+            return False, error
+        return True, extra
+
     # --- Identity ---------------------------------------------------------
     def _identity_info(self) -> dict:
         vault = self.memory.vault_path
@@ -4331,8 +4387,36 @@ class TrinityCore:
     async def _ws_memory_note_read(self, ws, data) -> None:
         await self._memory_explorer(ws, "memory_note", memory_explorer.read_note, data.get("path"))
 
+    def _memory_change_text(self, fields: dict, move_error: str = ""):
+        if move_error:
+            area = str(fields.get("area") or "")
+            label = (personal_areas.label_of(self.memory.areas, area) if area else "") or area or "Allgemein"
+            return f"{move_error}\n\nDen Fakt trotzdem nach „{label}“ verschieben?", {}
+        what = {"delete_fact": f"Den Fakt „{fields.get('text', '')}“", "delete_note": f"Die Notiz {fields.get('path', '')}",
+                "delete_category": f"Alle Notizen in „{fields.get('category', '')}“"}[fields["action"]]
+        copies = "\n– ".join(memory_explorer.OTHER_COPIES)
+        return (f"{what} endgültig löschen? Das lässt sich nicht rückgängig machen.\n\n"
+                f"Kopien können noch hier liegen:\n– {copies}"), {}
+
     async def _ws_memory_change(self, ws, data) -> None:
-        await self._memory_explorer(ws, "memory_result", memory_explorer.change, data)
+        """Marketplace 3b: Löschen und das Verschieben vertraulicher Fakten nur mit Server-Nonce (Stufe A)."""
+        if not cfg_get(self.settings, "memory_explorer.enabled", True):
+            return await self._memory_explorer(ws, "memory_result", memory_explorer.change, data)
+        action = data.get("action")
+        fields = confirm_gate.target("memory_change", data)
+        if action in ("delete_fact", "delete_note", "delete_category") or data.get("nonce") is not None:
+            ok, info = await self._critical(ws, "memory_change", data, lambda: self._memory_change_text(fields))
+            if ok:
+                return await self._memory_explorer(ws, "memory_result", memory_explorer.change,
+                                                   {**fields, "confirm": True})
+        else:
+            result = await self._in_executor(memory_explorer.change, self.memory, {**data, "confirm": False})
+            if not result.get("needs_confirm"):
+                return await self._reply(ws, {"type": "memory_result", **result})
+            ok, info = await self._critical(ws, "memory_change", data,
+                                            lambda: self._memory_change_text(fields, result["error"]))
+        if info:
+            await self._reply(ws, {"type": "memory_result", "ok": False, "action": action, "error": info})
 
     async def _ws_open_vault_folder(self, ws, data) -> None:
         """Öffnet den Vault (oder einen Skill-Ordner darin) im Explorer. Nur
@@ -4519,10 +4603,11 @@ class TrinityCore:
         values = [cfg_get(self.settings, path) for path in keystore.secret_paths(self.settings)]
         auth = cfg_get(self.settings, "dashboard.auth", {}) or {}
         values += [auth.get("pin_hash"), auth.get("pin_salt")]
-        try:
-            values.append(ws_token_path().read_text(encoding="utf-8").strip())
-        except OSError:
-            pass
+        for path in (ws_token_path(), ws_token_path().with_name(CONFIRM_KEY_FILENAME)):
+            try:
+                values.append(path.read_text(encoding="utf-8").strip())
+            except OSError:
+                pass
         return [v for v in values if isinstance(v, str)]
 
     def _after_backup_restore(self) -> None:
@@ -4584,9 +4669,26 @@ class TrinityCore:
         await self._backup_action(ws, "plan", self._backup_plan, str(data.get("name") or ""))
 
     async def _ws_backup_restore(self, ws, data) -> None:
-        areas = data.get("areas") if isinstance(data.get("areas"), list) else None
-        await self._backup_action(ws, "restore", self.backup.restore, str(data.get("name") or ""), areas,
-                                  data.get("confirm") is True)
+        """Marketplace 3b: nur mit Gegenzeichnung durch Electron Main (Stufe B)."""
+        fields = confirm_gate.target("backup_restore", data)
+        name = str(fields.get("name") or "")
+        areas = fields.get("areas") if isinstance(fields.get("areas"), list) else None
+
+        def describe():
+            if not self.backup.enabled:
+                return "Backup ist ausgeschaltet (backup.enabled)."
+            chosen = ", ".join(str(a) for a in areas) if areas else "alle Bereiche"
+            return (f"{name} wiederherstellen ({chosen})? Vorher wird automatisch ein Backup des jetzigen Stands "
+                    "angelegt. Dateien werden überschrieben, aber nichts gelöscht; Keys, PIN, Freigaben und die "
+                    "App-Liste (Programmpfade) bleiben unverändert, aus den Einstellungen kommen nur die Panel-Schalter "
+                    "zurück, und Schalter, die etwas einschalten, nur als „aus“."), {}
+
+        ok, info = await self._critical(ws, "backup_restore", data, describe)
+        if ok:
+            return await self._backup_action(ws, "restore", self.backup.restore, name, areas, True)
+        if info:
+            await self._reply(ws, {"type": "backup_result", "action": "restore", "ok": False, "error": info,
+                                   **await self._in_executor(self._backup_state)})
 
     # --- Models / Cloud-Provider (Aufgabe 2) ------------------------------
     def _providers_info(self) -> dict:
@@ -5729,16 +5831,53 @@ class TrinityCore:
 
         if getattr(self, "_update_running", False):
             return
-        self._update_running = True
         previous = data.get("target") == "previous"     # Schritt 21: Rückkehr zur Vorversion (previous.json)
+
+        def pick(info: dict):
+            return info["previous"] if previous else (info["latest"] if info["available"] else None)
+
+        def describe():
+            """Marketplace 3b: Stufe B — den Text zeigt Electron Main, der Build wird an die Nonce gebunden."""
+            info = updater.check(self.settings)
+            target = pick(info)
+            if not target:
+                return info["error"] or ("Es gibt keine ältere Version an der Update-Adresse." if previous
+                                         else "Es gibt kein neueres Update.")
+            own = info.get("own_changes") or []
+            warn = (f"Achtung: Das Update überschreibt {len(own)} eigene Änderung(en) aus dem Entwicklermodus:\n- "
+                    + "\n- ".join(own[:5]) + "\nSie bleiben im lokalen Git-Verlauf.\n\n") if own else ""
+            broken = updater.incompatible_here(
+                self.settings, info.get("previous_compat") if previous else info.get("compat"))
+            if broken:
+                warn += f"Achtung: Mit dieser Version laufen nicht mehr: {'; '.join(broken[:5])}.\n\n"
+            name = target.get("version") or target.get("build")
+            text = (f"Zur Vorversion Trinity {name} zurück? Vorher wird ein Backup angelegt, danach startet ihr Setup "
+                    "und beendet Trinity kurz.") if previous else \
+                f"Update auf Trinity {name} jetzt laden? Danach startet das Setup und beendet Trinity kurz."
+            return warn + text, {"build": target.get("build")}
+
+        ok, info = await self._critical(ws, "update_install", data, describe)
+        if not ok:
+            if info:
+                await self._reply(ws, {"type": "update_result", "ok": False, "message": info})
+            return
+        if getattr(self, "_update_running", False):
+            return
+        self._update_running = True
+        confirmed_build = info.get("build")
 
         def work() -> None:
             try:
                 info = updater.check(self.settings)
-                target = info["previous"] if previous else (info["latest"] if info["available"] else None)
+                target = pick(info)
                 if not target:
                     self._code_send(ws, {"type": "update_result", "ok": False, "message": info["error"] or (
                         "Es gibt keine ältere Version an der Update-Adresse." if previous else "Es gibt kein neueres Update.")})
+                    return
+                if target.get("build") != confirmed_build:
+                    self._code_send(ws, {"type": "update_result", "ok": False, "message": (
+                        "Die Version an der Update-Adresse hat sich seit der Bestätigung geändert. Bitte noch einmal "
+                        "prüfen und bestätigen.")})
                     return
                 path = updater.download(self.settings, target, progress=lambda pct: self._code_send(
                     ws, {"type": "update_progress", "percent": pct}))
@@ -5864,7 +6003,22 @@ class TrinityCore:
         await self._extension_action(ws, "deactivate", data)
 
     async def _ws_extension_delete(self, ws, data) -> None:
-        await self._extension_action(ws, "delete", data)
+        """Marketplace 3b: Papierkorb nur mit Server-Nonce (Stufe A)."""
+        fields = confirm_gate.target("extension_delete", data)
+        ext_id = fields.get("id") if isinstance(fields.get("id"), str) else ""
+
+        def describe():
+            found = next((e for e in self.extensions.scan() if e.id == ext_id), None)
+            if found is None:
+                return "Diese Erweiterung gibt es nicht (mehr)."
+            return f"„{found.name}“ in den Papierkorb verschieben?", {}
+
+        ok, info = await self._critical(ws, "extension_delete", data, describe)
+        if ok:
+            return await self._extension_action(ws, "delete", fields)
+        if info:
+            await self._reply(ws, {"type": "extension_result", "action": "delete", "id": ext_id, "ok": False,
+                                   "message": info})
 
     async def _ws_learn_start(self, ws, data) -> None:
         topic = data.get("topic") if isinstance(data.get("topic"), str) else ""
@@ -6255,19 +6409,32 @@ class TrinityCore:
 
     async def _ws_area_merge(self, ws, data) -> None:
         """`source` in `target` zusammenlegen (37.2): Fakten wandern mit, Sitzungen bleiben liegen und gehören zum
-        Rückblick von `target`. Vertrauliche oder geheime Fakten nur nach Bestätigung (37.5)."""
-        source, target = str(data.get("source") or ""), str(data.get("target") or "")
+        Rückblick von `target`. Marketplace 3b: immer mit Server-Nonce (Stufe A); der Text nennt vertrauliche oder
+        geheime Fakten, die mitwandern (37.5)."""
+        fields = confirm_gate.target("area_merge", data)
+        source, target = str(fields.get("source") or ""), str(fields.get("target") or "")
         if self._presence_busy():
             return await self._area_refused(ws, "Trinity antwortet gerade. Danach zusammenlegen.")
         try:
             areas = personal_areas.merged(self.memory.areas, source, target)
         except ValueError as exc:
             return await self._area_refused(ws, str(exc))
-        moved = await self._in_executor(self.memory.move_area_facts, source, target, data.get("confirm") is True)
-        if moved.get("needs_confirm"):
-            await self._reply(ws, {"type": "area_confirm", "source": source, "target": target,
-                                   "sensitive": moved["sensitive"]})
+
+        def describe():
+            a = personal_areas.label_of(self.memory.areas, source) or source
+            b = (personal_areas.label_of(self.memory.areas, target) if target else "") or target or "Allgemein"
+            sensitive = sum(r.get("area") == source and r.get("data_class") in ("vertraulich", "geheim")
+                            for r in self.memory.fact_origins().values())
+            note = f"\n\n{sensitive} vertrauliche oder geheime Fakten wandern mit nach „{b}“." if sensitive else ""
+            return (f"„{a}“ in „{b}“ zusammenlegen? Die Fakten wandern mit, „{a}“ wird abgeschaltet. Alte Sitzungen "
+                    f"bleiben liegen und gehören zum Rückblick von „{b}“.{note}"), {}
+
+        ok, info = await self._critical(ws, "area_merge", data, describe)
+        if not ok:
+            if info:
+                await self._area_refused(ws, info)
             return
+        moved = await self._in_executor(self.memory.move_area_facts, source, target, True)
         # shortcut: schlägt das Schreiben von settings.json danach fehl, stehen die Fakten schon im Ziel (umkehrbar
         # über den Memory Explorer); erst bei echten Fällen eine Rücknahme bauen
         if not await self._save_areas(areas):
@@ -7481,6 +7648,7 @@ async def main_async() -> None:
 
     ws_token = write_ws_token() if cfg_get(settings, "websocket.require_token", True) else None
     core.ws_token_active = ws_token is not None
+    core.confirm_gate = ConfirmGate(write_confirm_key() if ws_token else None, enabled=ws_token is not None)
     SecurityLogWatcher(core.notice).attach()   # E.7: abgewiesene Zugriffe als Meldung „Sicherheit“
     server = await websockets.serve(
         handler, host, port, origins=WS_ALLOWED_ORIGINS, process_request=make_ws_token_check(ws_token),

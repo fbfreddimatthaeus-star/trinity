@@ -8,7 +8,7 @@ settings.json:
 - Nie freigebbar: Laufwerkswurzeln, der eigene Benutzerordner als Ganzes, Windows- und Programmordner, Trinitys
   `config`-Ordner (Schlüssel, Token).
 - Nie gelesen, auch in freigegebenen Ordnern: Dateien, die typischerweise Geheimnisse tragen (`.env`, Schlüssel- und
-  Zertifikatsdateien, Trinitys `ws_token`/`instance_id`/`keys.enc`).
+  Zertifikatsdateien, Trinitys `ws_token`/`confirm_key`/`instance_id`/`keys.enc`).
 - `cloud: false` (Standard) heißt: Inhalte aus dem Ordner sehen nur lokale Modelle. Mit `cloud: true` dürfen sie zu den
   Cloud-Modellen der Coding-Rollen; die Datenschleuse prüft und bereinigt jeden solchen Aufruf trotzdem (Regel 11).
   Die Einstellung schränkt also nur zusätzlich ein, sie öffnet nichts an der Datenschleuse vorbei.
@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-SECRET_NAMES = {".env", "ws_token", "instance_id", "keys.enc", "id_rsa", "id_ed25519", "id_ecdsa", "credentials.json",
+SECRET_NAMES = {".env", "ws_token", "confirm_key", "instance_id", "keys.enc", "id_rsa", "id_ed25519", "id_ecdsa", "credentials.json",
                 ".npmrc", ".pypirc", ".netrc"}
 SECRET_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".kdbx")
 

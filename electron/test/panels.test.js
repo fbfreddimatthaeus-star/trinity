@@ -105,16 +105,18 @@ describe("Panels — Sicherheits- und Stil-Disziplin", () => {
     assert.ok(!/settings_update|switchInput/.test(privacy), "Privacy ändert nichts");
   });
 
-  it("Backup im Privacy-Panel (27.5): Liste beim Öffnen, Wiederherstellen nur nach Rückfrage und mit confirm", () => {
+  it("Backup im Privacy-Panel (27.5): Liste beim Öffnen, Wiederherstellen nur nach Rückfrage durch Electron Main", () => {
     const src = panelSources["renderer/panels.js"];
     const privacy = src.slice(src.indexOf('register("privacy"'), src.indexOf("function register(id, def)"));
-    assert.match(privacy, /messages: \["privacy_info", "backup_list", "backup_result", "function_test_result"\]/);
+    assert.match(privacy, /messages: \["privacy_info", "backup_list", "backup_result", "function_test_result", "confirm_cancelled"\]/);
     assert.match(privacy, /type: "backup_list"/);
     assert.match(privacy, /type: "backup_create"/);
     assert.match(privacy, /type: "backup_check"/);
+    // Marketplace 3b: kein confirm-Flag mehr — das Backend antwortet mit confirm_offer (Stufe B, Dialog in Electron Main)
     const restore = privacy.slice(privacy.indexOf('text: "Wiederherstellen"'));
-    assert.ok(restore.indexOf("window.confirm(") < restore.indexOf('type: "backup_restore"'), "erst fragen, dann senden");
-    assert.match(restore, /type: "backup_restore", name: b\.name, areas, confirm: true/);
+    assert.match(restore, /ctx\.send\(\{ type: "backup_restore", name: b\.name, areas: r\.chosenAreas\(\) \}\)/);
+    assert.ok(!/confirm: true/.test(privacy), "das Panel bestätigt nie selbst");
+    assert.match(privacy, /data\.action === "backup_restore"\) status\(r\.backupStatus, "Abgebrochen\."\)/);
     // Bereiche im Panel = Bereiche im Backend (27.5: einzelne Bereiche gezielt sichern und wiederherstellen)
     const ids = [...privacy.matchAll(/\["(\w+)", "[^"]+"\]/g)].map((m) => m[1]);
     assert.deepEqual(ids, ["vault", "memory", "settings", "extensions", "config"]);
@@ -133,20 +135,21 @@ describe("Panels — Sicherheits- und Stil-Disziplin", () => {
     assert.ok(!/innerHTML/.test(privacy));
   });
 
-  it("Memory Explorer (27.2): Suche über das Backend, Löschen nur nach Rückfrage und mit confirm", () => {
+  it("Memory Explorer (27.2): Suche über das Backend, Löschen nur nach Rückfrage des Backends", () => {
     const src = panelSources["renderer/panels.js"];
     const memory = src.slice(src.indexOf("const memoryExplore ="), src.indexOf("// Meldungen — aktive Systemmeldungen"));
     // 2026-11-21: dazu die Antworten der Wissenszentrale (Zieldatei 40, test/knowledge.test.js)
-    assert.match(memory, /messages: \["memory_info", "memory_entries", "memory_note", "memory_result", "context_info", "area_error", "area_confirm",\s*"knowledge_info"/);
+    assert.match(memory, /messages: \["memory_info", "memory_entries", "memory_note", "memory_result", "context_info", "area_error", "confirm_cancelled",\s*"knowledge_info"/);
     assert.match(memory, /type: "memory_explore"/);
     assert.match(memory, /type: "memory_note_read"/);
     assert.match(memory, /action: "edit_fact"/);
     assert.match(memory, /current\.agents/, "PE-5: Zugriff je Agent aus dem Backend");
     assert.match(memory, /r\.access\.textContent = /, "als Text, nie als HTML");
-    const ask = memory.slice(memory.indexOf("function memoryConfirmDelete"), memory.indexOf("function memoryFactRow"));
-    assert.ok(ask.indexOf("window.confirm(") > 0 && ask.indexOf("window.confirm(") < ask.indexOf('type: "memory_change"'), "erst fragen, dann senden");
-    assert.match(ask, /confirm: true/);
-    // jedes Löschen läuft über die Rückfrage, kein Knopf schickt es direkt
+    // Marketplace 3b: die Rückfrage stellt das Backend (confirm_offer, Stufe A), das Panel schickt nie confirm: true
+    const ask = memory.slice(memory.indexOf("function memoryConfirmDelete"), memory.indexOf("function memoryAreaRow"));
+    assert.match(ask, /ctx\.send\(\{ type: "memory_change", \.\.\.payload \}\);/);
+    assert.ok(!/confirm: true/.test(memory) && !/window\.confirm\(/.test(ask), "das Panel bestätigt nie selbst");
+    // jedes Löschen läuft über denselben Weg
     const deletes = [...memory.matchAll(/action: "delete_\w+"/g)];
     assert.equal(deletes.length, 3);
     for (const m of deletes) assert.match(memory.slice(Math.max(0, m.index - 200), m.index), /memoryConfirmDelete\(/);
@@ -174,16 +177,15 @@ describe("Panels — Sicherheits- und Stil-Disziplin", () => {
     assert.match(areas, /type: "areas_save", items: \[\{ id: area\.id, label: label\.value, enabled: true \}\]/);
     assert.match(areas, /enabled: false/, "abschalten statt löschen");
     assert.ok(!/delete|remove/i.test(areas.replace(/removeChild/g, "")), "kein Löschen von Bereichen (37.2)");
+    // Marketplace 3b: Zusammenlegen und Verschieben vertraulicher Fakten fragt das Backend (confirm_offer)
     const merge = areas.slice(areas.indexOf("const merge ="));
-    assert.ok(merge.indexOf("window.confirm(") < merge.indexOf('type: "area_merge"'), "erst fragen, dann zusammenlegen");
-    // vertrauliche Fakten: das Backend fragt nach (area_confirm / needs_confirm), erst dann confirm: true
-    const handler = memory.slice(memory.indexOf('data.type === "area_confirm"'), memory.indexOf('if (data.type === "memory_result") {'));
-    const confirms = [...handler.matchAll(/window\.confirm\(/g)].length;
-    assert.equal(confirms, 2);
-    assert.equal([...handler.matchAll(/confirm: true/g)].length, 2);
-    for (const m of handler.matchAll(/confirm: true/g)) assert.ok(handler.lastIndexOf("window.confirm(", m.index) >= 0);
+    assert.match(merge, /ctx\.send\(\{ type: "area_merge", source: area\.id, target: target\.value \}\)/);
+    assert.ok(!/area_confirm|pendingMove/.test(memory), "keine eigene Rückfrage mehr im Panel");
+    const handler = memory.slice(memory.indexOf('data.type === "confirm_cancelled"'), memory.indexOf('if (data.type === "memory_result") {'));
+    assert.match(handler, /data\.action === "memory_change" \|\| data\.action === "area_merge"\) memoryExplore\(ctx\)/,
+      "abgebrochen: die Auswahl springt auf den gespeicherten Stand");
     const row = src.slice(src.indexOf("function memoryFactRow"), src.indexOf("function memoryNoteRow"));
-    assert.match(row, /pendingMove = \{ text: fact\.text, area: area\.value \}; setMeta\(\{ area: area\.value \}\)/);
+    assert.match(row, /area\.addEventListener\("change", \(\) => setMeta\(\{ area: area\.value \}\)\)/);
     assert.ok(!/confirm: true/.test(row), "die Zeile selbst bestätigt nie");
     assert.match(memory, /ctx\.send\(\{ type: "context_get" \}\)/, "Bereiche kommen mit context_info");
     assert.ok(!/innerHTML/.test(areas), "Namen nur als Text");
@@ -360,7 +362,9 @@ describe("Models/Connect/Skills — IPC und Inhalte", () => {
     assert.match(src, /line\("Datenzugriffe"/);
     assert.match(src, /line\("Netzwerk"/);
     assert.match(src, /text: item\.content\.join\("\\n"\)/);           // Inhalt vor dem Aktivieren sichtbar
-    assert.match(src, /text: confirming\.action === "activate" \? "Ja, aktivieren"/);
+    assert.match(src, /text: "Ja, aktivieren"/);
+    // Marketplace 3b: Löschen fragt das Backend (confirm_offer), das Panel schickt die Bitte direkt
+    assert.match(src, /text: "Löschen …", on: \{ click: \(\) => ctx\.send\(\{ type: "extension_delete", id: item\.id \}\) \}/);
     assert.match(src, /type: "extension_activate", id: item\.id, fingerprint: item\.fingerprint/);
     for (const action of ["extensions_get", "extension_deactivate", "extension_delete"]) assert.match(src, new RegExp(`type: "${action}"`));
     assert.match(src, /HEX_COLOR\.test\(value\)\) root\.style\.setProperty\(name, value\)/);

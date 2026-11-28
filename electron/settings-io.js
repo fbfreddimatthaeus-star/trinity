@@ -39,6 +39,17 @@ function readWsToken() {
   }
 }
 
+// Marketplace Schritt 3b: Schlüssel für die Gegenzeichnung (backend/main.py write_confirm_key), nur Electron Main
+// liest ihn (confirm-critical.js) — nie über IPC an ein Fenster. Ebenfalls je Backend-Start neu.
+function readConfirmKey() {
+  try {
+    const key = fs.readFileSync(path.join(path.dirname(settingsPath()), "confirm_key"), "utf-8").trim();
+    return key || null;
+  } catch (_err) {
+    return null;
+  }
+}
+
 function examplePath() {
   return path.join(PROJECT_ROOT, "config", "settings.example.json");
 }
@@ -148,4 +159,5 @@ function updateSettings(patch) {
 module.exports = {
   PROJECT_ROOT, settingsPath, examplePath, loadSettings, updateSettings, deepMerge, SettingsError, settingsFileIsInvalid,
   readWsToken,
+  readConfirmKey,
 };

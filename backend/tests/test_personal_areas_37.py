@@ -11,7 +11,7 @@ import pytest
 from backend.services import memory_explorer, personal_areas, policy_engine, self_optimize, workflows
 from backend.services.memory_recall import MemoryRecall
 from backend.services.memory_service import fact_key
-from backend.tests.test_main_panels import ask, make_core
+from backend.tests.test_main_panels import ask, ask_hud, confirmed, make_core
 from backend.tests.test_memory_explorer import service
 from backend.tests.test_memory_recall import LOW, SESSION, FakeEmbedder, make_vault
 
@@ -235,9 +235,11 @@ def test_the_hud_manages_areas_and_a_switch_never_touches_the_policy_context(tmp
     ask(core, {"type": "area_set", "area": "sport"})
     core.memory.append_fact("Der Puls liegt bei 52.", source="remember")
     core.memory.update_fact_meta("Der Puls liegt bei 52.", data_class="vertraulich")
-    confirm = ask(core, {"type": "area_merge", "source": "sport", "target": "familie"})
-    assert confirm == [{"type": "area_confirm", "source": "sport", "target": "familie", "sensitive": 1}]
-    assert ask(core, {"type": "area_merge", "source": "sport", "target": "familie", "confirm": True}) == []
+    # Marketplace 3b: ein `confirm` vom Client zählt nie, die Rückfrage stellt der Server (Stufe A) und nennt die Fakten
+    blind = ask_hud(core, {"type": "area_merge", "source": "sport", "target": "familie", "confirm": True})
+    assert [m["type"] for m in blind] == ["confirm_offer"] and "1 vertrauliche oder geheime" in blind[0]["text"]
+    assert core.memory.fact_meta("Der Puls liegt bei 52.")["area"] == "sport"
+    assert confirmed(core, {"type": "area_merge", "source": "sport", "target": "familie"}) == []
     assert core.memory.area == ""                                                 # der aktive wurde zusammengelegt
     assert core.memory.fact_meta("Der Puls liegt bei 52.")["area"] == "familie"
     assert core.broadcast.call_args.args[0]["areas"][1]["merged_into"] == "familie"

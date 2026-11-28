@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from backend.main import PANEL_SETTINGS, PANEL_WS_HANDLERS, TrinityCore
-from backend.services import config
+from backend.services import config, confirm_gate
 
 
 def make_core(tmp_path=None, **overrides):
@@ -45,6 +45,32 @@ def ask(core, payload):
     ws.send = AsyncMock()
     asyncio.run(core.handle_ws_message(ws, json.dumps(payload)))
     return [json.loads(call.args[0]) for call in ws.send.call_args_list]
+
+
+def hud_ws():
+    """Verbindung wie das HUD (Marketplace 3b: ?client=hud, nur dort gehen kritische Aktionen)."""
+    ws = MagicMock()
+    ws.send = AsyncMock()
+    ws.request.path = "/?token=t&client=hud"
+    return ws
+
+
+def ask_hud(core, payload, ws=None):
+    ws = ws or hud_ws()
+    ws.send.reset_mock()
+    asyncio.run(core.handle_ws_message(ws, json.dumps(payload)))
+    return [json.loads(call.args[0]) for call in ws.send.call_args_list]
+
+
+def confirmed(core, payload, key=None, ws=None):
+    """Kritische Aktion wie das HUD: Angebot holen, Anfrage mit Nonce (Stufe B: Gegenzeichnung mit `key`) zurück."""
+    ws = ws or hud_ws()
+    offer = ask_hud(core, payload, ws)[-1]
+    assert offer["type"] == "confirm_offer", offer
+    reply = {**offer["request"], "nonce": offer["nonce"]}
+    if offer["tier"] == "B":
+        reply["sig"] = confirm_gate.mac(key, "ok", offer["nonce"])
+    return ask_hud(core, reply, ws)
 
 
 def test_every_panel_message_type_has_a_handler_method():

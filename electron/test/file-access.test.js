@@ -34,18 +34,19 @@ describe("Settings: Selbstentwicklung (Git bei Bedarf)", () => {
 
 describe("Settings: Updates (Setup-Installation)", () => {
   it("sucht beim Öffnen, lädt nur nach Bestätigung und zeigt die Adresse als geprüftes Textfeld", () => {
-    assert.match(panels, /"update_info", "update_progress", "update_result"\]/);
+    assert.match(panels, /"update_info", "update_progress", "update_result", "confirm_cancelled"\]/);
     assert.match(panels, /ctx\.send\(\{ type: "update_check" \}\);/);
-    assert.match(panels, /if \(!window\.confirm\(`\$\{warn\}\$\{broken\(info\.incompatible\)\}Update jetzt laden\?[^`]*`\)\) return;/);
-    // 2026-11-12: eigene Kern-Änderungen aus dem Entwicklermodus nennt die Rückfrage vor dem Laden
-    assert.match(panels, /info\.own_changes[\s\S]{0,300}überschreibt \$\{own\.length\} eigene Änderung/);
-    assert.match(panels, /ctx\.send\(\{ type: "update_install" \}\);/);
+    // Marketplace 3b: die Rückfrage (mit eigenen Änderungen und Inkompatiblem) stellt das Backend als confirm_offer,
+    // Electron Main zeigt sie (backend/tests/test_confirm_gate.py, electron/test/confirm-critical.test.js)
+    assert.doesNotMatch(panels, /window\.confirm\(`\$\{warn\}/);
+    assert.match(panels, /status\(settingsRefs\.updateStatus, "Prüfe Update …"\);\s*ctx\.send\(\{ type: "update_install" \}\);/);
+    assert.match(panels, /data\.action === "update_install"\) status\(settingsRefs\.updateStatus, "Abgebrochen\."\)/);
     assert.match(panels, /"update\.url": \["Update-Adresse"/);
   });
 
   // Schritt 21 (27.5, 27.6): Kanal, Backup vor dem Update, Vorversion, Lizenz und Ergebnis des letzten Updates
   it("geht nur nach Bestätigung zur Vorversion zurück und zeigt Lizenz, Kanal und das letzte Ergebnis", () => {
-    assert.match(panels, /if \(current && info\.previous\)[\s\S]{0,1200}if \(!window\.confirm\(`\$\{warn\}\$\{broken\(info\.previous_incompatible\)\}Zur Vorversion[^`]*`\)\) return;[\s\S]{0,120}ctx\.send\(\{ type: "update_install", target: "previous" \}\);/);
+    assert.match(panels, /if \(current && info\.previous\)[\s\S]{0,600}ctx\.send\(\{ type: "update_install", target: "previous" \}\);/);
     assert.match(panels, /"update\.channel": \["Update-Kanal"/);
     assert.match(panels, /"update\.backup_before": \["Backup vor dem Update"/);
     // Schritt 22 (27.6): Änderungsnotizen, Kompatibilität mit eigenen Erweiterungen und Agenten, tägliche Prüfung

@@ -1,0 +1,115 @@
+"""Marketplace Schritt 3b (ADR 0006 Punkt 3): kritische Aktionen über die WebSocket — wie ein kompromittierter
+Renderer sie versuchen würde. Ein `confirm: true` zählt nie, jede Nonce gilt einmal, für eine Verbindung, eine
+Aktion und ein Ziel; Restore und Update brauchen zusätzlich die Gegenzeichnung von Electron Main (Stufe B).
+Kein Netz, kein Modell; Erweiterungen und Backups liegen im Wegwerf-Ordner."""
+from __future__ import annotations
+
+from unittest.mock import MagicMock
+
+import pytest
+
+from backend.services import confirm_gate, extensions
+from backend.services.confirm_gate import ConfirmGate
+from backend.tests.test_extensions import write_ext
+from backend.tests.test_main_panels import ask, ask_hud, confirmed, hud_ws, make_core
+
+KEY = bytes(range(32))
+
+
+@pytest.fixture
+def ext_dir(tmp_path, monkeypatch):
+    folder = tmp_path / "extensions"
+    folder.mkdir()
+    monkeypatch.setattr(extensions, "EXTENSIONS_DIR", folder)
+    write_ext(folder, "blau")
+    write_ext(folder, "rot")
+    return folder
+
+
+def _offer(core, payload, ws):
+    [offer] = ask_hud(core, payload, ws)
+    assert offer["type"] == "confirm_offer"
+    return offer
+
+
+def test_a_client_confirm_flag_only_gets_an_offer_and_nothing_happens(ext_dir):
+    core = make_core()
+    offer = _offer(core, {"type": "extension_delete", "id": "blau", "confirm": True}, hud_ws())
+    assert offer["tier"] == "A" and offer["request"] == {"type": "extension_delete", "id": "blau"}
+    assert len(offer["nonce"]) == 32 and offer["expires_in"] == confirm_gate.TTL_SECONDS and "mac_b" not in offer
+    assert (ext_dir / "blau").exists()
+
+
+def test_a_nonce_works_once_on_its_connection_for_its_target(ext_dir):
+    core = make_core()
+    ws, other = hud_ws(), hud_ws()
+    offer = _offer(core, {"type": "extension_delete", "id": "blau"}, ws)
+    stolen = ask_hud(core, {"type": "extension_delete", "id": "blau", "nonce": offer["nonce"]}, other)
+    assert stolen[0]["ok"] is False and "passt nicht" in stolen[0]["message"]
+    assert (ext_dir / "blau").exists()                       # die Nonce ist dabei verbraucht worden
+    assert ask_hud(core, {"type": "extension_delete", "id": "blau", "nonce": offer["nonce"]}, ws)[0]["ok"] is False
+
+    offer = _offer(core, {"type": "extension_delete", "id": "blau"}, ws)
+    swapped = ask_hud(core, {"type": "extension_delete", "id": "rot", "nonce": offer["nonce"]}, ws)
+    assert swapped[0]["ok"] is False and (ext_dir / "rot").exists()
+
+    offer = _offer(core, {"type": "extension_delete", "id": "blau"}, ws)
+    assert ask_hud(core, {**offer["request"], "nonce": offer["nonce"]}, ws)[0]["ok"] is True
+    assert not (ext_dir / "blau").exists()
+    replay = ask_hud(core, {**offer["request"], "nonce": offer["nonce"]}, ws)
+    assert replay[0]["ok"] is False and "schon benutzt" in replay[0]["message"]
+
+
+def test_an_expired_or_forgotten_nonce_is_refused(ext_dir):
+    clock = [1000.0]
+    core = make_core()
+    core.confirm_gate = ConfirmGate(None, now=lambda: clock[0])
+    ws = hud_ws()
+    offer = _offer(core, {"type": "extension_delete", "id": "blau"}, ws)
+    clock[0] += confirm_gate.TTL_SECONDS + 1
+    late = ask_hud(core, {**offer["request"], "nonce": offer["nonce"]}, ws)
+    assert late[0]["ok"] is False and "abgelaufen" in late[0]["message"] and (ext_dir / "blau").exists()
+
+    offer = _offer(core, {"type": "extension_delete", "id": "blau"}, ws)
+    core.confirm_gate.forget(id(ws))                          # Verbindung zu: ihre Angebote verfallen
+    assert ask_hud(core, {**offer["request"], "nonce": offer["nonce"]}, ws)[0]["ok"] is False
+
+
+def test_only_the_hud_and_only_with_a_connection_token(ext_dir):
+    core = make_core()
+    refused = ask(core, {"type": "extension_delete", "id": "blau"})        # ohne ?client=hud
+    assert refused[0]["ok"] is False and "nur aus dem HUD" in refused[0]["message"]
+    core.confirm_gate = ConfirmGate(KEY, enabled=False)                     # websocket.require_token aus
+    blocked = ask_hud(core, {"type": "extension_delete", "id": "blau"})
+    assert blocked[0]["ok"] is False and blocked[0]["message"].startswith("Gesperrt")
+    assert (ext_dir / "blau").exists()
+
+
+def _restore_core(tmp_path, key):
+    core = make_core(tmp_path)
+    core.confirm_gate = ConfirmGate(key)
+    core.backup = MagicMock(enabled=True)
+    core.backup.restore.return_value = {"ok": True, "name": "trinity-backup-x"}
+    core._backup_state = lambda: {}
+    return core
+
+
+def test_a_restore_needs_the_countersignature_of_electron_main(tmp_path):
+    payload = {"type": "backup_restore", "name": "trinity-backup-x.zip", "areas": ["vault"]}
+    core = _restore_core(tmp_path, None)
+    blocked = ask_hud(core, payload)
+    assert blocked[0]["ok"] is False and "Gegenzeichnung fehlt" in blocked[0]["error"]
+
+    core = _restore_core(tmp_path, KEY)
+    ws = hud_ws()
+    offer = _offer(core, payload, ws)
+    assert offer["tier"] == "B" and offer["mac_b"] == confirm_gate.mac(KEY, "req", offer["nonce"], offer["text"])
+    for sig in (None, "0" * 64, "ä" * 64, confirm_gate.mac(KEY, "req", offer["nonce"])):
+        offer = _offer(core, payload, ws)
+        reply = ask_hud(core, {**offer["request"], "nonce": offer["nonce"], "sig": sig}, ws)
+        assert reply[0]["ok"] is False and "Gegenzeichnung" in reply[0]["error"], sig
+    core.backup.restore.assert_not_called()
+
+    confirmed(core, payload, key=KEY, ws=ws)
+    core.backup.restore.assert_called_once()
+    assert core.backup.restore.call_args.args[:2] == ("trinity-backup-x.zip", ["vault"])

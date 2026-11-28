@@ -26,7 +26,7 @@
 
   let refs = null;
   let last = null;
-  let confirming = null; // { id, action }
+  let confirming = null; // id der Erweiterung, deren Aktivierung gerade bestätigt wird
 
   function applyTheme(vars) {
     // die Farbvariablen hängen an #panel (index.html), nicht an :root — dort überschreiben
@@ -65,20 +65,13 @@
     }
 
     const buttons = [];
-    if (confirming && confirming.id === item.id) {
-      const question = confirming.action === "activate"
-        ? `„${item.name}“ mit diesen Rechten aktivieren?`
-        : `„${item.name}“ in den Papierkorb verschieben?`;
-      body.push(h("div", { class: "sp-status", text: question }));
+    if (confirming === item.id) {
+      body.push(h("div", { class: "sp-status", text: `„${item.name}“ mit diesen Rechten aktivieren?` }));
       buttons.push(h("button", {
-        class: confirming.action === "activate" ? "sp-btn primary" : "sp-btn danger", type: "button",
-        text: confirming.action === "activate" ? "Ja, aktivieren" : "Ja, löschen",
+        class: "sp-btn primary", type: "button", text: "Ja, aktivieren",
         on: { click: () => {
-          const msg = confirming.action === "activate"
-            ? { type: "extension_activate", id: item.id, fingerprint: item.fingerprint }
-            : { type: "extension_delete", id: item.id };
           confirming = null;
-          ctx.send(msg);
+          ctx.send({ type: "extension_activate", id: item.id, fingerprint: item.fingerprint });
         } },
       }));
       buttons.push(h("button", { class: "sp-btn", type: "button", text: "Abbrechen", on: { click: () => { confirming = null; render(ctx); } } }));
@@ -86,9 +79,10 @@
       if (item.status === "active") {
         buttons.push(h("button", { class: "sp-btn", type: "button", text: "Deaktivieren", on: { click: () => ctx.send({ type: "extension_deactivate", id: item.id }) } }));
       } else if (item.status !== "invalid") {
-        buttons.push(h("button", { class: "sp-btn primary", type: "button", text: "Aktivieren …", on: { click: () => { confirming = { id: item.id, action: "activate" }; render(ctx); } } }));
+        buttons.push(h("button", { class: "sp-btn primary", type: "button", text: "Aktivieren …", on: { click: () => { confirming = item.id; render(ctx); } } }));
       }
-      buttons.push(h("button", { class: "sp-btn danger", type: "button", text: "Löschen …", on: { click: () => { confirming = { id: item.id, action: "delete" }; render(ctx); } } }));
+      // Marketplace Schritt 3b: die Rückfrage stellt der Server (confirm_offer), nicht das Panel
+      buttons.push(h("button", { class: "sp-btn danger", type: "button", text: "Löschen …", on: { click: () => ctx.send({ type: "extension_delete", id: item.id }) } }));
     }
     body.push(h("div", { class: "sp-row" }, buttons));
     return h("div", { class: "sp-card" }, body);
@@ -111,7 +105,7 @@
   P.register("extensions", {
     title: "Erweiterungen",
     subtitle: "Aussehen, Verhalten, Skills",
-    messages: ["extensions_info", "extension_result"],
+    messages: ["extensions_info", "extension_result", "confirm_cancelled"],
     onConnected(ctx) {
       ctx.send({ type: "extensions_get" });
     },
@@ -136,6 +130,8 @@
         render(ctx);
       } else if (data.type === "extension_result" && refs) {
         P.status(refs.status, data.message || "", data.ok ? "ok" : "err");
+      } else if (data.type === "confirm_cancelled" && data.action === "extension_delete" && refs) {
+        P.status(refs.status, "Abgebrochen.", "");
       }
     },
   });

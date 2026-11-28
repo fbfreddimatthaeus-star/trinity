@@ -263,24 +263,51 @@
       if (e.key === "Escape" && openId) closePanel();
     });
 
+    function deliver(data) {
+      let handled = false;
+      for (const [pid, def] of registry) {
+        if (!def.messages || !def.messages.includes(data.type)) continue;
+        handled = true;
+        if (pid === openId) answered();
+        try {
+          def.onMessage?.(data, ctx);
+        } catch (err) {
+          console.error(`Panel-Nachricht ${data.type} fehlgeschlagen:`, err);
+        }
+      }
+      return handled;
+    }
+
+    // Marketplace 3b (ADR 0006 Punkt 3): das Backend stellt die Bestätigung aus. Stufe A fragt hier, Stufe B fragt
+    // Electron Main mit eigenem Dialog und Gegenzeichnung. Ein Abbruch geht als confirm_cancelled an die Panels.
+    async function answerOffer(offer) {
+      const request = offer.request && typeof offer.request === "object" ? offer.request : {};
+      let reply = null;
+      try {
+        if (offer.tier === "B") {
+          const signed = await api?.confirmCritical?.({ nonce: offer.nonce, text: offer.text, mac_b: offer.mac_b });
+          if (signed && typeof signed.sig === "string") reply = { ...request, nonce: offer.nonce, sig: signed.sig };
+        } else if (window.confirm(String(offer.text || ""))) {
+          reply = { ...request, nonce: offer.nonce };
+        }
+      } catch (err) {
+        console.error("Bestätigung fehlgeschlagen:", err);
+      }
+      if (reply) send(reply);
+      else deliver({ type: "confirm_cancelled", action: offer.action, request });
+    }
+
     return {
       openPanel,
       closePanel,
       isOpen: (id) => openId === id,
       // Jede WS-Nachricht läuft hier durch; ein Panel reagiert nur auf seine Typen.
       handleMessage(data) {
-        let handled = false;
-        for (const [pid, def] of registry) {
-          if (!def.messages || !def.messages.includes(data.type)) continue;
-          handled = true;
-          if (pid === openId) answered();
-          try {
-            def.onMessage?.(data, ctx);
-          } catch (err) {
-            console.error(`Panel-Nachricht ${data.type} fehlgeschlagen:`, err);
-          }
+        if (data.type === "confirm_offer") {
+          answerOffer(data);
+          return true;
         }
-        return handled;
+        return deliver(data);
       },
       // Nach (Wieder-)Verbinden: das offene Panel holt frische Daten.
       onConnected() {
@@ -482,11 +509,8 @@
       if (current && info.channel) box.append(h("div", { class: "sp-muted sp-small", text: `Kanal: ${OPTION_LABELS[info.channel] || info.channel}` }));
       if (info.last_update) box.append(h("div", { class: info.last_update.ok ? "sp-small" : "sp-status err", text: info.last_update.message }));
       if (current && info.error) box.append(h("div", { class: "sp-muted sp-small", text: info.error }));
-      const own = Array.isArray(info.own_changes) ? info.own_changes : [];
-      // 2026-11-12: eigene Kern-Änderungen aus dem Entwicklermodus überschreibt das Update — vorher warnen
-      const warn = own.length ? `Achtung: Das Update überschreibt ${own.length} eigene Änderung(en) aus dem Entwicklermodus:\n- ${own.slice(0, 5).join("\n- ")}\nSie bleiben im lokalen Git-Verlauf.\n\n` : "";
-      // Schritt 22 (27.6): was die neue Version oder die Vorversion nicht mehr kennt — Warnung vor der Bestätigung, keine Sperre
-      const broken = (list) => (Array.isArray(list) && list.length ? `Achtung: Mit dieser Version laufen nicht mehr: ${list.slice(0, 5).join("; ")}.\n\n` : "");
+      // Marketplace 3b: die Rückfrage mit den Warnungen (eigene Kern-Änderungen, Inkompatibles) baut das Backend und
+      // zeigt Electron Main (Stufe B, confirm_offer)
       const compatLine = (compat, list) => {
         if (!compat) return h("div", { class: "sp-muted sp-small", text: "Kompatibilität mit deinen Erweiterungen und Agenten nicht geprüft." });
         if (Array.isArray(list) && list.length) return h("div", { class: "sp-status err", text: `Läuft mit dieser Version nicht mehr: ${list.join("; ")}` });
@@ -502,8 +526,7 @@
         box.append(compatLine(info.compat, info.incompatible));
         box.append(h("div", { class: "sp-row" }, [h("button", { class: "sp-btn", type: "button", text: "Update laden und installieren",
           on: { click: () => {
-            if (!window.confirm(`${warn}${broken(info.incompatible)}Update jetzt laden? Danach startet das Setup und beendet Trinity kurz.`)) return;
-            status(settingsRefs.updateStatus, "Lade Update …");
+            status(settingsRefs.updateStatus, "Prüfe Update …");
             ctx.send({ type: "update_install" });
           } } })]));
       } else if (current && !info.error) {
@@ -513,8 +536,7 @@
         box.append(compatLine(info.previous_compat, info.previous_incompatible));
         box.append(h("div", { class: "sp-row" }, [h("button", { class: "sp-btn", type: "button", text: `Zur Vorversion zurück (${info.previous.version})`,
           on: { click: () => {
-            if (!window.confirm(`${warn}${broken(info.previous_incompatible)}Zur Vorversion Trinity ${info.previous.version} zurück? Vorher wird ein Backup angelegt, danach startet ihr Setup und beendet Trinity kurz.`)) return;
-            status(settingsRefs.updateStatus, "Lade Vorversion …");
+            status(settingsRefs.updateStatus, "Prüfe Vorversion …");
             ctx.send({ type: "update_install", target: "previous" });
           } } })]));
       }
@@ -528,7 +550,7 @@
       subtitle: "Features einzeln an- und abschalten (config/settings.json)",
       messages: ["settings_info", "settings_saved", "diagnostics_result", "dev_mode_info", "dev_mode_result", "tts_test_result",
         "file_access_info", "file_access_saved", "git_info", "git_install_progress", "git_install_result",
-        "update_info", "update_progress", "update_result"],
+        "update_info", "update_progress", "update_result", "confirm_cancelled"],
       onConnected(ctx) {
         ctx.send({ type: "dev_mode_get" });       // die Anzeige in der Kopfzeile gilt auch bei geschlossenem Panel
       },
@@ -623,6 +645,10 @@
           status(settingsRefs.updateStatus, data.message || "", data.ok ? "ok" : "err");
           return;
         }
+        if (data.type === "confirm_cancelled") {        // Marketplace 3b
+          if (data.action === "update_install") status(settingsRefs.updateStatus, "Abgebrochen.");
+          return;
+        }
         if (data.type === "git_info") {
           renderGit(settingsRefs.gitBox, data, ctx);
           return;
@@ -700,10 +726,9 @@
     // Löschen nur nach Rückfrage. Gesucht wird auf Enter oder Knopf, nicht bei jedem Tastendruck (läuft über den Vault).
     const memoryExplore = (ctx) => ctx.send({ type: "memory_explore", query: memoryRefs.query.value, category: memoryRefs.category.value });
     const memoryFlags = (flags) => (flags || []).map((f) => badge(f, "warn"));
-    function memoryConfirmDelete(what, ctx, payload) {
-      const copies = memoryRefs.copies.length ? `\n\nKopien können noch hier liegen:\n– ${memoryRefs.copies.join("\n– ")}` : "";
-      if (!window.confirm(`${what} endgültig löschen? Das lässt sich nicht rückgängig machen.${copies}`)) return;
-      ctx.send({ type: "memory_change", ...payload, confirm: true });
+    // Marketplace 3b: die Rückfrage (mit „Kopien können noch hier liegen“) stellt das Backend über confirm_offer
+    function memoryConfirmDelete(_what, ctx, payload) {
+      ctx.send({ type: "memory_change", ...payload });
     }
     // 2026-11-21 (Zieldatei 37, PROTOTYP): Lebensbereiche innerhalb von Personal — anlegen, umbenennen, abschalten,
     // zusammenlegen. Gelöscht wird nie (37.2); Namen gehen nur als Text ins DOM.
@@ -724,8 +749,7 @@
         others.map((a) => h("option", { value: a.id, text: a.label })));
       const merge = () => {
         if (!target.value) return;
-        if (!window.confirm(`„${area.label}“ in „${areaName(target.value)}“ zusammenlegen? Die Fakten wandern mit, „${area.label}“ wird abgeschaltet. Alte Sitzungen bleiben liegen und gehören zum Rückblick von „${areaName(target.value)}“.`)) return;
-        ctx.send({ type: "area_merge", source: area.id, target: target.value });
+        ctx.send({ type: "area_merge", source: area.id, target: target.value });     // Rückfrage: confirm_offer
       };
       return h("li", { class: "sp-row" }, [label,
         h("button", { class: "sp-btn", type: "button", text: "Umbenennen",
@@ -769,11 +793,11 @@
       };
       const details = () => {
         const until = h("input", { class: "sp-input", type: "date", value: fact.valid_until || "", attrs: { "aria-label": "Gültig bis" } });
-        // 37.5: Bereich wechseln; vertrauliche und geheime Fakten erst nach Rückfrage (memory_result needs_confirm)
+        // 37.5: Bereich wechseln; vertrauliche und geheime Fakten erst nach Rückfrage (Marketplace 3b: confirm_offer)
         const areas = [{ id: "", label: "Allgemein" }, ...memoryRefs.areas.filter((a) => a.enabled !== false || a.id === fact.area)];
         const area = h("select", { class: "sp-select", attrs: { "aria-label": "Bereich" } }, areas.map((a) => h("option", { value: a.id, text: a.label })));
         area.value = fact.area || "";
-        area.addEventListener("change", () => { memoryRefs.pendingMove = { text: fact.text, area: area.value }; setMeta({ area: area.value }); });
+        area.addEventListener("change", () => setMeta({ area: area.value }));
         until.addEventListener("change", () => setMeta({ valid_until: until.value }));
         const use = switchInput(fact.use !== false, (on) => setMeta({ use: on }), "Automatisch in Antworten verwenden");
         const history = fact.history || [];
@@ -976,7 +1000,7 @@
     register("memory", {
       title: "Memory",
       subtitle: "Obsidian-Vault, Sitzung und Codebase-Wissen",
-      messages: ["memory_info", "memory_entries", "memory_note", "memory_result", "context_info", "area_error", "area_confirm",
+      messages: ["memory_info", "memory_entries", "memory_note", "memory_result", "context_info", "area_error", "confirm_cancelled",
         "knowledge_info", "knowledge_saved", "knowledge_scanned", "knowledge_results", "knowledge_opened"],
       open(ctx) {
         const vault = h("div", { class: "sp-mono", text: "…" });
@@ -1001,7 +1025,7 @@
         const addArea = () => { if (areaNew.value.trim()) ctx.send({ type: "areas_save", items: [{ label: areaNew.value }] }); };
         areaNew.addEventListener("keydown", (e) => { if (e.key === "Enter") addArea(); });
         memoryRefs = { vault, vaultBadge, folders, recent, stats, query, category, dropCategory, explorerStatus, access, facts, notes, reader, copies: [],
-          areaList, areaActive, areaStatus, areaNew, areas: [], activeArea: "", pendingMove: null };
+          areaList, areaActive, areaStatus, areaNew, areas: [], activeArea: "" };
         query.addEventListener("keydown", (e) => { if (e.key === "Enter") memoryExplore(ctx); });
         category.addEventListener("change", () => memoryExplore(ctx));
         dropCategory.addEventListener("click", () => memoryConfirmDelete(`Alle Notizen in „${category.value}“`, ctx, { action: "delete_category", category: category.value }));
@@ -1053,24 +1077,12 @@
           return;
         }
         if (data.type === "area_error") return status(r.areaStatus, data.text, "warn");
-        if (data.type === "area_confirm") {
-          if (window.confirm(`${data.sensitive} vertrauliche oder geheime Fakten wandern mit nach „${areaName(data.target)}“. Trotzdem zusammenlegen?`)) {
-            ctx.send({ type: "area_merge", source: data.source, target: data.target, confirm: true });
-          }
-          return;
-        }
-        if (data.type === "memory_result" && data.needs_confirm && r.pendingMove) {
-          const move = r.pendingMove;
-          r.pendingMove = null;
-          if (window.confirm(`${data.error}\n\nDen Fakt trotzdem nach „${areaName(move.area)}“ verschieben?`)) {
-            ctx.send({ type: "memory_change", action: "set_fact_meta", text: move.text, area: move.area, confirm: true });
-          } else {
-            memoryExplore(ctx);   // Auswahl springt auf den gespeicherten Bereich zurück
-          }
+        if (data.type === "confirm_cancelled") {
+          // Marketplace 3b: abgebrochen — eine Bereichs-Auswahl springt auf den gespeicherten Stand zurück
+          if (data.action === "memory_change" || data.action === "area_merge") memoryExplore(ctx);
           return;
         }
         if (data.type === "memory_result") {
-          r.pendingMove = null;
           const found = (data.copies || []).length ? ` Wörtlich noch in: ${data.copies.join(", ")} (dort bleibt der Text, die Suche überspringt ihn).` : "";
           status(r.explorerStatus, data.ok ? `${data.message}${found}${data.other_copies ? " Kopien können noch in Protokollen, Berichten und Backups liegen." : ""}` : data.error, data.ok ? "" : "warn");
           if (data.ok) clear(r.reader);
@@ -1259,7 +1271,7 @@
     register("privacy", {
       title: "Privacy",
       subtitle: "Was lokal bleibt und was den Rechner verlassen darf",
-      messages: ["privacy_info", "backup_list", "backup_result", "function_test_result"],
+      messages: ["privacy_info", "backup_list", "backup_result", "function_test_result", "confirm_cancelled"],
       open(ctx) {
         const mode = h("div", { class: "sp-list" });
         const classes = h("ul", { class: "sp-list" });
@@ -1333,6 +1345,10 @@
         if (!ctx.isOpen("privacy") || !privacyRefs) return;
         const r = privacyRefs;
         const line = (label, value, kind) => h("li", { class: "sp-row between" }, [h("span", { text: label }), badge(value, kind)]);
+        if (data.type === "confirm_cancelled") {          // Marketplace 3b
+          if (data.action === "backup_restore") status(r.backupStatus, "Abgebrochen.");
+          return;
+        }
         if (data.type === "function_test_result") {        // 44.4: nach einer Migration prüfen, ob Trinity arbeitet
           status(r.backupStatus, data.skipped ? "Funktionstest ist ausgeschaltet (setup.function_test)." : data.ready ? "Trinity ist bereit." : "Nicht alles bereit, Details unten.", data.ready ? "ok" : "err");
           clear(r.plan);
@@ -1374,10 +1390,9 @@
                   ctx.send({ type: "backup_plan", name: b.name });
                 } } }),
                 h("button", { class: "sp-btn", type: "button", text: "Wiederherstellen", on: { click: () => {
-                  const areas = r.chosenAreas();
-                  if (!window.confirm(`${b.name} wiederherstellen (${areas.join(", ")})? Vorher wird automatisch ein Backup des jetzigen Stands angelegt. Dateien werden überschrieben, aber nichts gelöscht; Keys, PIN, Freigaben und die App-Liste (Programmpfade) bleiben unverändert, aus den Einstellungen kommen nur die Panel-Schalter zurück, und Schalter, die etwas einschalten, nur als „aus“.`)) return;
-                  status(r.backupStatus, "Stelle wieder her …");
-                  ctx.send({ type: "backup_restore", name: b.name, areas, confirm: true });
+                  // Marketplace 3b: die Rückfrage zeigt Electron Main (Stufe B, confirm_offer)
+                  status(r.backupStatus, "Warte auf Bestätigung …");
+                  ctx.send({ type: "backup_restore", name: b.name, areas: r.chosenAreas() });
                 } } }),
               ]),
             ]));

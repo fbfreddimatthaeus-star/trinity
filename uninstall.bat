@@ -72,7 +72,7 @@ for %%D in ("venv" "electron\node_modules" ".tts_models") do call :remove "%%~D"
 
 call :ask SETTINGS "Einstellungen - config\settings.json und Kopien - loeschen?"
 if "!SETTINGS!"=="1" (
-    for %%F in ("config\settings.json" "config\settings.json.bak" "config\ws_token" "config\connected_devices.json") do call :remove "%%~F"
+    for %%F in ("config\settings.json" "config\settings.json.bak" "config\ws_token" "config\confirm_key" "config\connected_devices.json") do call :remove "%%~F"
 )
 call :ask EXT "Erweiterungen im Ordner extensions loeschen?"
 if "!EXT!"=="1" call :remove "extensions"

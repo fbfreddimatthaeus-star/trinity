@@ -1,6 +1,6 @@
 # ADR 0006: Electron-IPC, Bestätigungen und Tool-Ausführung
 
-- **Status:** GEPLANT, entschieden 2026-11-28 (Marketplace, Schritt 2). Der Bau der Härtung folgt in Schritt 3, der Tool Broker in Schritt 7. Weicht der Bau ab, wird dieses ADR im selben Commit nachgezogen. Punkt 1 und 2 sind seit Schritt 3a IMPLEMENTIERT (die Tabelle „Ist-Stand“ zeigt den Stand davor). Die Ablehnung kritischer Aktionen ohne Token folgt mit Punkt 3.
+- **Status:** GEPLANT, entschieden 2026-11-28 (Marketplace, Schritt 2). Der Bau der Härtung folgt in Schritt 3, der Tool Broker in Schritt 7. Weicht der Bau ab, wird dieses ADR im selben Commit nachgezogen. Punkt 1 und 2 sind seit Schritt 3a IMPLEMENTIERT (die Tabelle „Ist-Stand“ zeigt den Stand davor). Punkt 3 ist seit Schritt 3b IMPLEMENTIERT, mit den Abweichungen unter „So gebaut (Schritt 3b)“. Die Modul-Aktionen der Stufe B folgen mit dem Module Manager in Schritt 4.
 - **Zieldatei:** v7.2 §6 (geschützter Kern), §9 (Vertrauenszonen, Tool Broker), §10 (Release-Gates). Marketplace-Plan v1.1 §5, §9.1, §9.2.
 - **Entscheidungen:** Nutzer-Antwort 3 vom 2026-11-28: Sicherheitskern-Code darf für diese Härtung geändert werden.
 
@@ -99,6 +99,16 @@ Ablauf:
 | Python-Clients, Tagestest | nur mit Test-Schlüssel im tmp-Ordner | nur mit Test-Schlüssel im tmp-Ordner |
 
 **Tests, die sich in Schritt 3 ändern:** `panels.test.js:116-117`, `file-access.test.js:42,48`, `test_backup.py:318`, `test_main.py:2612-2663` (`run_update_install`), `test_main_extensions.py:42-43`, `test_personal_areas_37.py:154-157,240`, `test_memory_explorer.py` und `test_fact_meta.py:24`. `backup.restore(confirm=True)` und `memory_explorer.change` behalten ihr Argument als interne Schnittstelle. Nur die WS-Handler verlangen die Nonce. Der Tagestest sendet keine dieser Aktionen und ist nicht betroffen.
+
+**So gebaut (Schritt 3b, 2026-11-28).** Code: `backend/services/confirm_gate.py`, `TrinityCore._critical` in `backend/main.py`, `electron/confirm-critical.js`, Handler `confirm-critical` in `electron/main.js`, `answerOffer` in `electron/renderer/panels.js`. Abweichungen vom Entwurf oben:
+
+- **Kein eigenes `confirm_request`.** Die Aktion ohne `nonce` ist die Anfrage. Das Backend antwortet mit `confirm_offer {action, nonce, text, tier, expires_in, request, mac_b?}`. `request` enthält nur die Zielfelder aus `TARGET_FIELDS`. Nur diese Felder werden bestätigt und danach ausgeführt, alles andere aus der Anfrage kommt nicht an. Das HUD schickt `{...request, nonce, sig?}` zurück.
+- **Stufe A heute:** `memory_change` beim Löschen (Fakt, Notiz, Kategorie) und beim Verschieben vertraulicher oder geheimer Fakten, `area_merge` immer, `extension_delete`. Der Text von `area_merge` nennt die Zahl der vertraulichen oder geheimen Fakten, die mitwandern.
+- **Stufe B heute:** `backup_restore` und `update_install`. Beim Update bindet die Nonce zusätzlich den Build, den der Text nennt. Liegt nach der Zusage ein anderer Build an der Update-Adresse, installiert Trinity nichts. Berechtigungen und Deinstallation von Modulen kommen mit Schritt 4 über dasselbe Tor.
+- **Aufruf im Renderer:** `window.trinityAPI.confirmCritical({nonce, text, mac_b})`, nicht `window.trinity`. Nur `preload.js` (HUD) bietet ihn an. Die Absenderprüfung läuft bis Schritt 3c über `isFromMainWindow(event)`, danach über `senderFrame`.
+- **Schlüssel K:** `config/confirm_key`, hex, bei jedem Backend-Start neu. Er steht in `.gitignore`, in `file_access.SECRET_NAMES`, fehlt in Backups, in Sandbox-Kopien und wird von `uninstall.bat` entfernt. Fehlt K, ist Stufe B gesperrt. Ist `websocket.require_token` aus, ist jede kritische Aktion gesperrt.
+- **Kanal HUD:** Das HUD meldet sich mit `?client=hud` an der WebSocket-Adresse. Das ist eine Selbstauskunft: Jeder Client mit Token kann sie behaupten. Gegen einen Client ohne Token hält Punkt 1. Gegen einen kompromittierten Renderer mit Token hält nur Stufe B, weil `sig` nur Main bilden kann. Display, Shell und Setup melden sich nicht als HUD, das Dashboard hat keine WebSocket, Telegram ruft diese Handler nicht auf. Kein Python-Client sendet eine kritische Aktion. Tests bilden `sig` mit einem Test-Schlüssel im Prozess (`ConfirmGate(bytes(range(32)))`).
+- **Negativtests:** `backend/tests/test_confirm_gate.py`, `backend/tests/test_confirm_critical_ws.py`, `test_main.py` (Update ohne Gegenzeichnung, geänderter Build), `electron/test/confirm-critical.test.js` (gleiche MACs wie Python, gefälschter MAC, falscher Schlüssel, übergroßer Text).
 
 ### 4. Electron-Fenster und IPC
 

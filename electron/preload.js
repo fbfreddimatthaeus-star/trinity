@@ -32,6 +32,8 @@ contextBridge.exposeInMainWorld("trinityAPI", {
   copyToClipboard: (text) => ipcRenderer.invoke("copy-to-clipboard", text),
   // B7 (2026-09-26): Token für die WebSocket-Verbindung (siehe settings-io.js readWsToken).
   getWsToken: () => ipcRenderer.invoke("get-ws-token"),
+  // Marketplace Schritt 3b: Restore/Update zeigt Electron Main als eigenen Dialog an (main.js "confirm-critical")
+  confirmCritical: (offer) => ipcRenderer.invoke("confirm-critical", offer),
   getAppearance: () => ipcRenderer.invoke("get-appearance"), // Anhang D.6 (2026-11-09): Aussehen aus settings.json
   onAppearance: (callback) => ipcRenderer.on("appearance", (_event, value) => callback(value)),
 });

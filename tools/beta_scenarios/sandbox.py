@@ -32,7 +32,7 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 RUNTIME_DIRS = ("logs", "memory", "config", "outputs", ".selfdev", "extensions")   # 2026-11-07: Erweiterungen
 # Nie in den Sandkasten kopieren: Geheimnisse und Laufzeitdateien der echten Instanz.
-CONFIG_SKIP = {"settings.json", "connected_devices.json", "ws_token"}
+CONFIG_SKIP = {"settings.json", "connected_devices.json", "ws_token", "confirm_key"}
 SAFE_OVERRIDES = {
     "telegram": {"bot_token": "", "chat_id": "", "allowed_user_id": ""},
     "dashboard.enabled": False,
@@ -76,7 +76,7 @@ def prepare(box: Path, model: str | None = None, empty_vault: bool = False) -> P
     for name in RUNTIME_DIRS:
         (box / name).mkdir(parents=True, exist_ok=True)
     for item in (PROJECT_ROOT / "config").iterdir():
-        if item.name in CONFIG_SKIP or item.name.startswith(("settings.json.", "connected_devices.json.", "ws_token")):
+        if item.name in CONFIG_SKIP or item.name.startswith(("settings.json.", "connected_devices.json.", "ws_token", "confirm_key")):
             continue
         target = box / "config" / item.name
         shutil.copytree(item, target) if item.is_dir() else shutil.copy2(item, target)

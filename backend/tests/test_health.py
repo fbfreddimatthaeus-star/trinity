@@ -39,6 +39,7 @@ def test_connections_warn_without_token_and_explain_a_local_only_dashboard():
     assert health.connections(True, "", NOW)["level"] == health.OK
     off = health.connections(False, "", NOW)
     assert off["level"] == health.WARNING and "require_token" in off["next_step"]
+    assert "kritische Aktionen" in off["affects"] and "gesperrt" in off["affects"]     # Schritt 3b
     local = health.connections(True, "Die Anmeldung ist aus.", NOW)
     assert local["level"] == health.INFO and local["cause"] == "Die Anmeldung ist aus."
 

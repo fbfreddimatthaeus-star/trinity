@@ -869,12 +869,13 @@
   setInterval(renderConnection, 1000);
 
   // B7 (2026-09-26): Token des Backends an die Adresse hängen (backend/main.py make_ws_token_check).
+  // Marketplace 3b: client=hud — kritische Aktionen nimmt das Backend nur vom HUD an (Selbstauskunft, ADR 0006).
   async function wsUrl() {
     try {
       const token = await window.trinityAPI?.getWsToken?.();
-      return token ? `${WS_URL}/?token=${encodeURIComponent(token)}` : WS_URL;
+      return token ? `${WS_URL}/?token=${encodeURIComponent(token)}&client=hud` : `${WS_URL}/?client=hud`;
     } catch (_err) {
-      return WS_URL;
+      return `${WS_URL}/?client=hud`;
     }
   }
 

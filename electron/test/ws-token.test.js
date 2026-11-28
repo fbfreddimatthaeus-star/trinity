@@ -44,7 +44,10 @@ describe("jedes Fenster verbindet sich mit Token", () => {
     it(`${file}: holt den Token über ${api}.getWsToken und hängt ihn URL-kodiert an`, () => {
       const src = read(file);
       assert.ok(src.includes(`await window.${api}?.getWsToken?.()`));
-      assert.ok(src.includes("`${WS_URL}/?token=${encodeURIComponent(token)}`"));
+      // Marketplace 3b: das HUD meldet sich als client=hud — nur dort gehen kritische Aktionen (Selbstauskunft, ADR 0006)
+      const hud = file === "renderer/app.js" ? "&client=hud" : "";
+      assert.ok(src.includes(`\`\${WS_URL}/?token=\${encodeURIComponent(token)}${hud}\``), file);
+      if (!hud) assert.ok(!src.includes("client=hud"), `${file} ist kein HUD`);
       assert.ok(/async function connect\(\)/.test(src));
       assert.ok(!/new WebSocket\(WS_URL\)/.test(src), "noch eine Verbindung ohne Token");
     });

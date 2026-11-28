@@ -222,7 +222,8 @@ def connections(ws_token_active: bool, dashboard_local_reason: str, now: datetim
     if not ws_token_active:
         return item("connections", label, WARNING, _iso(now), "Verbindungen ohne Schlüssel",
                     "websocket.require_token ist aus oder der Schlüssel konnte nicht geschrieben werden. "
-                    "Jedes Programm auf diesem PC kann sich verbinden.", "Jede lokale Verbindung zu Trinity.",
+                    "Jedes Programm auf diesem PC kann sich verbinden.", "Jede lokale Verbindung zu Trinity; kritische Aktionen "
+                    "(Löschen, Wiederherstellen, Update, Zusammenlegen) sind gesperrt.",
                     "In settings.json websocket.require_token auf true setzen und Trinity neu starten.")
     if dashboard_local_reason:
         return item("connections", label, INFO, _iso(now), "Dashboard nur auf diesem PC", dashboard_local_reason,
