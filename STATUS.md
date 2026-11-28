@@ -27,7 +27,12 @@
   - „Zieldatei 6.5“ (Entwicklungsfreigabe) gibt es in v7.2 nicht mehr. Die Trennung steht jetzt in v7.2 §6: Trinity darf geschützte Teile nie selbst ändern.
   - „Design Nocturne“ als Standard im Stack: neu ist Titanium Copper Standard, Nocturne bleibt wählbar.
   - Die Ordnerstruktur kennt `modules/`, `docs/marketplace/`, `docs/security/`, `docs/evals/` und `docs/release/` noch nicht.
-- **Nächster Schritt:** Schritt 1, Abgleich nach Marketplace §15.1 (`docs/architecture/v7-abgleich.md`).
+- **Schritt 1 (Abgleich, §15.1):** `docs/architecture/v7-abgleich.md` ordnet jede vorhandene Funktion zu: 16 Core-Bestandteile, 9 vorinstallierte Module (5 Themes, Standardprofil, 3 Stimmen, Wake-Word-Profile, Layout), 14 optionale Gruppen und 6 separate oder zurückgestellte Bereiche. Gestrichen wird nichts. Annahmen:
+  - `vector_store.py` zählt zum Grund-Memory, weil `memory_recall` es braucht.
+  - „App öffnen“ bleibt Core-Grundaktion. Fenster- und Browser-Steuerung gehören zu „Integrationen“.
+  - Kontexte, Datenräume und Junior-Schutz sind Core, weil sie Sicherheit und Datenschutz betreffen.
+  - Befunde: stilles Abschalten exklusiver Erweiterungen, kein Fallback-Theme, Theme-Schema mit 8 statt 20 Werten, festes Eigenwissen, fünf Sicherheitsgrenzen, acht statt sieben Navigationsbereiche, Stimmen als if-Kette.
+- **Nächster Schritt:** Schritt 2, ADRs 0005–0009 und `docs/security/`, `docs/marketplace/`.
 
 ## Stand 2026-11-25, zwölfter Auftrag (Zieldatei 60, Deep Local als Prototyp 2.x)
 
