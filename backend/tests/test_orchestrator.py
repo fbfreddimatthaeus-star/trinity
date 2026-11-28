@@ -6,7 +6,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from backend.agents.orchestrator import Orchestrator, StageCommand, classify_intent, classify_task_type
+from backend.agents.orchestrator import Orchestrator, classify_intent, classify_task_type
 from backend.services import token_log
 
 
@@ -35,11 +35,10 @@ def isolated_token_log(tmp_path, monkeypatch):
         ("Kopiere die Datei nach D:\\Backup.", "windows"),
         ("Was steht heute an?", "briefing"),
         ("Hast du neue E-Mails?", "email"),
-        ("Projiziere das Bild auf den zweiten Bildschirm.", "stage"),
-        # Kollisions-Check (siehe INTENT_KEYWORDS-Kommentar): "zeig mir" ist
-        # auch ein windows-Schlüsselwort — stage muss trotzdem gewinnen.
-        ("Zeig mir wikipedia.org auf Bildschirm 2.", "stage"),
-        ("Räum Bildschirm 2 auf.", "stage"),
+        # 2026-11-28: der stage-Intent ist mit dem Ambient Display entfernt — diese Sätze landen jetzt hier.
+        ("Projiziere das Bild auf den zweiten Bildschirm.", "chat"),
+        ("Zeig mir wikipedia.org auf Bildschirm 2.", "windows"),
+        ("Räum Bildschirm 2 auf.", "chat"),
         ("Trinity, schau dir meinen Bildschirm an.", "vision"),
         ("Was siehst du gerade?", "vision"),
         ("Beschreib das Bild.", "vision"),
@@ -401,124 +400,6 @@ def test_stub_handlers_never_crash_and_mention_missing_setup():
 
 
 # ----------------------------------------------------------------------
-# handle_stage() — Langzeit-Ziel Ambient Display, Modus "stage" (LLM-JSON-
-# Parse wie handle_windows(), siehe orchestrator.py Docstring)
-# ----------------------------------------------------------------------
-def test_handle_stage_url_returns_show_action():
-    router = MagicMock()
-    router.ask.return_value = {
-        "text": '{"action": "show", "kind": "url", "src": "https://wikipedia.org", "title": "Wikipedia"}'
-    }
-    orch = Orchestrator(router, MagicMock(), MagicMock())
-    reply = orch.handle_stage("Zeig mir wikipedia.org auf Bildschirm 2.")
-    assert reply["stage"] == {
-        "action": "show", "kind": "url", "src": "https://wikipedia.org", "title": "Wikipedia",
-    }
-    assert "Bildschirm" in reply["chat"]
-    assert router.ask.call_args.kwargs["task_type"] == "default"   # A4: Befehls-Erkennung nicht übers Code-Modell
-
-
-def test_handle_stage_url_only_ever_sends_https():
-    """Marketplace Schritt 3c: display.html erlaubt nur noch frame-src https:."""
-    router = MagicMock()
-    orch = Orchestrator(router, MagicMock(), MagicMock())
-    for src, expected in (("wikipedia.org", "https://wikipedia.org"), ("http://example.org/a", "https://example.org/a"),
-                          ("HTTPS://example.org", "HTTPS://example.org")):
-        router.ask.return_value = {"text": f'{{"action": "show", "kind": "url", "src": "{src}"}}'}
-        assert orch.handle_stage("Zeig das auf Bildschirm 2.")["stage"]["src"] == expected, src
-    for src in ("file:///C:/Users/x/geheim.html", "javascript://%0Aalert(1)", "ftp://example.org"):
-        router.ask.return_value = {"text": f'{{"action": "show", "kind": "url", "src": "{src}"}}'}
-        reply = orch.handle_stage("Zeig das auf Bildschirm 2.")
-        assert reply["stage"] is None and "https" in reply["chat"], src
-
-
-def test_handle_stage_clear_action():
-    router = MagicMock()
-    router.ask.return_value = {"text": '{"action": "clear"}'}
-    orch = Orchestrator(router, MagicMock(), MagicMock())
-    reply = orch.handle_stage("Räum Bildschirm 2 auf.")
-    assert reply["stage"] == {"action": "clear"}
-
-
-def test_handle_stage_note_reads_from_vault(tmp_path):
-    (tmp_path / "idee.md").write_text("Eine tolle Idee.", encoding="utf-8")
-    router = MagicMock()
-    router.ask.return_value = {
-        "text": '{"action": "show", "kind": "note", "src": "idee", "title": "Idee"}'
-    }
-    memory = MagicMock()
-    memory.vault_path = tmp_path
-    orch = Orchestrator(router, memory, MagicMock())
-    reply = orch.handle_stage("Zeig mir die Notiz idee auf Bildschirm 2.")
-    assert reply["stage"]["kind"] == "note"
-    assert "tolle Idee" in reply["stage"]["text"]
-
-
-def test_handle_stage_note_not_found_reports_cleanly(tmp_path):
-    router = MagicMock()
-    router.ask.return_value = {
-        "text": '{"action": "show", "kind": "note", "src": "nichtvorhanden", "title": "?"}'
-    }
-    memory = MagicMock()
-    memory.vault_path = tmp_path
-    orch = Orchestrator(router, memory, MagicMock())
-    reply = orch.handle_stage("Zeig mir die Notiz nichtvorhanden auf Bildschirm 2.")
-    assert reply["stage"] is None
-    assert "nicht" in reply["chat"].lower()
-
-
-def test_handle_stage_unparsable_response_does_not_crash():
-    router = MagicMock()
-    router.ask.return_value = {"text": "das ist kein JSON"}
-    orch = Orchestrator(router, MagicMock(), MagicMock())
-    reply = orch.handle_stage("Irgendwas Wirres.")
-    assert reply["stage"] is None
-    assert reply["chat"]
-
-
-def test_handle_stage_json_but_not_an_object_does_not_crash():
-    """Gültiges JSON, aber keine Objekt-Form (z.B. eine blanke Liste) —
-    StageCommand.model_validate() muss das als ValidationError behandeln,
-    nicht crashen (real ein Risiko vor dem Pydantic-Umbau: .get() auf einer
-    Liste wäre eine AttributeError gewesen, aber ein anderer, weniger klarer
-    Fehlerpfad als der einheitliche ValidationError-Fang jetzt)."""
-    router = MagicMock()
-    router.ask.return_value = {"text": '["show", "url"]'}
-    orch = Orchestrator(router, MagicMock(), MagicMock())
-    reply = orch.handle_stage("Irgendwas Wirres.")
-    assert reply["stage"] is None
-    assert reply["chat"]
-
-
-# ----------------------------------------------------------------------
-# StageCommand — Jev-Prinzip, erster Schritt: strukturierte, validierte
-# Entscheidung statt rohem dict aus dem LLM-JSON-Parse.
-# ----------------------------------------------------------------------
-def test_stage_command_unknown_action_falls_back_to_unknown():
-    cmd = StageCommand.model_validate({"action": "delete_everything", "kind": "url"})
-    assert cmd.action == "unknown"
-
-
-def test_stage_command_unknown_kind_falls_back_to_unknown():
-    cmd = StageCommand.model_validate({"action": "show", "kind": "video"})
-    assert cmd.kind == "unknown"
-
-
-def test_stage_command_null_fields_normalized_to_empty_string():
-    cmd = StageCommand.model_validate({"action": "clear", "src": None, "title": None})
-    assert cmd.src == ""
-    assert cmd.title == ""
-
-
-def test_stage_command_missing_fields_use_defaults():
-    cmd = StageCommand.model_validate({})
-    assert cmd.action == "unknown"
-    assert cmd.kind == "unknown"
-    assert cmd.src == ""
-    assert cmd.title == ""
-
-
-# ----------------------------------------------------------------------
 # classify_task_type() — Zieldatei Block 9.1 (ModelRouter-Feinrouting
 # innerhalb des `chat`-Intents, getrennt von classify_intent() oben)
 # ----------------------------------------------------------------------
@@ -789,8 +670,8 @@ def test_multi_commands_can_be_switched_off():
     ("Give me my daily summary", "briefing"),
     ("Copy the file report.txt to my desktop", "windows"),
     ("Move notes.md into the archive folder", "windows"),
-    ("Show the dashboard on the second screen", "stage"),
-    ("Put this on screen 2", "stage"),
+    ("Show the dashboard on the second screen", "chat"),   # 2026-11-28: kein stage-Intent mehr
+    ("Put this on screen 2", "chat"),
     # bleibt Gespräch
     ("Move on to the next topic", "chat"),
     ("My second monitor is broken, what can I do?", "chat"),

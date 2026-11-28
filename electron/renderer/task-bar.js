@@ -1,7 +1,7 @@
 (function (root, factory) {
-  // Läuft im Browser (window.TrinityTaskBar — HUD und Ambient Display) UND in Node (require), damit die
+  // Läuft im Browser (window.TrinityTaskBar — HUD) UND in Node (require), damit die
   // Formatierung ohne Browser testbar ist (electron/test/task-bar.test.js).
-  // Icons (Produktreife Schritt 3): icons.js; ohne sie (Ambient Display lädt sie nicht) bleibt die Zeile Text.
+  // Icons (Produktreife Schritt 3): icons.js; ohne sie bleibt die Zeile Text.
   if (typeof module === "object" && module.exports) {
     module.exports = factory(require("./icons.js"));
   } else {
@@ -82,7 +82,7 @@
     };
   }
 
-  // Eine Zeile als Text (Ambient Display, Tests): "Lernen: Quantencomputing ████████░░ 4/6 · ~12 min"
+  // Eine Zeile als Text (Tests, ohne icons.js): "Lernen: Quantencomputing ████████░░ 4/6 · ~12 min"
   function line(task, nowMs) {
     const f = format(task, nowMs);
     if (!f) return "";

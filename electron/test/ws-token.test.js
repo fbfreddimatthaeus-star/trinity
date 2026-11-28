@@ -37,8 +37,7 @@ describe("settings-io.readWsToken", () => {
 
 describe("jedes Fenster verbindet sich mit Token", () => {
   const renderers = {
-    "renderer/app.js": "trinityAPI", "renderer/shell.js": "trinityShellAPI",
-    "renderer/display.js": "trinityDisplayAPI", "renderer/setup.js": "setupAPI",
+    "renderer/app.js": "trinityAPI", "renderer/shell.js": "trinityShellAPI", "renderer/setup.js": "setupAPI",
   };
   for (const [file, api] of Object.entries(renderers)) {
     it(`${file}: holt den Token über ${api}.getWsToken und hängt ihn URL-kodiert an`, () => {
@@ -53,13 +52,13 @@ describe("jedes Fenster verbindet sich mit Token", () => {
     });
   }
 
-  it("alle vier Preloads bieten getWsToken, alle drei Hauptprozesse beantworten get-ws-token", () => {
-    for (const preload of ["preload.js", "shell-preload.js", "display-preload.js", "setup-preload.js"]) {
+  it("alle drei Preloads bieten getWsToken, beide Hauptprozesse beantworten get-ws-token", () => {
+    for (const preload of ["preload.js", "shell-preload.js", "setup-preload.js"]) {
       assert.match(read(preload), /getWsToken: \(\) => ipcRenderer\.invoke\("get-ws-token"\)/, preload);
     }
     // Marketplace Schritt 3c: nur die eigene Seite bekommt den Token (ipc-guard.js), im HUD-Prozess auch der Wizard
     assert.match(read("main.js"), /ipcMain\.handle\("get-ws-token", \(event\) => \(isFromMainWindow\(event\) \|\| setupWindow\.isFromWizard\(event\)\s*\? settingsIO\.readWsToken\(\) : null\)\)/);
-    for (const [entry, check] of [["trinity-shell.js", "isFromShell"], ["trinity-display.js", "isFromDisplay"]]) {
+    for (const [entry, check] of [["trinity-shell.js", "isFromShell"]]) {
       assert.match(read(entry), new RegExp(`ipcMain\\.handle\\("get-ws-token", \\(event\\) => \\(${check}\\(event\\) \\? readWsToken\\(\\) : null\\)\\)`), entry);
     }
   });

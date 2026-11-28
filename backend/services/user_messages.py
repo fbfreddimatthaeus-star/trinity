@@ -396,8 +396,6 @@ _SIE_PHRASES = (
     ("Schau dafür", "Schauen Sie dafür"), ("davon hast du mir", "davon haben Sie mir"), ("Wenn du magst", "Wenn Sie mögen"),
     ("Bei deinen Zielen", "Bei Ihren Zielen"), ("Ich hab dir", "Ich habe Ihnen"), ("ich hab dir", "ich habe Ihnen"),
     ("schau ins Chat-Fenster", "schauen Sie ins Chat-Fenster"), ("Zeig ich dir", "Zeige ich Ihnen"),
-    ("starte es mit start-trinity-display.bat, dann zeig ich's dir dort",
-     "starten Sie es mit start-trinity-display.bat, dann zeige ich es Ihnen dort"),
 )
 
 

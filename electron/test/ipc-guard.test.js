@@ -68,14 +68,14 @@ describe("fromPage: nur die eigene Seite im Hauptframe des eigenen Fensters", ()
 describe("fromRenderer: irgendeine eigene Seite, nur im Hauptframe", () => {
   it("nimmt eigene Seiten an und lehnt iframe, fremde Ordner und fremde Schemata ab", () => {
     const frameEvent = (url, parent = null) => ({ senderFrame: { url, parent } });
-    for (const page of ["index.html", "shell.html", "display.html"]) {
+    for (const page of ["index.html", "shell.html"]) {
       assert.equal(fromRenderer(frameEvent(pageUrl(RENDERER_DIR, page))), true, page);
     }
-    const own = pageUrl(RENDERER_DIR, "display.html");
-    assert.equal(fromRenderer(frameEvent(own, { url: own })), false, "Stage-iframe");
+    const own = pageUrl(RENDERER_DIR, "index.html");
+    assert.equal(fromRenderer(frameEvent(own, { url: own })), false, "Workspace-iframe");
     assert.equal(fromRenderer(frameEvent(pageUrl(RENDERER_DIR, "vendor/x.html"))), false, "Unterordner");
     assert.equal(fromRenderer(frameEvent(pageUrl(path.dirname(RENDERER_DIR), "main.html"))), false, "Elternordner");
-    assert.equal(fromRenderer(frameEvent("https://example.org/display.html")), false);
+    assert.equal(fromRenderer(frameEvent("https://example.org/index.html")), false);
     assert.equal(fromRenderer({ senderFrame: null }), false);
     assert.equal(fromRenderer(undefined), false);
   });

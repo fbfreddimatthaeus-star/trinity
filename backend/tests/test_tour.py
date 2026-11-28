@@ -84,12 +84,10 @@ def test_skipping_ends_the_tour_at_once(monkeypatch):
 def test_tiles_say_what_is_missing_instead_of_promising():
     from backend.services import discover
 
-    tiles = {t["id"]: t for t in discover.tiles({"display": {"enabled": False}, "web_research": {"enabled": False}})}
-    assert list(tiles) == ["kurztour", "aufgaben", "builder", "display", "addons", "recherche", "schleuse", "selbst"]
-    assert not tiles["display"]["available"] and tiles["display"]["missing"].startswith("Geht, sobald")
+    tiles = {t["id"]: t for t in discover.tiles({"web_research": {"enabled": False}})}
+    assert list(tiles) == ["kurztour", "aufgaben", "builder", "addons", "recherche", "schleuse", "selbst"]
     assert not tiles["recherche"]["available"]
     assert tiles["selbst"]["demo"] is False                                    # nur Teaser
-    assert discover.demo_steps("display", {"display": {"enabled": False}}) is None
     assert discover.demo_steps("selbst", {}) is None and discover.demo_steps("gibt-es-nicht", {}) is None
     sie = discover.tiles({"setup": {"behavior": {"address": "sie"}}})
     assert "Sie" in next(t for t in sie if t["id"] == "addons")["text"]
@@ -128,7 +126,7 @@ def test_discover_messages_reach_the_backend(monkeypatch):
 
     core = make_core()
     info = ask(core, {"type": "discover_get"})[0]
-    assert info["type"] == "discover_info" and len(info["tiles"]) == 8
+    assert info["type"] == "discover_info" and len(info["tiles"]) == 7
     monkeypatch.setattr(core, "_start_steps", lambda items: True)
     assert ask(core, {"type": "discover_start", "id": "builder"})[0] == {"type": "discover_started", "id": "builder", "ok": True}
     assert ask(core, {"type": "discover_start", "id": 5})[0]["ok"] is False

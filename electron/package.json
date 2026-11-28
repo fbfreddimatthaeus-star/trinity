@@ -6,7 +6,6 @@
   "scripts": {
     "start": "electron .",
     "shell": "electron trinity-shell.js",
-    "display": "electron trinity-display.js",
     "test": "node --test"
   },
   "author": "Frederik",

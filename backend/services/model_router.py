@@ -588,7 +588,7 @@ class ModelRouter:
                     ("learn.enabled", True, "ein Thema lernen („Lerne …“)"),
                     ("image_gen.enabled", False, "Bilder erzeugen"),
                     ("vision.enabled", True, "den Bildschirm ansehen"),
-                    ("display.enabled", False, "Inhalte auf dem Display zeigen"),
+                    ("workspace.enabled", True, "Inhalte im Workspace zeigen (Bild, 3D-Modell, Statistik)"),
                     ("self_dev.enabled", False, "dich auf Befehl selbst weiterentwickeln"))
         can += [label for key, default, label in optional if cfg_get(s, key, default)]
         cannot = "E-Mails lesen oder senden (der Gmail-Zugang fehlt), Kalender und Termine (kein Kalender angebunden), " \

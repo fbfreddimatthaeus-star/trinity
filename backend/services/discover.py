@@ -27,13 +27,6 @@ TILES: list[dict] = [
                 "du": "Drück Alt+B oder klick oben auf Build. Dort siehst du meine Bausteine und wie sie zusammenhängen.",
                 "sie": "Drücken Sie Alt+B oder klicken Sie oben auf Build. Dort sehen Sie meine Bausteine und wie sie "
                        "zusammenhängen."}]},
-    {"id": "display", "title": "Zweiter Bildschirm", "requires": "display",
-     "missing": "Geht, sobald ein zweiter Bildschirm angeschlossen und das Display eingeschaltet ist.",
-     "du": "Ich zeige Karten, Bilder und Notizen auf dem oberen Monitor.",
-     "sie": "Ich zeige Karten, Bilder und Notizen auf dem oberen Monitor.",
-     "steps": [{"highlight": "composer", "wait": "intent:project", "timeout": 40,
-                "du": "Sag: Zeig eine Karte von Wien auf dem Display.",
-                "sie": "Sagen Sie: Zeig eine Karte von Wien auf dem Display."}]},
     {"id": "addons", "title": "Add-ons",
      "du": "Verhalten und Skills, die du an- und abschalten kannst.", "sie": "Verhalten und Skills, die Sie an- und abschalten können.",
      "steps": [{"highlight": "addons", "wait": None,
@@ -64,8 +57,6 @@ def _form(settings: dict) -> str:
 
 def _available(tile: dict, settings: dict) -> bool:
     need = tile.get("requires")
-    if need == "display":
-        return bool(cfg_get(settings, "display.enabled", False))
     if need == "web_research":
         return bool(cfg_get(settings, "web_research.enabled", True))
     return True

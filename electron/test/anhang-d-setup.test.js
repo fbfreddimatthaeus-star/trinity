@@ -61,11 +61,11 @@ describe("appearance.js — Voreinstellungen, Akzent, Schriftgröße, Kontrast (
   });
 
   it("alle Fenster laden appearance.js und wenden es an; der Main-Prozess verteilt Änderungen", () => {
-    for (const html of ["index.html", "display.html", "shell.html", "setup.html"]) {
+    for (const html of ["index.html", "shell.html", "setup.html"]) {
       assert.match(read("renderer", html), /<script src="appearance\.js"><\/script>/, html);
     }
     assert.match(read("renderer", "app.js"), /TrinityAppearance\?\.apply\(document, value, "#panel"\)/);
-    for (const entry of ["main.js", "trinity-display.js", "trinity-shell.js"]) {
+    for (const entry of ["main.js", "trinity-shell.js"]) {
       assert.match(read(entry), /appearanceMain\.register\(\)/, entry);
     }
     const main = read("appearance-main.js");

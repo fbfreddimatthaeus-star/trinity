@@ -106,17 +106,6 @@ def update(settings: dict, data: dict) -> tuple[dict | None, str]:
     return {"wallet": patch}, "Gespeichert."
 
 
-def display_summary(settings: dict) -> dict:
-    """Kurzfassung für die Finanz-Ecke des zweiten Bildschirms — ohne Adresse, nur Stand."""
-    if not cfg_get(settings, "wallet.enabled", False) or wallet.address() is None:
-        return {"type": "wallet_summary", "enabled": False}
-    money = wallet.balances(settings)
-    net = wallet.network(settings)
-    return {"type": "wallet_summary", "enabled": True, "test": net["name"] != "base",
-            "usdc": None if money is None else f"{money['usdc']:.2f}",
-            "locked": bool(cfg_get(settings, "wallet.locked", False))}
-
-
 def set_card(data: dict) -> tuple[bool, str]:
     """Plan-Schritt 6: Karte hinterlegen — geprüft (Prüfziffer, Ablauf, CVC), nur im Schlüsselspeicher, nie zurückgegeben."""
     card, message = card_pay.validate(data.get("number"), data.get("exp_month"), data.get("exp_year"), data.get("cvc"),

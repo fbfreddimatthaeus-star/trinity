@@ -54,7 +54,7 @@ Die Anbieter verarbeiten die Daten nach ihren eigenen Bedingungen; du schließt 
 | Telegram | Benachrichtigungen, Genehmigungsanfragen der Selbstentwicklung, deine Antworten an den Bot | nur wenn du einen Bot einrichtest |
 | Open-Meteo | dein eingestellter Wohnort bzw. dessen Koordinaten | bei Wetterfragen und im Briefing |
 | Wikipedia, DuckDuckGo, Stack Exchange, arXiv, besuchte Webseiten | Suchbegriffe, Seitenaufrufe | bei Recherche; die eigenständige Web-Recherche ist im Standard aus |
-| OpenStreetMap, Stadia Maps, Wikimedia, Sketchfab | technische Abrufe (deine IP-Adresse) | nur wenn das Display eine Karte, ein Bild aus Wikipedia oder ein Sketchfab-Modell zeigt (die Bibliotheken für Statistik, 3D und Dokumente liegen seit 11.11. im Programm, cdnjs und jsDelivr werden nicht mehr angefragt) |
+| Wikimedia | technische Abrufe (deine IP-Adresse) | nur wenn Trinity ein Bild aus Wikipedia im Workspace zeigt (die Bibliotheken für Statistik, 3D und Dokumente liegen seit 11.11. im Programm, cdnjs und jsDelivr werden nicht mehr angefragt; Karten von OpenStreetMap/Stadia Maps und Sketchfab-Modelle gibt es seit 28.11. nicht mehr) |
 | Hugging Face | Download von Modellen (deine IP-Adresse) | beim ersten Start (Spracherkennung) und bei der ersten Nutzung optionaler Funktionen |
 | Ollama-Bibliothek | Download lokaler Modelle | nur auf Knopfdruck im Setup |
 | GitHub | Abruf des Updates | nur wenn du `update.bat` startest |

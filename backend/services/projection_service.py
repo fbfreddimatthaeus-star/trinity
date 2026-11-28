@@ -1,30 +1,29 @@
 """
 ProjectionService — Builder Projection System (Nutzer-Auftrag 2026-10-29).
 
-Verwaltet, was auf dem Display-Screen gezeigt wird (electron/renderer/display.html, Modi builder/stage):
-Bild, 3D-Modell, Sketch, Statistik/Chart, Webseiten-Screenshot, Karte, Code-Graph, Markdown, Video. Jede Projektion
-geht als WS-Typ `projection` NUR an Display-Clients (sie melden sich mit `display_ready` an; HUD und Shell bekommen
-die oft mehrere MB großen Nachrichten nicht):
+Verwaltet, was im Workspace des HUD gezeigt wird (electron/renderer/workspace-view.js, Zieldatei Anhang E.6):
+Bild, 3D-Modell, Sketch, Statistik/Chart, Webseiten-Screenshot, Code-Graph, Markdown. Jede Projektion geht als
+WS-Typ `projection` NUR an Workspace-Clients (sie melden sich mit `workspace_ready` an; die Shell bekommt die oft
+mehrere MB großen Nachrichten nicht). Das Ambient Display ist seit 2026-11-28 entfernt (Nutzer-Anweisung), mit ihm
+Karte, Video und Sketchfab-Einbettung — sie luden fremde Inhalte und liefen nur dort:
 
     {"type": "projection", "content_type": "chart", "data": {...}, "title": "Umsatz Q3 2026",
      "caption": "Daten aus deiner Notiz vom 28.10.", "projection_id": "<uuid>", "timestamp": "<ISO8601>"}
 
-`data` wird hier vorbereitet und geprüft, bevor es rausgeht — das Display bekommt nie einen Dateipfad, den es selbst
+`data` wird hier vorbereitet und geprüft, bevor es rausgeht — der Workspace bekommt nie einen Dateipfad, den er selbst
 öffnen müsste, nie ein SVG mit Skript und nie eine Vega-Lite-Spec, die fremde Daten nachlädt:
 - image:      Data-URL (Datei/URL/base64 gelesen, Typ an den ersten Bytes erkannt, SVG bereinigt)
 - screenshot: {"image": Data-URL, "url": Adresse} — URL über Playwright (nur öffentliche http(s)-Adressen)
-- model_3d:   {"format": "glb"|"gltf", "data": base64, "name"} oder {"embed_url": Sketchfab-Einbettung, …}
+- model_3d:   {"format": "glb"|"gltf", "data": base64, "name"}
 - sketch:     bereinigtes SVG (sketch_service.sanitize_svg)
 - chart:      Vega-Lite-Spec nur mit Inline-Daten (sketch_service.validate_vega_lite)
-- map:        {"lat", "lon", "zoom", "label", "tiles": {…}} — ein Ortsname wird über Open-Meteo aufgelöst
 - code_graph: {"nodes": [{"id", "label"}], "edges": [{"from", "to"}]} — DOT wird hier umgewandelt
-- markdown:   Text (das Display rendert mit marked + DOMPurify)
-- video:      {"src": http(s)- oder file:///-URL einer MP4/WEBM}
+- markdown:   Text (der Workspace rendert mit marked + DOMPurify)
 
-Warteschlange: queue_projection() hängt an; der nächste Eintrag kommt, wenn der Nutzer im Display „Weiter“ drückt
+Warteschlange: queue_projection() hängt an; der nächste Eintrag kommt, wenn der Nutzer im Workspace „Weiter“ drückt
 (WS `projection_next`) oder nach `projection.queue_advance_seconds` (30 s). Regel 4/10: jede Vorbereitung kann
 scheitern (Datei fehlt, kein Netz, kaputtes SVG) — dann gibt project() None zurück, `last_error` nennt den Grund,
-und das Display bleibt, wie es war. Regel 9: `projection.enabled`, `projection.auto`, `projection.online_lookups`.
+und der Workspace bleibt, wie er war. Regel 9: `projection.enabled`, `projection.auto`, `projection.online_lookups`.
 Regel 3: jede Projektion steht als `projection`-Eintrag in logs/interactions.json.
 """
 from __future__ import annotations
@@ -41,56 +40,43 @@ import uuid
 from datetime import datetime
 from pathlib import Path, PureWindowsPath
 
-import requests
-
 from backend.services import self_optimize
 from backend.services.config import PROJECT_ROOT, get as cfg_get
 from backend.services.sketch_service import chart_spec, sanitize_svg, validate_vega_lite
 
 logger = logging.getLogger("trinity.projection_service")
 
-CONTENT_TYPES = ("image", "model_3d", "sketch", "chart", "screenshot", "map", "code_graph", "markdown", "video")
-# 2026-11-14 (Zieldatei Anhang E.6): was der Workspace im HUD ohne Display zeigt. Karten, Videos und Sketchfab-
-# Einbettungen laden fremde Inhalte — die bleiben isoliert im Display (HUD-CSP default-src 'self').
-WORKSPACE_TYPES = frozenset({"image", "screenshot", "model_3d", "sketch", "chart", "code_graph", "markdown"})
+CONTENT_TYPES = ("image", "model_3d", "sketch", "chart", "screenshot", "code_graph", "markdown")
 IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp",
                ".gif": "image/gif", ".svg": "image/svg+xml"}
 MODEL_EXTENSIONS = (".glb", ".gltf")
-VIDEO_TYPES = {".mp4": "video/mp4", ".webm": "video/webm"}
 TEXT_LANGUAGES = {".py": "python", ".js": "javascript", ".json": "json", ".html": "html", ".css": "css",
                   ".bat": "bat", ".ps1": "powershell", ".toml": "toml", ".yml": "yaml", ".yaml": "yaml", ".txt": "",
                   ".md": None}
 MAX_MARKDOWN_CHARS = 200_000
 MAX_GRAPH_NODES = 60
 MAX_GRAPH_EDGES = 160
-SKETCHFAB_SEARCH_URL = "https://api.sketchfab.com/v3/search"
-SKETCHFAB_EMBED_RE = re.compile(r"^https://sketchfab\.com/models/[0-9a-f]{32}/embed(?:\?[\w=&.%-]*)?$")
-OSM_TILES = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
-STADIA_DARK_TILES = "https://tiles.stadiamaps.com/tiles/alidade_smooth_dark/{z}/{x}/{y}{r}.png"
-# Was über einen Builder-Knoten (WS project_node) nie aufs Display darf: Schlüssel (settings.json), Git-Interna,
+# Was über einen Builder-Knoten (WS project_node) nie in den Workspace darf: Schlüssel (settings.json), Git-Interna,
 # Pakete. Eine Bildschirmübertragung würde sie sonst zeigen.
 _BLOCKED_PARTS = {".git", "venv", "node_modules", ".tts_models", ".selfdev", "__pycache__"}
 _BLOCKED_NAMES = re.compile(r"^(settings(?!\.example).*\.json|\.env.*|credentials.*\.json|token.*\.json)$", re.I)
 
 
 _PROBLEMS = {
-    "disabled": ("Die Projektion aufs Display ist ausgeschaltet (projection.enabled).",
-                 "Projection to the display is turned off (projection.enabled)."),
+    "disabled": ("Die Projektion in den Workspace ist ausgeschaltet (projection.enabled).",
+                 "Projection to the workspace is turned off (projection.enabled)."),
     "offline": ("Dafür müsste ich online suchen, und das ist ausgeschaltet (projection.online_lookups).",
                 "That needs an online lookup, which is turned off (projection.online_lookups)."),
     "network": ("Das Netz hat gerade nicht mitgespielt — versuch es gleich nochmal.",
                 "The network didn't cooperate — try again in a moment."),
     "not_found": ("Das habe ich nicht gefunden.", "I couldn't find that."),
-    "too_large": ("Die Datei ist zu groß fürs Display (projection.max_file_mb).",
-                  "That file is too large for the display (projection.max_file_mb)."),
-    "not_allowed": ("Das zeige ich nicht auf dem Display.", "I won't show that on the display."),
-    "unknown_place": ("Den Ort finde ich nicht.", "I can't find that place."),
+    "too_large": ("Die Datei ist zu groß für den Workspace (projection.max_file_mb).",
+                  "That file is too large for the workspace (projection.max_file_mb)."),
+    "not_allowed": ("Das zeige ich nicht im Workspace.", "I won't show that in the workspace."),
     "gltf_external": ("Diese .gltf-Datei verweist auf weitere Dateien — als .glb exportiert geht's.",
                       "This .gltf file references other files — export it as .glb and it works."),
     "invalid_model": ("Die Datei ist kein lesbares 3D-Modell.", "That file isn't a readable 3D model."),
     "not_an_image": ("Das ist kein Bild, das ich zeigen kann.", "That isn't an image I can show."),
-    "not_a_video": ("Das ist kein Video, das ich abspielen kann (MP4 oder WEBM).",
-                    "That isn't a video I can play (MP4 or WEBM)."),
     "invalid_svg": ("Die Zeichnung war kein gültiges SVG.", "The drawing wasn't valid SVG."),
     "screenshot_failed": ("Die Webseite konnte ich nicht aufnehmen.", "I couldn't capture that website."),
     "navigate_failed": ("Die Webseite konnte ich nicht öffnen.", "I couldn't open that website."),
@@ -98,17 +84,13 @@ _PROBLEMS = {
     "deps_missing": ("Für Screenshots fehlt Playwright (install.bat /full).",
                      "Screenshots need Playwright (install.bat /full)."),
     "no_vault": ("Es ist kein Vault eingerichtet.", "No vault is set up."),
-    "display_needed": ("Das zeigt nur das Display: Karten, Videos und eingebettete Seiten bleiben dort isoliert. "
-                       "Starte es mit start-trinity-display.bat.",
-                       "Only the display shows that: maps, videos and embedded pages stay isolated there. "
-                       "Start it with start-trinity-display.bat."),
 }
 
 
 def problem_text(error: str | None, english: bool = False) -> str:
     """Verständlicher Satz zu ProjectionService.last_error."""
-    german, eng = _PROBLEMS.get(str(error or ""), ("Das konnte ich gerade nicht aufs Display bringen.",
-                                                   "I couldn't put that on the display."))
+    german, eng = _PROBLEMS.get(str(error or ""), ("Das konnte ich gerade nicht in den Workspace bringen.",
+                                                   "I couldn't put that in the workspace."))
     return eng if english else german
 
 
@@ -261,15 +243,15 @@ def python_dependencies(path: Path, root: Path = PROJECT_ROOT, with_importers: b
 
 class ProjectionService:
     """
-    Verwaltet was auf dem Display-Screen gezeigt wird.
+    Verwaltet, was im Workspace des HUD gezeigt wird.
     Unterstützt: Bild, 3D-Modell, Sketch, Statistik/Chart,
-                 Webseite/Screenshot, Karte, Code-Visualisierung, Text/Markdown
+                 Webseite/Screenshot, Code-Visualisierung, Text/Markdown
     """
 
     MIN_ADVANCE_SECONDS = 3.0   # nie schneller weiterschalten, auch wenn der aktuelle Inhalt schon lange steht
 
-    def __init__(self, settings: dict, send_fn=None, has_display_fn=None, geocode_fn=None, screenshot_fn=None,
-                 vault_path_fn=None, has_workspace_fn=None):
+    def __init__(self, settings: dict, send_fn=None, screenshot_fn=None, vault_path_fn=None,
+                 has_workspace_fn=None):
         settings = settings or {}
         self.enabled = bool(cfg_get(settings, "projection.enabled", True))
         self.auto = bool(cfg_get(settings, "projection.auto", True))
@@ -277,11 +259,8 @@ class ProjectionService:
         self.advance_seconds = float(cfg_get(settings, "projection.queue_advance_seconds", 30) or 0)
         self.max_bytes = int(float(cfg_get(settings, "projection.max_file_mb", 25) or 25) * 1024 * 1024)
         self.timeout = float(cfg_get(settings, "projection.timeout_seconds", 12) or 12)
-        self.stadia_key = str(cfg_get(settings, "projection.stadia_api_key", "") or "").strip()
         self.send_fn = send_fn
-        self.has_display_fn = has_display_fn
         self.has_workspace_fn = has_workspace_fn
-        self.geocode_fn = geocode_fn
         self.screenshot_fn = screenshot_fn
         self.vault_path_fn = vault_path_fn
         self.last_error: str | None = None
@@ -302,18 +281,8 @@ class ProjectionService:
             return False
 
     def display_connected(self) -> bool:
-        """Nimmt jemand Projektionen an: das Display oder (seit Anhang E.6) der Workspace im HUD."""
-        return self._ask(self.has_display_fn) or self._ask(self.has_workspace_fn)
-
-    def workspace_only(self) -> bool:
-        """Nur der Workspace im HUD hört zu, kein Display: Fremdinhalte (WORKSPACE_TYPES) gehen dann nicht."""
-        return not self._ask(self.has_display_fn) and self._ask(self.has_workspace_fn)
-
-    def where(self, english: bool = False) -> str:
-        """Ortsangabe für Trinitys Satz („liegt auf dem Display“ / „im Workspace“)."""
-        if self.workspace_only():
-            return "in the workspace" if english else "im Workspace"
-        return "on the display" if english else "auf dem Display"
+        """Nimmt der Workspace im HUD Projektionen an (Anhang E.6)."""
+        return self._ask(self.has_workspace_fn)
 
     def project(self, content_type: str, data, title: str = "", caption: str = "", origin: str = "direct") -> dict | None:
         """Bereitet den Inhalt vor und zeigt ihn sofort (ersetzt den aktuellen). None + last_error, wenn nicht."""
@@ -343,7 +312,7 @@ class ProjectionService:
         return message
 
     def clear(self) -> None:
-        """Leert den Display-Screen (Stage-Modus Idle-State) und die Warteschlange."""
+        """Leert den Workspace und die Warteschlange."""
         with self._lock:
             self._current = None
             self._queue.clear()
@@ -358,7 +327,7 @@ class ProjectionService:
             return [self._summary(message) for message in self._queue]
 
     # ------------------------------------------------------------------
-    # Bedienung aus dem Display (WS projection_next / _show / _remove)
+    # Bedienung aus dem Workspace (WS projection_next / _show / _remove)
     # ------------------------------------------------------------------
     def next(self) -> dict | None:
         with self._lock:
@@ -394,7 +363,7 @@ class ProjectionService:
             return self._current
 
     def snapshot_messages(self) -> list[dict]:
-        """Für ein (neu) verbundenes Display: aktueller Inhalt + Warteschlange."""
+        """Für einen (neu) verbundenen Workspace: aktueller Inhalt + Warteschlange."""
         with self._lock:
             current = self._current
         return ([current] if current else []) + [self._queue_state()]
@@ -479,9 +448,6 @@ class ProjectionService:
         if content_type not in CONTENT_TYPES:
             self.last_error = "unknown_type"
             logger.warning("Unbekannter Projektions-Typ: %r", content_type)
-            return None
-        if content_type not in WORKSPACE_TYPES and self.workspace_only():   # E.6: vor jedem Netzabruf (Geocoding)
-            self.last_error = "display_needed"
             return None
         try:
             prepared = getattr(self, f"_prepare_{content_type}")(data)
@@ -670,50 +636,7 @@ class ProjectionService:
         image = self._prepare_image(url)
         return {"image": image, "url": url[:500]} if image else None
 
-    def find_sketchfab_model(self, query: str) -> dict | None:
-        """Erstes einbettbares Sketchfab-Modell zur Suche (öffentliche Such-API, kein Schlüssel). Angezeigt wird es
-        im Sketchfab-Viewer per iframe — ein Download des GLB bräuchte ein Konto."""
-        if self.workspace_only():   # E.6: der fremde Viewer läuft nur isoliert im Display
-            self.last_error = "display_needed"
-            return None
-        if not self.online_lookups or not str(query or "").strip():
-            self.last_error = "offline" if not self.online_lookups else "empty"
-            return None
-        try:
-            resp = requests.get(SKETCHFAB_SEARCH_URL, params={"type": "models", "q": query[:120], "count": 8},
-                                timeout=self.timeout, headers={"User-Agent": "Trinity/1.0 (persoenlicher Assistent)"})
-            resp.raise_for_status()
-            results = resp.json().get("results", [])
-        except (requests.RequestException, ValueError) as exc:
-            logger.info("Sketchfab-Suche fehlgeschlagen: %s", exc)
-            self.last_error = "network"
-            return None
-        for hit in results:
-            uid = str(hit.get("uid", ""))
-            if not re.fullmatch(r"[0-9a-f]{32}", uid) or hit.get("isAgeRestricted"):
-                continue
-            license_info = hit.get("license")
-            return {
-                "embed_url": f"https://sketchfab.com/models/{uid}/embed?autostart=1&ui_theme=dark&ui_infos=0",
-                "name": str(hit.get("name", ""))[:120],
-                "author": str((hit.get("user") or {}).get("displayName") or (hit.get("user") or {}).get("username")
-                              or "")[:80],
-                "license": str(license_info.get("label", "") if isinstance(license_info, dict) else license_info or "")[:60],
-                "page_url": f"https://sketchfab.com/3d-models/{uid}",
-            }
-        self.last_error = "not_found"
-        return None
-
     def _prepare_model_3d(self, data) -> dict | None:
-        if isinstance(data, dict) and data.get("embed_url"):
-            url = str(data["embed_url"])
-            if self.workspace_only():
-                self.last_error = "display_needed"
-                return None
-            if not SKETCHFAB_EMBED_RE.match(url):
-                self.last_error = "not_allowed"
-                return None
-            return {key: str(data.get(key, ""))[:200] for key in ("embed_url", "name", "author", "license", "page_url")}
         if isinstance(data, dict):
             data = data.get("path") or data.get("data")
         text = str(data or "").strip()
@@ -741,7 +664,7 @@ class ProjectionService:
             return None
         uris = [item.get("uri", "") for key in ("buffers", "images") for item in gltf.get(key, []) if item.get("uri")]
         if any(not uri.startswith("data:") for uri in uris):
-            # externe .bin/.png-Dateien kann das Display aus einer Nachricht nicht nachladen
+            # externe .bin/.png-Dateien kann der Workspace aus einer Nachricht nicht nachladen
             self.last_error = "gltf_external"
             return None
         return {"format": "gltf", "data": base64.b64encode(raw).decode("ascii"), "name": name}
@@ -764,48 +687,6 @@ class ProjectionService:
         if spec is None:
             self.last_error = "invalid_chart"
         return spec
-
-    def map_tiles(self) -> dict:
-        if self.stadia_key:
-            return {"url": f"{STADIA_DARK_TILES}?api_key={urllib.parse.quote(self.stadia_key)}", "dark_filter": False,
-                    "attribution": "© Stadia Maps © OpenMapTiles © OpenStreetMap-Mitwirkende"}
-        # Ohne Schlüssel liefert Stadia 401 (gemessen 2026-10-29) — dann OSM, im Display dunkel eingefärbt
-        return {"url": OSM_TILES, "dark_filter": True, "attribution": "© OpenStreetMap-Mitwirkende"}
-
-    def geocode(self, name: str) -> dict | None:
-        if not self.online_lookups or self.geocode_fn is None:
-            self.last_error = "offline" if not self.online_lookups else "no_geocoder"
-            return None
-        try:
-            place = self.geocode_fn(name)
-        except Exception as exc:  # noqa: BLE001 — Regel 4
-            logger.info("Geocoding fehlgeschlagen: %s", exc)
-            place = None
-        if not place:
-            self.last_error = "unknown_place"
-            return None
-        label = ", ".join(str(part) for part in (place.get("name"), place.get("country")) if part)
-        return {"lat": place.get("latitude"), "lon": place.get("longitude"), "zoom": 11, "label": label or name}
-
-    def _prepare_map(self, data) -> dict | None:
-        if isinstance(data, str):
-            data = self.geocode(data)
-            if data is None:
-                return None
-        if not isinstance(data, dict):
-            return None
-        try:
-            lat = float(data.get("lat", data.get("latitude")))
-            lon = float(data.get("lon", data.get("longitude")))
-            zoom = int(data.get("zoom", 11) or 11)
-        except (TypeError, ValueError):
-            self.last_error = "invalid_map"
-            return None
-        if not (-90 <= lat <= 90 and -180 <= lon <= 180):
-            self.last_error = "invalid_map"
-            return None
-        return {"lat": lat, "lon": lon, "zoom": max(1, min(18, zoom)), "label": str(data.get("label", ""))[:120],
-                "tiles": self.map_tiles()}
 
     def _prepare_code_graph(self, data) -> dict | None:
         if isinstance(data, str):
@@ -863,28 +744,13 @@ class ProjectionService:
         fence = "````" if "```" in text else "```"
         return f"# {path.name}\n\n{fence}{language}\n{text}\n{fence}\n"
 
-    def _prepare_video(self, data) -> dict | None:
-        text = str(data.get("src", "") if isinstance(data, dict) else data or "").strip()
-        if re.match(r"^https://\S+$", text, re.I):
-            if Path(urllib.parse.urlparse(text).path).suffix.lower() not in VIDEO_TYPES:
-                self.last_error = "not_a_video"
-                return None
-            return {"src": text, "kind": "url"}
-        path = self.resolve_file(text, VIDEO_TYPES)
-        if path is None:
-            return None
-        if path.stat().st_size <= 0:
-            self.last_error = "empty"
-            return None
-        return {"src": path.as_uri(), "kind": "file", "name": path.name}
-
     # ------------------------------------------------------------------
     # Builder-Knoten (Auftrag, Teil 6) — WS {type: "project_node", node_id, node_type, node_path}
     # ------------------------------------------------------------------
     def project_node(self, node_id: str, node_type: str = "", node_path: str = "", label: str = "") -> dict | None:
         """Lädt zum angeklickten Knoten den passenden Inhalt und projiziert ihn: Python-Datei -> Inhalt als
         Markdown + Abhängigkeitsgraph (Warteschlange), Dienst/Agent/Modell -> Statistik von heute als Chart,
-        Vault-Knoten -> Notiz als Markdown, Bild/Video/3D-Datei -> direkt."""
+        Vault-Knoten -> Notiz als Markdown, Bild/3D-Datei -> direkt."""
         node_id, node_type, node_path = str(node_id or ""), str(node_type or ""), str(node_path or "")
         label = str(label or node_id)
         vault = self._vault()
@@ -903,7 +769,7 @@ class ProjectionService:
         return None
 
     def _project_file_node(self, raw_path: str) -> dict | None:
-        allowed = set(IMAGE_TYPES) | set(MODEL_EXTENSIONS) | set(VIDEO_TYPES) | set(TEXT_LANGUAGES)
+        allowed = set(IMAGE_TYPES) | set(MODEL_EXTENSIONS) | set(TEXT_LANGUAGES)
         path = self.resolve_file(raw_path, allowed, restricted=True)
         if path is None:
             return None
@@ -913,8 +779,6 @@ class ProjectionService:
             return self.project("image", str(path), title=title, origin="builder")
         if suffix in MODEL_EXTENSIONS:
             return self.project("model_3d", str(path), title=title, origin="builder")
-        if suffix in VIDEO_TYPES:
-            return self.project("video", str(path), title=title, origin="builder")
         markdown = self.file_markdown(path)
         if markdown is None:
             return None

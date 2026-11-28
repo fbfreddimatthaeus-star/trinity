@@ -368,10 +368,6 @@
       }
     ]
   },
-  "display": {
-    "enabled": false,
-    "index": 1
-  },
   "projection": {
     "enabled": true,
     "auto": true,
@@ -379,8 +375,7 @@
     "queue_advance_seconds": 30,
     "max_file_mb": 25,
     "timeout_seconds": 12,
-    "sketch_timeout_seconds": 120,
-    "stadia_api_key": ""
+    "sketch_timeout_seconds": 120
   },
   "builder": {
     "enabled": true

@@ -151,8 +151,7 @@ def test_fixed_messages_have_a_sie_form_without_du_left():
              um.close_app_result("still_open", "Word"), um.close_app_result("protected", "Explorer"),
              um.no_answer_possible({"local": ["unreachable"], "claude": "unreachable"}, True),
              um.no_answer_possible({"local": ["memory"]}, True), um.no_answer_possible({"local": ["timeout"]}, False),
-             "Ich hab dir Code geschrieben — schau ins Chat-Fenster.", "Zeig ich dir auf dem zweiten Bildschirm.",
-             "Das Display läuft gerade nicht — starte es mit start-trinity-display.bat, dann zeig ich's dir dort."]
+             "Ich hab dir Code geschrieben — schau ins Chat-Fenster.", "Zeig ich dir auf dem zweiten Bildschirm."]
     texts += [t for t in vars(um).values() if isinstance(t, str) and "settings.json ist kein gültiges JSON" in t]
     for text in texts:
         assert _DU.search(text), text                      # die Liste enthält wirklich du-Texte

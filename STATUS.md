@@ -92,6 +92,23 @@
     - Berechtigungen sind nur im Display gesperrt. Das HUD braucht `navigator.clipboard`.
     - `allow-forms` bleibt, damit eingebettete Seiten mit Suchfeld funktionieren.
     - Kein `will-attach-webview`-Schutz, weil `webviewTag` überall aus bleibt (der Test prüft das).
+- **Zwischenauftrag (28.11.): Ambient Display entfernt.** Dein Auftrag: „lösch da transparente display aus dem kompletten projekt“. IMPLEMENTIERT.
+  - Annahme: Gemeint ist das Ambient Display auf dem zweiten Monitor (`trinity-display.js`). Die Shell (`trinity-shell.js`) ist auch transparent, sie bleibt.
+  - Entfernt: `trinity-display.js`, `display-preload.js`, `monitor-utils.js`, `renderer/display.html`, `renderer/display.js`, `start-trinity-display.bat`, `npm run display` und `electron/test/trinity-display.test.js`.
+  - Mit entfernt, weil nur das Display sie zeigte: Karte (Leaflet, Kacheln von OpenStreetMap und Stadia Maps), Video, Sketchfab-Einbettung, eingebettete Webseite, der Intent und WS-Typ `stage`, die Anmeldung `display_ready`, der Ordner `electron/renderer/vendor/leaflet-1.9.4` und in `settings.example.json` der Block `display` und `stadia_api_key`.
+  - Projektionen zeigt jetzt nur der Workspace im HUD: Bild, Screenshot, 3D-Modell aus eigener Datei, Skizze, Statistik, Code-Graph, Dokument. `ProjectionService` fragt dafür, ob ein Workspace angemeldet ist (`workspace_ready`). Ohne Workspace meldet der Builder „Der Workspace ist gerade nicht offen.“
+  - `projection-view.js` baut kein `<iframe>` und kein `<video>` mehr. Der Test `electron/test/projection-view.test.js` (übernommen aus dem Display-Test) prüft das und die SRI-Hashes der Bibliotheken.
+  - Bilder aus Wikipedia lädt weiter das Backend (`web_search_service.py`). Darum bleibt Wikimedia in `DATENSCHUTZ.md` und `docs/legal/README.md`. OpenStreetMap, Stadia Maps und Sketchfab sind dort gestrichen. `THIRD_PARTY_NOTICES.md` nennt Leaflet nicht mehr.
+  - Geändertes Verhalten:
+    - Sätze wie „zeig das auf dem zweiten Bildschirm“ oder „zeig mir eine Karte von …“ gehen jetzt an Chat oder Windows-Steuerung. Die Tests in `test_orchestrator.py` und `test_decisions.py` halten das fest.
+    - Die Entdecken-Seite hat sieben statt acht Kacheln, „Zweiter Bildschirm“ fehlt. `BETA_TESTPLAN.md` ist angepasst.
+    - Das Setup sagt jetzt „Die Farben gelten auch für die Shell.“
+    - Die Fähigkeit im ModelRouter heißt „Inhalte im Workspace zeigen“ (`workspace.enabled`) statt `display.enabled`.
+  - Prüfwerkzeuge: `faehigkeiten.json` ohne e03 und e04 (Karte, zweiter Bildschirm). In `rag_eval.py` fragt die Display-Frage jetzt nach dem Workspace, weil ihre Zieldateien fehlen. Messungen davor und danach sind an dieser einen Frage nicht vergleichbar. `sandbox.py` und `crash_loop_check.py` starten kein Display mehr.
+  - Doku: ADR 0006 hat einen Nachtrag, `infos/TRINITY_DISPLAY_SPEC.md` ist als entfernt markiert und bleibt als Geschichte. `v7-abgleich.md`, `komponenten.md` und `README.md` nennen das Display nicht mehr. Historische Ergebnisse (Linie S, `produkt-abgleich-v6.md`) und diese Datei bleiben unverändert.
+  - Für den Plan: Schritt 5 (Fallback-CSS) und die Screenshots in Schritt 3, 5, 10 und 11 betreffen nur noch HUD, Setup und Shell. In Schritt 12 prüft die stille Testinstallation, dass das Setup keine gelöschte Datei vermisst.
+  - Für dich offen (CLAUDE.md darfst nur du ändern): Der Abschnitt „Ambient Display (Oberer Monitor)“, in der Ordnerstruktur `trinity-display.js` und `display.html`, in der Definition of Done „Ambient Display (zweiter Monitor)“ und „Builder-Modus im Display“, in der Definition of Done beim Intent-Routing der Intent `stage`.
+  - Tests: Backend 4146 bestanden, 1 übersprungen, HUD-Prüfung über CDP 24/24 (Entdecken zeigt sieben Kacheln), Shell startet im Sandkasten, Electron 783/783 (vorher 820, die Display-Tests sind weg), Dateiscan 0 Funde, `settings.json` und `interactions.json` unverändert.
 - **Nächster Schritt:** Schritt 4 (Module Manager, §15.4).
 
 ## Stand 2026-11-25, zwölfter Auftrag (Zieldatei 60, Deep Local als Prototyp 2.x)

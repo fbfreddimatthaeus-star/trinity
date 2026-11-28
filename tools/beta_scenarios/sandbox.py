@@ -6,7 +6,7 @@
     python tools/beta_scenarios/sandbox.py stop
 
 prepare  kopiert config/ (settings.json mit sicheren Änderungen: Telegram, Dashboard, Trinity Connect,
-         Voice Loop, Wake-Word, Selbstentwicklung und Display aus) und den Vault in den Sandkasten.
+         Voice Loop, Wake-Word und Selbstentwicklung aus) und den Vault in den Sandkasten.
 run      startet das echte Backend; VOR dem Start wird JEDE Modul-Konstante, die auf logs/, memory/,
          config/, outputs/ oder .selfdev/ im Projekt zeigt, in den Sandkasten umgebogen — generisch,
          nicht über eine handgepflegte Liste (ein neuer Pfad in einem neuen Dienst rutscht so nicht
@@ -40,7 +40,6 @@ SAFE_OVERRIDES = {
     "voice_loop.enabled": False,
     "wake_word.enabled": False,
     "self_dev.enabled": False,
-    "display.enabled": False,
     "goal_engine.telegram": False,
     "fugu.background_eval.enabled": False,
     "local_llm.base_url": "http://127.0.0.1:11434",

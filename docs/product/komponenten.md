@@ -6,7 +6,7 @@ Kennzeichnung: **vorhanden** (schon im Code, nur benannt), **neu** (in Schritt 3
 
 ## Tokens (`electron/renderer/tokens.css`)
 
-Eine Datei für alle vier Fenster (`index.html`, `setup.html`, `shell.html`, `display.html`). Sie wird nach `fonts/fonts.css` und vor dem Seiten-`<style>` geladen.
+Eine Datei für alle drei Fenster (`index.html`, `setup.html`, `shell.html`; das Ambient Display ist seit 2026-11-28 entfernt). Sie wird nach `fonts/fonts.css` und vor dem Seiten-`<style>` geladen.
 
 | Gruppe | Namen | Herkunft |
 |---|---|---|

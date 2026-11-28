@@ -1,17 +1,19 @@
-// Builder Projection System (2026-10-29, Nutzer-Auftrag) — die Viewer der Bühne im Display.
+// Builder Projection System (2026-10-29, Nutzer-Auftrag) — die Viewer der Projektionen im Workspace des HUD
+// (workspace-view.js, Zieldatei Anhang E.6; bis 2026-11-28 auch im entfernten Ambient Display).
 //
 // Jede Projektion (WS-Typ `projection`, backend/services/projection_service.py) bekommt einen eigenen Viewer:
-// image, screenshot, model_3d, sketch, chart, map, code_graph, markdown, video (+ webpage für den älteren
-// `stage`-Typ). Der alte Inhalt blendet in 200 ms aus, danach der neue in 400 ms ein.
+// image, screenshot, model_3d, sketch, chart, code_graph, markdown. Karte, Video und eingebettete Seiten
+// (iframe) sind seit 2026-11-28 entfernt — sie luden fremde Inhalte. Der alte Inhalt blendet in 200 ms aus,
+// danach der neue in 400 ms ein.
 //
 // Sicherheit:
-// - Bibliotheken nur bei Bedarf, mitgeliefert unter vendor/ (2026-11-11, Eigenbau vor Fremddienst 5.6: das Display
-//   lädt nichts mehr von cdnjs/jsDelivr). Jede Datei mit Integritäts-Hash (SRI) des Originals vom CDN — stimmt der
-//   Hash nicht, führt der Browser die Datei nicht aus; electron/test/trinity-display.test.js prüft die Hashes.
+// - Bibliotheken nur bei Bedarf, mitgeliefert unter vendor/ (2026-11-11, Eigenbau vor Fremddienst 5.6: nichts
+//   von cdnjs/jsDelivr). Jede Datei mit Integritäts-Hash (SRI) des Originals vom CDN — stimmt der Hash nicht,
+//   führt der Browser die Datei nicht aus; electron/test/projection-view.test.js prüft die Hashes.
 // - Markdown und SVG gehen nur durch DOMPurify ins DOM (RETURN_DOM_FRAGMENT), nie über innerHTML. Ohne DOMPurify
-//   (Datei fehlt) zeigt das Display Markdown als reinen Text und SVG als <img> (dort laufen keine Skripte).
+//   (Datei fehlt) zeigt der Workspace Markdown als reinen Text und SVG als <img> (dort laufen keine Skripte).
 // - Vega läuft mit dem Ausdrucks-Interpreter (ast + expressionInterpreter) — kein eval, die CSP bleibt ohne
-//   'unsafe-eval'. Links in Markdown navigieren nie (das Display-Fenster bliebe sonst auf der fremden Seite).
+//   'unsafe-eval'. Links in Markdown navigieren nie (das Fenster bliebe sonst auf der fremden Seite).
 (() => {
   const LIBS = {
     three: [
@@ -32,12 +34,6 @@
       { src: "vendor/vega-embed-6.26.0/vega-embed.min.js",
         integrity: "sha384-TqXb8su49m5OnEpKGO8m+VrgHesrUxyP22HgpXi4hnh1Hm43dXroiSYemNf5D8lv" },
     ],
-    leaflet: [
-      { css: "vendor/leaflet-1.9.4/leaflet.min.css",
-        integrity: "sha384-c6Rcwz4e4CITMbu/NBmnNS8yN2sC3cUElMEMfP3vqqKFp7GOYaaBBCqmaWBjmkjb" },
-      { src: "vendor/leaflet-1.9.4/leaflet.min.js",
-        integrity: "sha384-NElt3Op+9NBMCYaef5HxeJmU4Xeard/Lku8ek6hoPTvYkQPh3zLIrJP7KiRocsxO" },
-    ],
     purify: [
       { src: "vendor/dompurify-3.1.6/purify.min.js",
         integrity: "sha384-+VfUPEb0PdtChMwmBcBmykRMDd+v6D/oFmB3rZM/puCMDYcIvF968OimRh4KQY9a" },
@@ -56,24 +52,16 @@
 
   const TYPE_LABEL = {
     image: "Bild", screenshot: "Screenshot", model_3d: "3D-Modell", sketch: "Skizze", chart: "Statistik",
-    map: "Karte", code_graph: "Code-Graph", markdown: "Dokument", video: "Video", webpage: "Webseite",
+    code_graph: "Code-Graph", markdown: "Dokument",
   };
   const TYPE_ICON = {
-    image: "▣", screenshot: "⧉", model_3d: "◈", sketch: "✎", chart: "▥", map: "⌖", code_graph: "⋔",
-    markdown: "¶", video: "▶", webpage: "⧉",
+    image: "▣", screenshot: "⧉", model_3d: "◈", sketch: "✎", chart: "▥", code_graph: "⋔", markdown: "¶",
   };
   const SAFE_IMAGE_RE = /^data:image\/(png|jpeg|webp|gif|svg\+xml);base64,[A-Za-z0-9+/=]+$/;
   // Erlaubte Adressen in Markdown/SVG (DOMPurify): nur http(s) und Sprungmarken, Bilder zusätzlich als data:.
   // Relative Adressen fliegen raus — „//server/share/x.png“ würde in dieser file://-Seite zum UNC-Pfad, und Windows
   // schickte beim Laden die Anmeldung (NTLM) an den Server (Sicherheitsprüfung 2026-10-29).
   const SAFE_URI_RE = /^(?:https?:|#)/i;
-  const SKETCHFAB_RE = /^https:\/\/sketchfab\.com\/models\/[0-9a-f]{32}\/embed(\?[\w=&.%-]*)?$/;
-  // Marketplace Schritt 3c: keine Popups, keine Navigation des Displays, kein Download aus dem iframe
-  const FRAME_SANDBOX = "allow-scripts allow-same-origin allow-forms";
-  const TILE_HOSTS = {
-    "https://tile.openstreetmap.org/": "© OpenStreetMap-Mitwirkende",
-    "https://tiles.stadiamaps.com/": "© Stadia Maps © OpenMapTiles © OpenStreetMap-Mitwirkende",
-  };
   const CHART_CONFIG = {
     background: "#1C1E2B",
     view: { stroke: "transparent" },
@@ -237,33 +225,7 @@
       imageViewer(frame, data && data.image);
     },
 
-    webpage(body, data) {
-      const url = String((data && data.url) || "");
-      // Marketplace Schritt 3c: nur https (display.html frame-src https:), fremde Seiten in der iframe-Sandbox
-      if (!/^https:\/\//i.test(url)) throw new Error("Adresse ungültig (nur https)");
-      body.classList.add("with-url");
-      body.appendChild(el("div", "proj-url", url));
-      const frame = document.createElement("iframe");
-      frame.className = "proj-frame";
-      frame.sandbox = FRAME_SANDBOX;
-      frame.referrerPolicy = "no-referrer";
-      frame.src = url;
-      body.appendChild(frame);
-    },
-
     async model_3d(body, data) {
-      if (data && data.embed_url) {
-        if (!SKETCHFAB_RE.test(data.embed_url)) throw new Error("Einbettung nicht erlaubt");
-        const frame = document.createElement("iframe");
-        frame.className = "proj-frame proj-embed";
-        frame.sandbox = FRAME_SANDBOX;
-        frame.referrerPolicy = "no-referrer";
-        frame.src = data.embed_url;
-        frame.allow = "autoplay; fullscreen; xr-spatial-tracking";
-        frame.referrerPolicy = "no-referrer";
-        body.appendChild(frame);
-        return null;
-      }
       await loadLib("three");
       const THREE = window.THREE;
       const host = el("div", "proj-3d");
@@ -410,43 +372,6 @@
       return { dispose: () => result.finalize() };
     },
 
-    async map(body, data) {
-      const lat = Number(data && data.lat);
-      const lon = Number(data && data.lon);
-      if (!Number.isFinite(lat) || !Number.isFinite(lon)) throw new Error("Koordinaten fehlen");
-      const tiles = (data && data.tiles) || {};
-      const host = Object.keys(TILE_HOSTS).find((prefix) => String(tiles.url || "").startsWith(prefix));
-      if (!host) throw new Error("Kartenquelle nicht erlaubt");
-      await loadLib("leaflet");
-      const L = window.L;
-      const mapDiv = el("div", "proj-map");
-      if (tiles.dark_filter) mapDiv.classList.add("dark-tiles");
-      body.appendChild(mapDiv);
-      const zoom = Math.max(1, Math.min(18, Number(data.zoom) || 11));
-      const map = L.map(mapDiv, { zoomControl: true, attributionControl: true }).setView([lat, lon], Math.min(zoom, 4));
-      // Zuordnung fest im Code (Leaflet setzt Attributionen als HTML) — nie Text vom Backend
-      L.tileLayer(tiles.url, { maxZoom: 19, attribution: TILE_HOSTS[host] }).addTo(map);
-      const marker = L.circleMarker([lat, lon], {
-        radius: 9, color: "#9184D9", weight: 2, fillColor: "#9184D9", fillOpacity: 0.55,
-      }).addTo(map);
-      if (data.label) {
-        marker.bindTooltip(el("span", null, data.label), { permanent: true, direction: "top", offset: [0, -10],
-          className: "proj-map-label" });
-      }
-      const observer = new ResizeObserver(() => map.invalidateSize());
-      observer.observe(mapDiv);
-      setTimeout(() => {
-        map.invalidateSize();
-        map.flyTo([lat, lon], zoom, { duration: 1.4 });   // Auto-Zoom auf den Marker
-      }, 450);
-      return {
-        dispose() {
-          observer.disconnect();
-          map.remove();
-        },
-      };
-    },
-
     code_graph(body, data) {
       const nodes = ((data && data.nodes) || []).slice(0, 60);
       const ids = new Set(nodes.map((n) => n.id));
@@ -536,27 +461,12 @@
         article.textContent = "";
         article.appendChild(el("pre", "proj-md-plain", text));
       }
-      // Links nie im Display-Fenster öffnen
+      // Links nie im HUD-Fenster öffnen
       article.addEventListener("click", (event) => {
         if (event.target.closest && event.target.closest("a")) event.preventDefault();
       });
     },
 
-    video(body, data) {
-      const src = String((data && data.src) || "");
-      // lokale Videos nur mit Laufwerksbuchstabe (file:///C:/…) — nie ein Netzwerkpfad (file:////server/…)
-      if (!/^https:\/\/\S+\.(mp4|webm)(\?\S*)?$/i.test(src) && !/^file:\/\/\/[A-Za-z]:\/[^?#]+\.(mp4|webm)$/i.test(src)) {
-        throw new Error("Videoquelle ungültig");
-      }
-      const video = document.createElement("video");
-      video.className = "proj-video";
-      video.controls = true;
-      video.autoplay = true;
-      video.playsInline = true;
-      video.src = src;
-      body.appendChild(video);
-      return { dispose: () => { video.pause(); video.removeAttribute("src"); video.load(); } };
-    },
   };
 
   // ------------------------------------------------------------------

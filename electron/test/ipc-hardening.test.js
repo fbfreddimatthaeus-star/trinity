@@ -9,9 +9,9 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const read = (file) => fs.readFileSync(path.join(__dirname, "..", file), "utf8");
-const WINDOWS = ["main.js", "setup-window.js", "trinity-shell.js", "trinity-display.js"];
-const PRELOADS = ["preload.js", "shell-preload.js", "display-preload.js", "setup-preload.js"];
-const GUARD = /isFromMainWindow\(event\)|isFromWizard\(event\)|isFromShell\(event\)|isFromDisplay\(event\)|fromRenderer\(event\)/;
+const WINDOWS = ["main.js", "setup-window.js", "trinity-shell.js"];
+const PRELOADS = ["preload.js", "shell-preload.js", "setup-preload.js"];
+const GUARD = /isFromMainWindow\(event\)|isFromWizard\(event\)|isFromShell\(event\)|fromRenderer\(event\)/;
 
 describe("Schritt 3c: Fenster", () => {
   it("jedes Fenster läuft in der Sandbox, mit Kontext-Isolation und ohne Node im Renderer", () => {
@@ -30,12 +30,6 @@ describe("Schritt 3c: Fenster", () => {
       assert.match(src, /webContents\.setWindowOpenHandler\(\(\) => \(\{ action: "deny" \}\)\)/, file);
     }
   });
-
-  it("das Display (fremde Seiten in der Bühne) gibt keine Berechtigung außer Vollbild", () => {
-    const src = read("trinity-display.js");
-    assert.match(src, /setPermissionRequestHandler\(\(_wc, permission, callback\) =>\s*callback\(permission === "fullscreen"\)\)/);
-    assert.match(src, /setPermissionCheckHandler\(\(_wc, permission\) => permission === "fullscreen"\)/);
-  });
 });
 
 describe("Schritt 3c: IPC", () => {
@@ -50,7 +44,7 @@ describe("Schritt 3c: IPC", () => {
       }
       assert.ok(!/ipcMain\.(?:handle|on)\("[\w-]+", (?:async )?\(\) =>/.test(src), `${file}: Handler ohne event`);
     }
-    assert.ok(count >= 27, `nur ${count} Handler gefunden`);   // Stand 3c: HUD 12, Wizard 9, Display 3, Shell 2, Aussehen 1
+    assert.ok(count >= 24, `nur ${count} Handler gefunden`);   // Stand: HUD 12, Wizard 9, Shell 2, Aussehen 1 (Display entfernt 2026-11-28)
   });
 
   it("Preloads geben nie das IPC-Event oder ipcRenderer an den Renderer", () => {

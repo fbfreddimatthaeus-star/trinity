@@ -200,7 +200,7 @@ WINDOWS_NO_TARGET_REPLIES = frozenset({WINDOWS_NO_TARGET, user_messages.to_engli
 # Zieldatei 30.6 (globaler Kill Switch, 2026-11-17): solange Trinity angehalten ist, laufen nur noch Gespräch und
 # direkte, sofortige Befehle. Alles, was Arbeit im Hintergrund, einen Agenten oder Geld bewegt (auch Intents, die eine
 # Erweiterung ergänzt hat), wartet bis „weiter“ — darum eine Erlaubt-Liste statt einer Sperrliste.
-HALT_ALLOWED_INTENTS = frozenset({"chat", "remember", "weather", "briefing", "builder", "stage", "windows"})
+HALT_ALLOWED_INTENTS = frozenset({"chat", "remember", "weather", "briefing", "builder", "windows"})
 
 
 def _halted(core) -> bool:
@@ -386,7 +386,7 @@ PANEL_SETTINGS: dict[str, tuple] = {
     # Security-Review 2026-11-07: kein freier Pfad über WebSocket — Trinity startet den Eintrag später als Programm.
     # Ein eigener Pfad bleibt eine Sache für Fortgeschrittene in settings.json; "" = Chrome, sonst Brave, sonst Edge.
     "apps.browser": (("", "chrome", "brave", "edge"), True, ""),
-    # 2026-11-09 (Anhang D.6, Aussehen Stufe 1): wirkt sofort in HUD, Display und Shell (electron/appearance-main.js
+    # 2026-11-09 (Anhang D.6, Aussehen Stufe 1): wirkt sofort in HUD und Shell (electron/appearance-main.js
     # beobachtet settings.json); die Werte prüft auch electron/renderer/appearance.js
     "appearance.preset": (("nocturne", "titanium", "graphit", "nacht", "glut"), True, "nocturne"),
     "appearance.accent": (re.compile(r"(?:#[0-9a-fA-F]{6})?"), True, ""),
@@ -959,16 +959,13 @@ class TrinityCore:
             telegram_service=self.telegram, cloud_llm_service=self.cloud,
             context_fn=lambda: self.context,          # 57.4: Fakten nur aus dem aktiven Kontext
         )
-        # 2026-10-29 — Builder Projection System: was Trinity zeigen will, landet auf dem Display (nur an
-        # Display-Clients, siehe broadcast_display). Der Wetter-Dienst wird geteilt — sein Geocoding (Open-Meteo)
-        # löst auch Kartenorte auf.
         self.weather = WeatherService(settings)
-        self._display_clients: set = set()
-        # 2026-11-14 (Zieldatei Anhang E.6): der Workspace im HUD (WS workspace_ready) zeigt Projektionen auch.
+        # 2026-10-29 — Builder Projection System: was Trinity zeigen will, landet im Workspace des HUD (WS
+        # workspace_ready, Zieldatei Anhang E.6; nur an Workspace-Clients, siehe broadcast_display). Das Ambient
+        # Display ist seit 2026-11-28 entfernt (Nutzer-Anweisung).
         self._workspace_clients: set = set()
         self.projection = ProjectionService(
-            settings, send_fn=self.broadcast_display, has_display_fn=lambda: bool(self._display_clients),
-            geocode_fn=self.weather.geocode, vault_path_fn=lambda: self.memory.vault_path,
+            settings, send_fn=self.broadcast_display, vault_path_fn=lambda: self.memory.vault_path,
             has_workspace_fn=lambda: bool(self._workspace_clients),
         )
         self.sketch = SketchService(self.router, settings)
@@ -1238,7 +1235,6 @@ class TrinityCore:
     async def unregister(self, ws) -> None:
         self.clients.discard(ws)
         self.confirm_gate.forget(id(ws))
-        self._display_clients.discard(ws)
         self._workspace_clients.discard(ws)
         for key in [k for k in getattr(self, "_code_sessions", {}) if k[0] == id(ws)]:
             self._code_sessions.pop(key).cancel.set()   # Terminal zu: laufender Auftrag endet, Rückfragen = nein
@@ -1258,7 +1254,6 @@ class TrinityCore:
                 dead.append(ws)
         for ws in dead:
             self.clients.discard(ws)
-            self._display_clients.discard(ws)
             self._workspace_clients.discard(ws)
 
     def broadcast(self, message: dict) -> None:
@@ -1278,23 +1273,22 @@ class TrinityCore:
     async def _send_display_async(self, message: dict) -> None:
         payload = json.dumps(message, ensure_ascii=False)
         switch = self._workspace_switch(message)
-        for ws in list(self._display_clients | self._workspace_clients):
+        for ws in list(self._workspace_clients):
             try:
                 await ws.send(payload)
                 if switch and ws in self._workspace_clients:
                     await ws.send(switch)
             except Exception:  # noqa: BLE001 — Fenster weg
-                self._display_clients.discard(ws)
                 self._workspace_clients.discard(ws)
 
     def _workspace_switch(self, message: dict) -> str | None:
-        """Zieldatei Anhang E.6: zeigt Trinity ein eigenes 3D-Modell (.glb/.gltf) und läuft kein Display, wechselt
-        der Workspace angekündigt ins 3D-Modul. Der HUD bietet „Zurück“, der Chat bleibt. Abschaltbar über
+        """Zieldatei Anhang E.6: zeigt Trinity ein eigenes 3D-Modell (.glb/.gltf), wechselt der Workspace
+        angekündigt ins 3D-Modul. Der HUD bietet „Zurück“, der Chat bleibt. Abschaltbar über
         workspace.auto_switch."""
         data = message.get("data")
         if message.get("type") != "projection" or message.get("content_type") != "model_3d" \
                 or not isinstance(data, dict) or not data.get("format") \
-                or not cfg_get(self.settings, "workspace.auto_switch", True) or not self.projection.workspace_only():
+                or not cfg_get(self.settings, "workspace.auto_switch", True):
             return None
         self_optimize.log_event("workspace_module", module="3d", projection_id=message.get("projection_id"))
         title = str(message.get("title") or data.get("name") or "3D-Modell")[:120]
@@ -1302,16 +1296,16 @@ class TrinityCore:
                            "projection_id": message.get("projection_id")}, ensure_ascii=False)
 
     def broadcast_display(self, message: dict) -> bool:
-        """Builder Projection System (2026-10-29): Projektionen gehen nur an Fenster, die sich mit `display_ready`
-        als Display angemeldet haben — HUD und Shell bekommen die oft mehrere MB großen Bilder/Modelle nicht.
-        Thread-sicher wie broadcast(). False, wenn kein Display verbunden ist."""
-        if self._event_loop is None or not (self._display_clients or self._workspace_clients):
+        """Builder Projection System (2026-10-29): Projektionen gehen nur an Fenster, die sich mit `workspace_ready`
+        als Workspace angemeldet haben — die Shell bekommt die oft mehrere MB großen Bilder/Modelle nicht.
+        Thread-sicher wie broadcast(). False, wenn kein Workspace offen ist."""
+        if self._event_loop is None or not self._workspace_clients:
             return False
         try:
             asyncio.run_coroutine_threadsafe(self._send_display_async(message), self._event_loop)
             return True
         except RuntimeError as exc:
-            logger.debug("Display-Nachricht übersprungen (Event-Loop nicht bereit): %s", exc)
+            logger.debug("Workspace-Nachricht übersprungen (Event-Loop nicht bereit): %s", exc)
             return False
 
     def _wake_graph_loop(self) -> None:
@@ -2575,7 +2569,6 @@ class TrinityCore:
             "windows": self.orchestrator.handle_windows,
             "email": self.orchestrator.handle_email,
             "briefing": self.orchestrator.handle_briefing,
-            "stage": self.orchestrator.handle_stage,
             "research": self.orchestrator.handle_research,
             "learn": self.orchestrator.handle_learn,
             "goal": self.orchestrator.handle_goal,
@@ -2605,9 +2598,8 @@ class TrinityCore:
                 "speech": text_reply.get("speech", ""),
                 "action": text_reply.get("action"),
                 "image": text_reply.get("image"),
-                "stage": text_reply.get("stage"),
             }
-        return {"chat": text_reply, "speech": text_reply, "action": None, "image": None, "stage": None}
+        return {"chat": text_reply, "speech": text_reply, "action": None, "image": None}
 
     def _code_without_foreign_script(self, text: str, chat: str) -> str:
         """Fähigkeiten-Lauf 2026-10-31 (echt, c02): „Dieser Code berechnet … Hier ist eine详细的解释已省略…“ — qwen2.5:7b
@@ -2634,7 +2626,7 @@ class TrinityCore:
         """
         Gemeinsamer Pfad für Voice Loop + Text-Turn + Dashboard-Chat:
         klassifiziert den Intent (chat/remember/code/builder/windows/email/
-        briefing/stage), routet deterministische Intents über den
+        briefing), routet deterministische Intents über den
         Orchestrator, `chat` läuft über ModelRouter (mit Two-Stage bei
         Bedarf). Gibt {'reply','source','interrupted'} zurück.
 
@@ -2710,7 +2702,7 @@ class TrinityCore:
             reply = self._for_address(user_messages.SELF_DEV_DISABLED)
             if self._reply_language(text) == language.ENGLISH:
                 reply = user_messages.to_english(user_messages.SELF_DEV_DISABLED)
-            intent, outcome = "self_dev_off", {"chat": reply, "speech": reply, "action": None, "image": None, "stage": None}
+            intent, outcome = "self_dev_off", {"chat": reply, "speech": reply, "action": None, "image": None}
         elif self._halt_blocks(intent):
             intent, outcome = "halted", self._halted_outcome(text)
         elif intent != "chat":
@@ -2820,9 +2812,9 @@ class TrinityCore:
     # ------------------------------------------------------------------
     # Builder Projection System (2026-10-29, Nutzer-Auftrag)
     # ------------------------------------------------------------------
-    # Befehle mit eigener Rückmeldung — dort gibt es nichts nachzuzeigen (project/stage/image_gen projizieren selbst)
+    # Befehle mit eigener Rückmeldung — dort gibt es nichts nachzuzeigen (project/image_gen projizieren selbst)
     AUTO_PROJECT_SKIP_INTENTS = frozenset({
-        "project", "stage", "image_gen", "builder", "windows", "self_dev", "challenge", "remember", "goal", "learn",
+        "project", "image_gen", "builder", "windows", "self_dev", "challenge", "remember", "goal", "learn",
         "deep", "task_control", "decision_record", "knowledge", "learning", "timeline",
     })
     _IMAGE_NAME_RE = re.compile(r"\.(?:png|jpe?g|webp|gif)$", re.IGNORECASE)
@@ -2830,15 +2822,15 @@ class TrinityCore:
     def _after_turn(self, user_text: str, intent: str, result: dict, source: str = "chat",
                     attachments: list | None = None) -> None:
         """Merkt die Antwort für „zeig das auf dem Bildschirm“ und startet die automatische Projektion
-        (Orchestrator._auto_project) in einem eigenen Thread — der Voice Loop wartet nie darauf. Ohne verbundenes
-        Display, mit `projection.auto: false` oder bei Befehlen passiert nichts."""
+        (Orchestrator._auto_project) in einem eigenen Thread — der Voice Loop wartet nie darauf. Ohne offenen
+        Workspace, mit `projection.auto: false` oder bei Befehlen passiert nichts."""
         if self._tour_wait and tour.matches(self._tour_wait, intent):
             self._tour_event.set()       # Kurztour: der Nutzer hat den verlangten Zug gemacht
         if (result or {}).get("task_id"):
             return       # „dauert einen Moment“ — gemerkt und projiziert wird das Ergebnis, wenn es kommt (2026-10-31)
         reply = str((result or {}).get("reply") or "")
         orchestrator = self.orchestrator
-        if intent not in ("project", "stage") and callable(getattr(orchestrator, "remember_answer", None)):
+        if intent != "project" and callable(getattr(orchestrator, "remember_answer", None)):
             orchestrator.remember_answer(reply)
         projection = getattr(self, "projection", None)
         if projection is None or not (projection.enabled and projection.auto) or not projection.display_connected():
@@ -2867,15 +2859,15 @@ class TrinityCore:
         threading.Thread(target=run, name="projection-auto", daemon=True).start()
 
     def _apply_outcome_effects(self, intent: str, outcome: dict) -> None:
-        """Was ein Befehl außer Text noch zeigt (Bild, Bühne) — im Zug und bei der Zustellung eines Ergebnisses aus
+        """Was ein Befehl außer Text noch zeigt (Bild) — im Zug und bei der Zustellung eines Ergebnisses aus
         dem Hintergrund gleich."""
         if intent == "image_gen" and outcome.get("image") is not None:
             # Langzeit-Ziel "Bild-Generierung" — eigener Broadcast-Typ
             # statt das Bild in den Text zu quetschen (app.js rendert
             # ausschließlich textContent, siehe Sicherheits-Tests für
-            # index.html/shell.html/display.html). Seit 2026-10-29 zusätzlich
-            # als Projektion aufs Display (Builder Projection System, ersetzt
-            # den früheren `stage`-Broadcast) — ohne Display folgenlos.
+            # index.html/shell.html). Seit 2026-10-29 zusätzlich als
+            # Projektion in den Workspace (Builder Projection System) — ohne
+            # offenen Workspace folgenlos.
             image = outcome["image"]
             self.broadcast({
                 "type": "image", "role": "trinity",
@@ -2884,13 +2876,6 @@ class TrinityCore:
             shown = self.projection.project("image", getattr(image, "path", None) or image.data_url,
                                             title=image.prompt, caption="lokal generiert", origin="image_gen")
             self.orchestrator.remember_image(shown["data"] if shown else image.data_url)
-        if intent == "stage" and outcome.get("stage") is not None:
-            # Langzeit-Ziel Ambient Display, Modus "stage" (siehe
-            # orchestrator.py handle_stage()) — URL/Vault-Notiz statt
-            # eines generierten Bildes (das läuft über den image_gen-Fall
-            # oben). Folgenlos, falls keine Display läuft (kein
-            # verbundener Client hört auf `type:'stage'`).
-            self.broadcast({"type": "stage", **outcome["stage"]})
 
     # ------------------------------------------------------------------
     # Presence Layer + Worker Layer (2026-10-31, Nutzer-Auftrag)
@@ -2983,7 +2968,7 @@ class TrinityCore:
             return self._outcome_from_status(self.task_manager.get_status(task_id))
         logger.info("Auftrag läuft im Hintergrund weiter (%s, %s): %r", job["task_type"], task_id, text[:80])
         ack = presence.ack_text(job["task_type"], job.get("subject", ""), english=turn_language == language.ENGLISH)
-        return {"chat": ack, "speech": ack, "action": None, "image": None, "stage": None,
+        return {"chat": ack, "speech": ack, "action": None, "image": None,
                 "task_id": task_id, "task_type": job["task_type"]}
 
     def _run_background_intent(self, task_id: str, text: str, intent: str) -> dict:
@@ -3009,7 +2994,7 @@ class TrinityCore:
                 chat, speech = str(raw.get("chat") or ""), str(raw.get("speech") or raw.get("chat") or "")
             else:
                 chat = speech = str(raw or "")
-            return {"chat": chat, "speech": speech, "action": None, "image": None, "stage": None}
+            return {"chat": chat, "speech": speech, "action": None, "image": None}
         manager.set_progress(task_id, current_step=self._BACKGROUND_STEPS.get(task_type, "Arbeite"), indeterminate=True)
         return self._handle_orchestrated_intent(text, intent)
 
@@ -3018,13 +3003,13 @@ class TrinityCore:
         if status is not None and status.status == COMPLETED and isinstance(status.result, dict):
             result = status.result
             return {"chat": str(result.get("chat") or ""), "speech": str(result.get("speech") or result.get("chat") or ""),
-                    "action": result.get("action"), "image": result.get("image"), "stage": result.get("stage")}
+                    "action": result.get("action"), "image": result.get("image")}
         if status is not None and status.status == FAILED:
             message = failure_text(status, status.language == language.ENGLISH)   # 27.4: was, warum, was nun
         else:
             message = "Okay, abgebrochen." if status is not None and status.status == CANCELLED else \
                 "Dabei ist etwas schiefgegangen."
-        return {"chat": message, "speech": message, "action": None, "image": None, "stage": None}
+        return {"chat": message, "speech": message, "action": None, "image": None}
 
     def _deliver_background_result(self, status) -> str:
         """Die Presence-Schicht stellt ein Ergebnis aus dem Hintergrund zu: Chat (mit task_id, `task_final`),
@@ -3061,7 +3046,7 @@ class TrinityCore:
 
     def _junior_blocked_outcome(self, text: str) -> dict:
         reply = junior.BLOCKED_REPLY_EN if self._reply_language(text) == language.ENGLISH else junior.BLOCKED_REPLY
-        return {"chat": reply, "speech": reply, "action": None, "image": None, "stage": None}
+        return {"chat": reply, "speech": reply, "action": None, "image": None}
 
     def _halt_blocks(self, intent: str) -> bool:
         return _halted(self) and intent not in HALT_ALLOWED_INTENTS
@@ -3071,7 +3056,7 @@ class TrinityCore:
             reply = "I'm stopped right now. Say “resume” and I'll take that on."
         else:
             reply = "Ich bin gerade angehalten. Sag „weiter“, dann mache ich das."
-        return {"chat": reply, "speech": reply, "action": None, "image": None, "stage": None}
+        return {"chat": reply, "speech": reply, "action": None, "image": None}
 
     def _start_self_dev_task(self, wish: str | None = None) -> None:
         presence = getattr(self, "presence", None)
@@ -3105,7 +3090,7 @@ class TrinityCore:
             self.projection.clear()
 
     def _projection_nodes(self) -> list[dict]:
-        """Was die Builder-Liste im Display zum Anklicken anbietet: die Knoten des Struktur-Graphen (Dienste,
+        """Was die Builder-Liste im HUD zum Anklicken anbietet: die Knoten des Struktur-Graphen (Dienste,
         Agenten, Modelle, Speicher), die Python-Dateien der Agenten/Dienste und der Vault (Ordner + neueste Notizen)."""
         groups: list[dict] = []
         try:
@@ -4124,17 +4109,9 @@ class TrinityCore:
                     "type": "builder_saved", "ok": ok, "count": len(positions),
                     "saved_at": self.builder_service.saved_at() if ok else None,
                 })
-        elif msg_type == "display_ready":
-            # Builder Projection System (2026-10-29): dieses Fenster ist ein Display — es bekommt ab jetzt die
-            # Projektionen und sofort den aktuellen Inhalt samt Warteschlange (nach einem Neuverbinden).
-            self._display_clients.add(ws)
-            for message in self.projection.snapshot_messages():
-                await self._reply(ws, message)
-            if cfg_get(self.settings, "wallet.enabled", False):          # 4.6: Finanz-Ecke gleich füllen
-                await self._reply(ws, await self._in_executor(wallet_panel.display_summary, self.settings))
         elif msg_type == "workspace_ready":
-            # 2026-11-14 (Zieldatei Anhang E.6): der HUD zeigt Projektionen in seinen Workspace-Modulen, ohne Display
-            # nur Typen ohne Fremdinhalt (ProjectionService.WORKSPACE_TYPES). Abschaltbar über workspace.enabled.
+            # 2026-11-14 (Zieldatei Anhang E.6): der HUD zeigt Projektionen in seinen Workspace-Modulen, nur Typen
+            # ohne Fremdinhalt (ProjectionService.CONTENT_TYPES). Abschaltbar über workspace.enabled.
             if cfg_get(self.settings, "workspace.enabled", True):
                 self._workspace_clients.add(ws)
                 for message in self.projection.snapshot_messages():
@@ -4144,12 +4121,12 @@ class TrinityCore:
         elif msg_type == "projection_nodes":
             await self._reply(ws, {"type": "projection_nodes", "groups": await self._in_executor(self._projection_nodes)})
         elif msg_type == "project_node":
-            # Klick auf einen Knoten (Builder im Display oder im HUD): passenden Inhalt laden und projizieren
+            # Klick auf einen Knoten (Builder im HUD): passenden Inhalt laden und projizieren
             node = {key: str(data.get(key) or "")[:500] for key in ("node_id", "node_type", "node_path", "label")}
             if not (node["node_id"] or node["node_path"]):
                 return
             if not self.projection.display_connected():
-                await self._reply(ws, {"type": "projection_error", "message": "Das Display läuft gerade nicht."})
+                await self._reply(ws, {"type": "projection_error", "message": "Der Workspace ist gerade nicht offen."})
                 return
             shown = await self._in_executor(
                 self.projection.project_node, node["node_id"], node["node_type"], node["node_path"], node["label"],
@@ -5424,7 +5401,6 @@ class TrinityCore:
         if ok:
             self.settings.setdefault("wallet", {}).update(patch["wallet"])
             self_optimize.log_event("wallet_settings", keys=sorted(patch["wallet"]))
-            self.broadcast_display(await self._in_executor(wallet_panel.display_summary, self.settings))
         elif patch is not None:
             message = "Konnte die Einstellung nicht speichern."
         await self._reply(ws, {"type": "wallet_result", "ok": bool(ok), "message": message})
@@ -7296,7 +7272,7 @@ def _start_log_retention_scheduler(core: TrinityCore):
 
 
 async def _task_update_loop(core: TrinityCore) -> None:
-    """`task_update` fürs HUD (Aufgaben-Leiste) und das Display: alle `presence.update_interval_seconds` (2 s),
+    """`task_update` fürs HUD (Aufgaben-Leiste): alle `presence.update_interval_seconds` (2 s),
     solange etwas läuft oder gerade fertig wurde — danach einmal die leere Liste, dann Ruhe. Start, Ende und
     Pause kommen zusätzlich sofort (TrinityCore._on_task_event)."""
     interval = max(0.5, float(core.presence.config["update_interval_seconds"]))
@@ -7323,8 +7299,8 @@ async def _compress_idle_loop(core: TrinityCore) -> None:
 
 
 async def _service_status_loop(core: TrinityCore) -> None:
-    """Periodischer Status-Broadcast für die TrinityOS Display (Backend/
-    Ollama/Whisper-Ampel oben rechts, siehe CLAUDE.md "Ambient Display").
+    """Periodischer Status-Broadcast für das HUD (Backend/Ollama/Whisper-
+    Status, connection-state.js und panel-models.js).
     Rein additiv — rührt den bestehenden Broadcast-Vertrag (state/message/
     notify/tts_done) nicht an. Kein Absturz bei Fehlern (Regel 4): ein
     fehlgeschlagener Zyklus überspringt nur diesen Durchlauf."""
@@ -7458,19 +7434,12 @@ async def _day_cycle_loop(core: TrinityCore) -> None:
 async def _wallet_expiry_loop(core: TrinityCore) -> None:
     """Zieldatei 4.6: eine Zahlungs-Rückfrage ohne Antwort verfällt — Schweigen ist nie Zustimmung (Regel ④)."""
     loop = asyncio.get_running_loop()
-    tick = 0
     while True:
         if cfg_get(core.settings, "wallet.enabled", False):
             try:
                 await loop.run_in_executor(None, core.payments.expire_stale)
             except Exception as exc:  # noqa: BLE001 — Regel 4
                 logger.debug("Ablauf der Zahlungs-Rückfragen übersprungen: %s", exc)
-            if tick % 5 == 0:          # Plan-Schritt 5: Kontostand für die Finanz-Ecke des Displays, alle 5 Minuten
-                try:
-                    core.broadcast_display(await loop.run_in_executor(None, wallet_panel.display_summary, core.settings))
-                except Exception as exc:  # noqa: BLE001 — Regel 4
-                    logger.debug("Wallet-Stand fürs Display übersprungen: %s", exc)
-        tick += 1
         await asyncio.sleep(60)
 
 

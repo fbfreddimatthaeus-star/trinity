@@ -8,7 +8,7 @@ import pytest
 
 from backend.services.decisions import (
     ActionProposal, BuilderValidation, Choice, DecisionEngine, GoalPlan, QualityScore, RoutingDecision,
-    StageCommand, WindowsCommand, extract_json, normalize_goal_type, parse_decision, strip_think,
+    WindowsCommand, extract_json, normalize_goal_type, parse_decision, strip_think,
 )
 from backend.services.local_llm_service import LocalLLMError
 
@@ -59,11 +59,6 @@ def test_windows_command_normalizes_unknown_actions_and_args():
     assert WindowsCommand.model_validate({"action": "open_app", "args": None}).args == {}
     assert WindowsCommand.model_validate({"action": None}).action == "unknown"
     assert "open_app" in WindowsCommand.llm_json_schema()["properties"]["action"]["enum"]
-
-
-def test_stage_command_still_behaves_like_step_one():
-    cmd = StageCommand.model_validate({"action": "clear", "src": None, "kind": None})
-    assert (cmd.action, cmd.kind, cmd.src) == ("clear", "unknown", "")
 
 
 def test_goal_plan_normalizes_types_and_milestone_objects():

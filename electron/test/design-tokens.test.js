@@ -59,8 +59,8 @@ describe("tokens.css", () => {
     assert.match(tokens, /@media \(prefers-reduced-motion: reduce\)\{\s*\*, \*::before, \*::after\{[^}]*animation-duration:\.01ms !important;[^}]*transition-duration:\.01ms !important;/);
   });
 
-  it("alle vier Fenster laden tokens.css nach den Schriften und vor ihrem eigenen Stil", () => {
-    for (const page of ["index.html", "setup.html", "shell.html", "display.html"]) {
+  it("alle drei Fenster laden tokens.css nach den Schriften und vor ihrem eigenen Stil", () => {
+    for (const page of ["index.html", "setup.html", "shell.html"]) {
       const html = read(page);
       const link = html.indexOf('<link rel="stylesheet" href="tokens.css" />');
       assert.ok(link > html.indexOf('href="fonts/fonts.css"'), page);

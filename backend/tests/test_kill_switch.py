@@ -127,7 +127,7 @@ def test_halt_allows_only_direct_intents():
     core = make_core()
     assert core._halt_blocks("research") is False           # nicht angehalten: nichts gesperrt
     core.task_manager.halt()
-    assert all(not core._halt_blocks(i) for i in ("chat", "remember", "weather", "windows", "stage", "builder"))
+    assert all(not core._halt_blocks(i) for i in ("chat", "remember", "weather", "windows", "builder"))
     assert all(core._halt_blocks(i) for i in ("research", "self_dev", "learn", "code", "wallet", "neu_aus_erweiterung"))
 
 

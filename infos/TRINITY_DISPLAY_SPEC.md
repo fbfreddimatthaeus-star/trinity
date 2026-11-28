@@ -1,5 +1,7 @@
 # TRINITY — Oberer Bildschirm (Ambient Display) · Umsetzungs-Spec
 
+> **ENTFERNT am 2026-11-28 (Nutzer-Anweisung).** Das Fenster, seine Dateien und `npm run display` gibt es nicht mehr. Projektionen zeigt der Workspace im HUD. Diese Spec bleibt nur als Geschichte.
+
 > Ablegen als `trinity/TRINITY_DISPLAY_SPEC.md`. Claude Code: diese Datei ist die
 > Vorgabe für ein neues Renderer-Fenster. Design-Referenz liegt als HTML-Entwurf
 > vor (`Trinity Oberer Bildschirm.dc.html`, separat), diese Spec ist bindend.

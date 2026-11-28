@@ -58,7 +58,7 @@ describe("Gegenzeichnung durch Electron Main", () => {
       else process.env.TRINITY_SETTINGS_PATH = before;
       fs.rmSync(dir, { recursive: true, force: true });
     }
-    for (const preload of ["preload.js", "shell-preload.js", "display-preload.js", "setup-preload.js"]) {
+    for (const preload of ["preload.js", "shell-preload.js", "setup-preload.js"]) {
       assert.ok(!/confirm_key|readConfirmKey/.test(read(preload)), preload);
     }
   });

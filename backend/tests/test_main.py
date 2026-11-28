@@ -692,13 +692,12 @@ def test_orchestrated_intent_turn_respects_speak_false():
 
 
 # ----------------------------------------------------------------------
-# Langzeit-Ziel "Bild-Generierung"/Ambient-Display-"stage"-Modus —
-# process_turn() muss aus dem Orchestrator-Ergebnis die passenden
-# zusätzlichen Broadcasts bauen (siehe main.py _handle_orchestrated_intent/
+# Langzeit-Ziel "Bild-Generierung" — process_turn() muss aus dem
+# Orchestrator-Ergebnis die passenden zusätzlichen Broadcasts bauen (siehe main.py _handle_orchestrated_intent/
 # process_turn).
 # ----------------------------------------------------------------------
 def test_image_gen_intent_broadcasts_image_and_projects_it():
-    # seit 2026-10-29 (Builder Projection System) als Projektion aufs Display statt `stage`-Broadcast
+    # seit 2026-10-29 (Builder Projection System) als Projektion in den Workspace statt `stage`-Broadcast
     core = make_core()
     fake_image = MagicMock(data_url="data:image/png;base64,abc", prompt="ein Fuchs", path="outputs/images/x.png")
     core.orchestrator.handle_image_gen = MagicMock(
@@ -727,36 +726,6 @@ def test_image_gen_intent_without_image_broadcasts_neither():
     core.process_turn("Mal mir einen Fuchs.")
 
     assert not any(m.get("type") in ("image", "stage") for m in broadcasts)
-
-
-def test_stage_intent_broadcasts_stage_message():
-    core = make_core()
-    core.orchestrator.handle_stage = MagicMock(
-        return_value={
-            "chat": "Zeige Wikipedia.", "speech": "Zeig ich dir.",
-            "stage": {"action": "show", "kind": "url", "src": "https://wikipedia.org", "title": "Wikipedia"},
-        }
-    )
-    broadcasts = []
-    core.broadcast = MagicMock(side_effect=lambda msg: broadcasts.append(msg))
-
-    core.process_turn("Zeig mir wikipedia.org auf Bildschirm 2.")
-
-    stage_msgs = [m for m in broadcasts if m.get("type") == "stage"]
-    assert stage_msgs and stage_msgs[0]["src"] == "https://wikipedia.org"
-
-
-def test_stage_intent_without_result_broadcasts_nothing():
-    core = make_core()
-    core.orchestrator.handle_stage = MagicMock(
-        return_value={"chat": "Das habe ich nicht verstanden.", "speech": "Das habe ich nicht verstanden.", "stage": None}
-    )
-    broadcasts = []
-    core.broadcast = MagicMock(side_effect=lambda msg: broadcasts.append(msg))
-
-    core.process_turn("Irgendwas Wirres auf Bildschirm 2.")
-
-    assert not any(m.get("type") == "stage" for m in broadcasts)
 
 
 # ======================================================================

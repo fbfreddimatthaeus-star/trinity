@@ -50,8 +50,6 @@
 
     {"id": "e01", "block": "E", "text": "Öffne den Builder.", "expect": {"intent": "builder", "event": "open_builder", "no_windows_action": true}},
     {"id": "e02", "block": "E", "text": "Schließe den Builder.", "expect": {"intent": "builder", "event": "close_builder", "no_windows_action": true}},
-    {"id": "e03", "block": "E", "text": "Zeig wikipedia.org auf Bildschirm 2.", "expect": {"intent": "stage", "event": "stage", "no_windows_action": true}},
-    {"id": "e04", "block": "E", "text": "Räum Bildschirm 2 auf.", "expect": {"intent": "stage", "event": "stage"}},
 
     {"id": "f01", "block": "F", "text": "Was siehst du auf meinem Bildschirm?", "expect": {"intent": "vision", "contains_any": ["Drucker", "0x0000011b", "11b"]}},
     {"id": "f02", "block": "F", "text": "Generiere ein Bild von einem roten Apfel auf einem Holztisch.", "expect": {"intent": "image_gen", "event": "image"}},

@@ -69,7 +69,7 @@ function setup({ open = true } = {}) {
 const GLB = { type: "projection", content_type: "model_3d", title: "Auto", data: { format: "glb", data: "AAAA" } };
 
 describe("Workspace — Modul-Zuordnung", () => {
-  it("eigene Inhalte bekommen ein Modul, fremde bleiben im Display", () => {
+  it("eigene Inhalte bekommen ein Modul, fremde keins", () => {
     const of = (content_type, data) => Workspace.moduleFor({ content_type, data });
     assert.equal(of("image"), "files");
     assert.equal(of("screenshot"), "files");

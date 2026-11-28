@@ -20,7 +20,7 @@ Die Lizenztexte der Python-Pakete liegen in deren `*.dist-info`-Ordnern, die von
 | Spracherkennung faster-whisper (Modell `medium` von Systran) | Download beim ersten Start (Hugging Face) | kopiert | mitgeliefert (`medium` und `small` fürs Wake-Word) | MIT |
 | kokoro-Stimme (`.tts_models/kokoro/`) | nicht von `install.bat` geladen | kopiert | nicht enthalten | Apache-2.0 |
 | Piper-Stimmen (`.tts_models/piper/`, aus den Releases von k2-fsa/sherpa-onnx) | `install.bat` lädt Kerstin, weitere auf Knopfdruck im Setup (SHA-256 geprüft) | kopiert | mitgeliefert: Kerstin und Alba (englisch), weitere auf Knopfdruck | Stimmen CC0, darin eSpeak-NG-Daten (GPL-3.0) |
-| Bibliotheken des Displays (`electron/renderer/vendor/`) | im Repository (seit 11.11.) | kopiert | mitgeliefert | siehe Display, Lizenztext je Ordner in `LICENSE.txt` |
+| Bibliotheken der Viewer (`electron/renderer/vendor/`) | im Repository (seit 11.11.) | kopiert | mitgeliefert | siehe Viewer, Lizenztext je Ordner in `LICENSE.txt` |
 | pip (PyPA) | im venv | kopiert | mitgeliefert (für die optionalen Pakete der Setup-Seite) | MIT |
 | Git (MinGit von Git for Windows 2.56.0.windows.4) | vom Nutzer installiert | nicht enthalten | nicht enthalten, lädt Trinity auf Knopfdruck nach (Settings → Selbstentwicklung, SHA-256 und Signatur geprüft) | GPL-2.0 (Quellcode bei git-for-windows/git) |
 | Optionale Pakete der Setup-Seite: kokoro-onnx mit Modell Kokoro-82M v1.0, OpenCV | `install.bat /full` | kopiert | nur auf Häkchen geladen | Apache-2.0; kokoro-onnx zieht phonemizer (GPL-3.0) und espeakng-loader nach |
@@ -91,9 +91,9 @@ Je Sprache eine Piper-Stimme (über sherpa-onnx), geladen nur auf Knopfdruck in 
 | Vietnamesisch | `vi_VN-vais1000-medium` | CC BY 4.0 | https://ieee-dataport.org/documents/vais-1000-vietnamese-speech-synthesis-corpus |
 | Walisisch | `cy_GB-bu_tts-medium` | CC BY 4.0 | https://huggingface.co/datasets/techiaith/bu-tts-cy-en |
 
-## Display (nur bei Projektionen)
+## Viewer im Workspace (nur bei Projektionen)
 
-Diese Bibliotheken liegen seit 11.11. unverändert unter `electron/renderer/vendor/` (Eigenbau vor Fremddienst, Zieldatei 5.6), jeweils mit dem Lizenztext in `LICENSE.txt`. Das Display lädt sie nur, wenn etwas projiziert wird, und prüft dabei den Integritäts-Hash des Originals: three.js r128 mit GLTFLoader und OrbitControls (MIT), Vega 5.30, Vega-Lite 5.21, vega-embed 6.26, vega-interpreter 1.0.5 (BSD-3-Clause), Leaflet 1.9.4 mit seinen Bildern (BSD-2-Clause), DOMPurify 3.1.6 (Apache-2.0 oder MPL-2.0), marked 12.0.2 (MIT), highlight.js 11.9.0 mit dem Stil atom-one-dark (BSD-3-Clause). Aus dem Netz kommen nur noch die Kartenkacheln, von OpenStreetMap (Daten ODbL, Namensnennung wird angezeigt) oder Stadia Maps.
+Diese Bibliotheken liegen seit 11.11. unverändert unter `electron/renderer/vendor/` (Eigenbau vor Fremddienst, Zieldatei 5.6), jeweils mit dem Lizenztext in `LICENSE.txt`. Der Workspace im HUD lädt sie nur, wenn etwas projiziert wird, und prüft dabei den Integritäts-Hash des Originals: three.js r128 mit GLTFLoader und OrbitControls (MIT), Vega 5.30, Vega-Lite 5.21, vega-embed 6.26, vega-interpreter 1.0.5 (BSD-3-Clause), DOMPurify 3.1.6 (Apache-2.0 oder MPL-2.0), marked 12.0.2 (MIT), highlight.js 11.9.0 mit dem Stil atom-one-dark (BSD-3-Clause). Aus dem Netz laden die Viewer nichts. Karten (Leaflet, Kacheln von OpenStreetMap und Stadia Maps) sind seit 28.11. mit dem Ambient Display entfernt.
 
 ## Python-Pakete nach Lizenz
 

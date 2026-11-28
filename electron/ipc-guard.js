@@ -22,7 +22,7 @@ function rejected(event) {
 }
 
 // event.sender muss das Fenster sein, event.senderFrame sein Hauptframe (kein iframe) und dessen URL genau
-// renderer/<page>. Ein eingebettetes Stage-iframe oder eine weggelenkte Seite bekommt damit nichts.
+// renderer/<page>. Ein eingebettetes iframe oder eine weggelenkte Seite bekommt damit nichts.
 // Ein anderes Fenster (HUD ruft get-ws-token, Prüfung erst HUD, dann Wizard) ist kein Angriff und wird nicht geloggt.
 function fromPage(event, win, page) {
   try {

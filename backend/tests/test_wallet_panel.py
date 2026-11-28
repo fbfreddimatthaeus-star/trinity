@@ -57,6 +57,3 @@ def test_hud_flow_create_once_check_and_display_summary(_fake_credentials):
     replies = ask(core, {"type": "wallet_update", "enabled": True})
     assert replies[0] == {"type": "wallet_result", "ok": True, "message": "Gespeichert."}
     assert replies[1]["type"] == "wallet_info" and replies[1]["enabled"] is True
-    summary = wallet_panel.display_summary(core.settings)
-    assert summary == {"type": "wallet_summary", "enabled": True, "test": False, "usdc": "12.50", "locked": False}
-    assert "address" not in summary

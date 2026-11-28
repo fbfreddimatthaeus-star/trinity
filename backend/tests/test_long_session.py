@@ -252,7 +252,7 @@ def test_the_capability_plan_is_valid_and_never_starts_the_training_camp():
     texts = " ".join(step.get("text", "") for step in plan["steps"]).lower()
     assert "trainingslager" not in texts and "fordere dich" not in texts and "trainiere dich" not in texts
     intents = {step["expect"].get("intent") for step in plan["steps"] if "intent" in step.get("expect", {})}
-    assert {"remember", "code", "windows", "builder", "stage", "vision", "image_gen", "research", "goal", "learn",
+    assert {"remember", "code", "windows", "builder", "vision", "image_gen", "research", "goal", "learn",
             "deep", "email", "briefing", "self_dev"} <= intents
 
 
@@ -276,7 +276,7 @@ def test_event_and_named_windows_action_checks():
         "event": True, "windows_action": True}
     assert ls.evaluate({"expect": {"event": "image", "windows_action": "close_app"}}, record) == {
         "event": False, "windows_action": False}
-    assert ls.evaluate({"expect": {"event": "stage"}}, {"answer": "", "evidence": {}}) == {"event": False}
+    assert ls.evaluate({"expect": {"event": "projection"}}, {"answer": "", "evidence": {}}) == {"event": False}
 
 
 def test_ask_lists_action_events_but_not_chunks_states_or_panel_data():

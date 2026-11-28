@@ -1,7 +1,7 @@
 "use strict";
 
 // Aufgaben-Leiste (2026-10-31, Presence Layer + Worker Layer): Formatierung in Node, das Bauen der Zeilen und der
-// Details mit einem kleinen Schein-DOM, die Verdrahtung in app.js/index.html/display.* statisch.
+// Details mit einem kleinen Schein-DOM, die Verdrahtung in app.js/index.html statisch.
 
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
@@ -15,8 +15,6 @@ const read = (name) => fs.readFileSync(path.join(ROOT, "renderer", name), "utf-8
 const taskBarSrc = read("task-bar.js");
 const appSrc = read("app.js");
 const htmlSrc = read("index.html");
-const displaySrc = read("display.js");
-const displayHtml = read("display.html");
 
 const NOW = Date.parse("2026-10-31T10:00:00");
 const LEARN = {
@@ -250,12 +248,5 @@ describe("Aufgaben-Leiste — Verdrahtung und Sicherheit", () => {
     for (const type of ["task_cancel", "task_pause", "task_resume", "task_retry", "task_answer"]) {
       assert.match(appSrc, new RegExp(`type: "${type}"`));
     }
-  });
-
-  it("Display: Aufgaben in der Ecke unten rechts", () => {
-    assert.match(displayHtml, /id="display-tasks"/);
-    assert.ok(displayHtml.indexOf('src="task-bar.js"') < displayHtml.indexOf('src="display.js"'));
-    assert.match(displaySrc, /data\.type === "task_update"/);
-    assert.match(displaySrc, /TrinityTaskBar\.line\(task\)/);
   });
 });

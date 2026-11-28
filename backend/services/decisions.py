@@ -7,14 +7,13 @@ Jev-Prinzip — typsichere interne Entscheidungen (TRINITY_Zieldatei.md,
 
 Dieses Modul ist der eine Katalog aller Entscheidungen, die Trinitys Agenten
 untereinander austauschen (Schritt 1 vom 2026-09-20 war `StageCommand` im
-Orchestrator — die Klasse lebt jetzt hier, der Orchestrator importiert sie):
+Orchestrator; mit dem Ambient Display am 2026-11-28 entfernt):
 
     RoutingDecision    welches Modell eine Antwort bekommt (ModelRouter/Fugu)
     QualityScore       wie gut eine Antwort ist (Fugu-Verifier, Nutzer-Feedback)
     BuilderValidation  ob der Bauplan im Builder gesund ist
     IntentDecision     ob ein Stichwort-Treffer wirklich der Intent ist
     WindowsCommand     geparster Windows-Befehl (vorher rohes dict)
-    StageCommand       geparster Bildschirm-2-Befehl
     GoalPlan / ActionProposal   Goal Engine (Teilziele, nächster Schritt)
     Choice             Ergebnis einer Auswahl mit echter Wahrscheinlichkeit
 
@@ -352,46 +351,6 @@ class WindowsCommand(BaseModel):
                 "args": {"type": "object", "properties": {key: {"type": "string"} for key in _WINDOWS_ARG_KEYS}},
             },
             "required": ["action", "args"],
-        }
-
-
-class StageCommand(BaseModel):
-    """Jev-Prinzip, erster Schritt (2026-09-20, damals in orchestrator.py):
-    ersetzt das rohe dict aus dem handle_stage()-LLM-JSON-Parse. Unbekannte
-    Werte fallen auf "unknown" zurück (Regel 4), null-Felder werden zu leeren
-    Strings (das LLM liefert "src": null bei action="clear")."""
-
-    action: str = "unknown"
-    kind: str = "unknown"
-    src: str = ""
-    title: str = ""
-
-    @model_validator(mode="before")
-    @classmethod
-    def _null_to_empty(cls, data):
-        return _null_to_empty(data)
-
-    @field_validator("action")
-    @classmethod
-    def _known_action(cls, v: str) -> str:
-        return v if v in ("show", "clear") else "unknown"
-
-    @field_validator("kind")
-    @classmethod
-    def _known_kind(cls, v: str) -> str:
-        return v if v in ("url", "note") else "unknown"
-
-    @staticmethod
-    def llm_json_schema() -> dict:
-        return {
-            "type": "object",
-            "properties": {
-                "action": {"type": "string", "enum": ["show", "clear", "unknown"]},
-                "kind": {"type": "string", "enum": ["url", "note", "unknown"]},
-                "src": {"type": "string"},
-                "title": {"type": "string"},
-            },
-            "required": ["action", "kind", "src", "title"],
         }
 
 

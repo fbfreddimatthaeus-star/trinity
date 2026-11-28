@@ -1,5 +1,5 @@
 """Orchestrator + Jev (2026-09-25): Intent-Prüfung mit echten Wahrscheinlichkeiten,
-Stichwörter am Wortanfang, WindowsCommand/StageCommand mit JSON-Schema, neue
+Stichwörter am Wortanfang, WindowsCommand mit JSON-Schema, neue
 Intents goal/deep ohne Kollision mit den bestehenden."""
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from backend.agents import orchestrator as orch_module
-from backend.agents.orchestrator import Orchestrator, StageCommand, classify_intent
+from backend.agents.orchestrator import Orchestrator, classify_intent
 from backend.services import self_optimize
 from backend.services.decisions import Choice, WindowsCommand
 
@@ -85,8 +85,8 @@ def test_both_orders_are_averaged():
         Choice(option="no", probabilities={"yes": 0.0, "no": 1.0}, confidence=1.0, method="logprobs"),
         Choice(option="yes", probabilities={"no": 0.0, "yes": 1.0}, confidence=1.0, method="logprobs"),
     ]
-    decision = orch.verify_intent(INFRA, "stage")                   # 1,0 und 0,0 -> 0,5 < 0,75
-    assert decision.intent == "stage" and decision.probabilities == {"stage": 0.5, "chat": 0.5}
+    decision = orch.verify_intent(INFRA, "builder")                 # 1,0 und 0,0 -> 0,5 < 0,75
+    assert decision.intent == "builder" and decision.probabilities == {"builder": 0.5, "chat": 0.5}
 
 
 def test_unsure_checks_keep_the_keyword_intent():
@@ -195,14 +195,6 @@ def test_windows_parse_uses_the_json_schema_and_the_typed_command():
 def test_windows_parse_failures_stay_honest(text, reply):
     orch, _, _, _ = make_orch(router_text=text)
     assert orch.handle_windows("mach was") == reply
-
-
-def test_stage_parse_uses_the_json_schema():
-    orch, router, _, _ = make_orch(router_text='{"action":"show","kind":"url","src":"https://example.com","title":"Bsp"}')
-    result = orch.handle_stage("zeig mir example.com auf bildschirm 2")
-    assert result["stage"] == {"action": "show", "kind": "url", "src": "https://example.com", "title": "Bsp"}
-    assert router.ask.call_args.kwargs["response_format"] == StageCommand.llm_json_schema()
-    assert orch_module.StageCommand is StageCommand                              # alter Importpfad gilt weiter
 
 
 # ---------------------------------------------------------------------------

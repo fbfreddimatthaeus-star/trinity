@@ -8,8 +8,7 @@ import pytest
 
 from backend.agents import orchestrator as orch
 from backend.agents.orchestrator import (
-    Orchestrator, classify_intent, coordinates_in, dependency_graph_from_text, looks_like_document,
-    parse_projection_command, place_in_question,
+    Orchestrator, classify_intent, dependency_graph_from_text, looks_like_document, parse_projection_command,
 )
 from backend.services import language
 from backend.services.projection_service import ProjectionService
@@ -33,13 +32,9 @@ PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
     ("Zeichne mir eine Katze", "sketch", "Katze"),
     ("Zeig mir die Webseite heise.de", "screenshot", "heise.de"),
     ("Mach einen Screenshot von https://example.org", "screenshot", "https://example.org"),
-    ("Zeig Paris auf der Karte", "map", "Paris"),
-    ("Zeig mir auf der Karte, wo Rom liegt", "map", "Rom"),
-    ("Wo liegt Bad Kissingen auf der Karte?", "map", "Bad Kissingen"),
     ("Zeig das auf dem Bildschirm", "last", ""),
     ("Projiziere das", "last", ""),
     ("Show me a picture of a lighthouse", "image", "lighthouse"),
-    ("Show Berlin on the map", "map", "Berlin"),
 ])
 def test_projection_commands(text, kind, subject):
     assert classify_intent(text) == "project"
@@ -56,8 +51,10 @@ def test_projection_commands(text, kind, subject):
     ("Was steht auf der Karte?", "chat"),                                # Speisekarte, kein Kartenbefehl
     ("Zeig mir den Builder-Graph", "builder"),
     ("Zeig mir die Seite 3", "windows"),                                 # ohne Adresse kein Screenshot
-    ("Zeig mir wikipedia.org auf Bildschirm 2", "stage"),
-    ("Projiziere https://example.org", "stage"),
+    ("Zeig mir wikipedia.org auf Bildschirm 2", "windows"),            # 2026-11-28: kein stage-Intent mehr
+    ("Projiziere https://example.org", "chat"),
+    ("Zeig Paris auf der Karte", "chat"),                                 # Karten seit 2026-11-28 entfernt
+    ("Show Berlin on the map", "chat"),
     ("Ich habe gestern eine Statistik über Arbeitslose gelesen", "chat"),
     ("Und wo ist er gestorben?", "chat"),
     ("Wo liegt der Ersatzschlüssel für das Gartenhaus?", "chat"),
@@ -72,17 +69,6 @@ def test_project_is_a_checked_builtin_intent():
     assert "project" in orch.BUILTIN_INTENTS and "project" in orch.INTENT_CHECK_ACTIONS
     keys = list(orch.INTENT_KEYWORDS)
     assert keys.index("project") < keys.index("builder") < keys.index("image_gen") < keys.index("windows")
-
-
-def test_place_questions_and_coordinates():
-    assert place_in_question("Wo liegt Paris?") == "Paris"
-    assert place_in_question("Wo liegt New York City genau?") == "New York City"
-    assert place_in_question("Where is Timbuktu?") == "Timbuktu"
-    for personal in ("Wo ist Mama?", "Und wo ist er gestorben?", "Wo liegt der Ersatzschlüssel?", "Wo ist mein Handy?"):
-        assert place_in_question(personal) is None
-    assert coordinates_in("Berlin liegt bei 52.52° N, 13.40° E.") == {"lat": 52.52, "lon": 13.4, "zoom": 11}
-    assert coordinates_in("Rio: 22,9° S 43,2° W")["lat"] == -22.9
-    assert coordinates_in("3,5 und 4,2 Punkte") is None
 
 
 def test_short_title_cuts_at_a_word_boundary():
@@ -117,21 +103,20 @@ class Sent(list):
         return [m for m in self if m.get("type") == "projection"]
 
 
-def make(display=True, settings=None, **services):
+def make(workspace=True, settings=None, **services):
     sent = Sent()
-    projection = ProjectionService(settings or {}, send_fn=sent, has_display_fn=lambda: display,
-                                   geocode_fn=services.pop("geocode_fn", None),
+    projection = ProjectionService(settings or {}, send_fn=sent, has_workspace_fn=lambda: workspace,
                                    screenshot_fn=services.pop("screenshot_fn", None))
     o = Orchestrator(MagicMock(), MagicMock(), MagicMock(), projection_service=projection, **services)
     return o, projection, sent
 
 
-def test_handle_project_without_service_or_display():
+def test_handle_project_without_service_or_workspace():
     o = Orchestrator(MagicMock(), MagicMock(), MagicMock())
-    assert "ausgeschaltet" in o.handle_project("Zeig Paris auf der Karte")["chat"]
-    o, _, sent = make(display=False)
-    reply = o.handle_project("Zeig Paris auf der Karte")
-    assert "Display läuft gerade nicht" in reply["chat"] and reply["speech"] == reply["chat"] and not sent
+    assert "ausgeschaltet" in o.handle_project("Skizziere eine Mondrakete")["chat"]
+    o, _, sent = make(workspace=False)
+    reply = o.handle_project("Skizziere eine Mondrakete")
+    assert "Workspace ist gerade nicht offen" in reply["chat"] and reply["speech"] == reply["chat"] and not sent
 
 
 def test_handle_project_chart_from_spoken_numbers():
@@ -183,42 +168,35 @@ def test_handle_project_image_from_wikipedia_then_image_gen():
     assert "kein Bild gefunden" in o.handle_project("Zeig mir ein Bild von einem Drachen")["chat"]
 
 
-def test_handle_project_model_sketch_map_screenshot(tmp_path, monkeypatch):
+def test_handle_project_model_sketch_screenshot(tmp_path, monkeypatch):
     import socket
 
     monkeypatch.setattr(socket, "getaddrinfo", lambda host, *a, **k: [(2, 1, 6, "", ("93.184.215.14", 0))])
-    o, projection, sent = make(geocode_fn=lambda name: {"name": name, "country": "Italien", "latitude": 41.9,
-                                                        "longitude": 12.5},
-                               screenshot_fn=lambda url: PNG, sketch_service=MagicMock(**{
-                                   "sketch.return_value": '<svg viewBox="0 0 8 6"><rect width="1" height="1"/></svg>'}))
-    projection.find_sketchfab_model = MagicMock(return_value={
-        "embed_url": f"https://sketchfab.com/models/{'d' * 32}/embed", "name": "Elefant", "author": "Anna",
-        "license": "CC BY"})
-    assert "von Anna, auf Sketchfab" in o.handle_project("Zeig mir ein 3D-Modell von einem Elefanten")["chat"]
-    assert sent.shown()[-1]["caption"] == "Sketchfab · Anna · CC BY"
+    o, _, sent = make(screenshot_fn=lambda url: PNG, sketch_service=MagicMock(**{
+        "sketch.return_value": '<svg viewBox="0 0 8 6"><rect width="1" height="1"/></svg>'}))
+    # seit 2026-11-28 keine Sketchfab-Suche mehr: ein 3D-Modell braucht eine eigene Datei
+    assert ".glb" in o.handle_project("Zeig mir ein 3D-Modell von einem Elefanten")["chat"]
     model = tmp_path / "auto.glb"
     model.write_bytes(b"glTF" + b"\x00" * 20)
-    assert o.handle_project(f"Öffne {model}")["chat"] == "auto.glb liegt auf dem Display."
+    assert o.handle_project(f"Öffne {model}")["chat"] == "auto.glb liegt im Workspace."
     assert "finde ich nicht" in o.handle_project("Öffne gibtsnicht.glb")["chat"]
     assert o.handle_project("Skizziere eine Mondrakete")["chat"] == "Hier ist meine Skizze: Mondrakete."
-    assert o.handle_project("Zeig Rom auf der Karte")["chat"] == "Rom, Italien — auf der Karte."
     assert o.handle_project("Zeig mir die Webseite example.org")["chat"] == "Hier ist example.org."
-    assert [m["content_type"] for m in sent.shown()] == ["model_3d", "model_3d", "sketch", "map", "screenshot"]
+    assert [m["content_type"] for m in sent.shown()] == ["model_3d", "sketch", "screenshot"]
 
 
 def test_handle_project_failures_are_spoken_plainly():
-    o, projection, _ = make(geocode_fn=lambda name: None, sketch_service=MagicMock(**{"sketch.return_value": None}))
-    assert o.handle_project("Zeig Atlantis auf der Karte")["chat"] == "Den Ort „Atlantis“ finde ich nicht."
+    o, _, _ = make(sketch_service=MagicMock(**{"sketch.return_value": None}))
     assert "nicht gelungen" in o.handle_project("Skizziere eine Mondrakete")["chat"]
-    projection.find_sketchfab_model = MagicMock(side_effect=RuntimeError("kaputt"))
-    assert o.handle_project("Zeig mir ein 3D-Modell von X")["chat"] == "Das konnte ich gerade nicht aufs Display bringen."
+    o._project_chart = MagicMock(side_effect=RuntimeError("kaputt"))
+    assert o.handle_project("Visualisiere das")["chat"] == "Das konnte ich gerade nicht in den Workspace bringen."
 
 
 def test_handle_project_last_answer_or_image():
     o, _, sent = make()
     assert "nichts, was ich zeigen könnte" in o.handle_project("Zeig das auf dem Bildschirm")["chat"]
     o.remember_answer("Kurze Antwort.")
-    assert o.handle_project("Zeig das auf dem Bildschirm")["chat"] == "Liegt auf dem Display."
+    assert o.handle_project("Zeig das auf dem Bildschirm")["chat"] == "Liegt im Workspace."
     assert sent.shown()[-1]["content_type"] == "markdown" and sent.shown()[-1]["data"] == "Kurze Antwort."
     o.remember_image("data:image/png;base64,iVBORw0KGgoAAAA=")
     o.projection_service._prepare_image = MagicMock(return_value="data:image/png;base64,AAAA")
@@ -227,10 +205,13 @@ def test_handle_project_last_answer_or_image():
 
 
 def test_handle_project_answers_in_english():
-    o, _, _ = make(geocode_fn=lambda name: {"name": "Berlin", "country": "Germany", "latitude": 52.5,
-                                            "longitude": 13.4})
+    o, _, _ = make()
     o.turn_language = language.ENGLISH
-    assert o.handle_project("Show Berlin on the map")["chat"] == "Berlin, Germany on the map."
+    o.remember_answer("Short answer.")
+    assert o.handle_project("Show that on the screen")["chat"] == "It's in the workspace."
+    o, _, _ = make(workspace=False)
+    o.turn_language = language.ENGLISH
+    assert "workspace isn't open" in o.handle_project("Show that on the screen")["chat"]
 
 
 # ----------------------------------------------------------------------------
@@ -252,14 +233,11 @@ def test_auto_project_chart_first_document_queued():
     projection.shutdown()
 
 
-def test_auto_project_map_only_for_real_places():
-    geocode = MagicMock(return_value={"name": "Bamberg", "country": "Deutschland", "latitude": 49.9, "longitude": 10.9})
-    o, _, sent = make(geocode_fn=geocode)
-    assert auto(o, "Bamberg liegt in Oberfranken, Bayern.", user_text="Wo liegt Bamberg?") == ["map"]
-    assert auto(o, "Das weiß ich leider nicht.", user_text="Wo ist Lisa?") == []
-    assert auto(o, "Im Schuppen.", user_text="Wo liegt der Ersatzschlüssel?") == []
-    assert geocode.call_count == 1
-    assert auto(o, "Koordinaten: 48.14° N, 11.58° E") == ["map"]
+def test_auto_project_shows_no_maps_any_more():
+    """Seit 2026-11-28 (Ambient Display entfernt) gibt es keine Karten: Ortsantworten projizieren nichts."""
+    o, _, sent = make()
+    assert auto(o, "Bamberg liegt in Oberfranken, Bayern.", user_text="Wo liegt Bamberg?") == []
+    assert auto(o, "Koordinaten: 48.14° N, 11.58° E") == [] and not sent
 
 
 def test_auto_project_code_graph_and_images():
@@ -271,8 +249,8 @@ def test_auto_project_code_graph_and_images():
     projection.shutdown()
 
 
-def test_auto_project_does_nothing_without_display_or_when_switched_off():
-    o, _, sent = make(display=False)
+def test_auto_project_does_nothing_without_workspace_or_when_switched_off():
+    o, _, sent = make(workspace=False)
     assert auto(o, TABLE) == []
     o, _, sent = make(settings={"projection": {"auto": False}})
     assert auto(o, TABLE) == [] and not sent

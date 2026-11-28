@@ -2,7 +2,7 @@
 Orchestrator — Intent-Routing für den Voice Loop (siehe CLAUDE.md
 "Orchestrator + Intent-Routing").
 
-Intents: chat / remember / code / builder / windows / email / briefing / stage / self_dev / research / learn /
+Intents: chat / remember / code / builder / windows / email / briefing / self_dev / research / learn /
 goal / deep
 
 - `goal` (2026-09-25, Goal Engine): "Neues Ziel: …", "welche Ziele habe ich",
@@ -11,12 +11,12 @@ goal / deep
   Verifier-Ensemble) und "frag das große Modell …" (GLM-5.2 über Colibri) —
   beides Hintergrund-Jobs, siehe fugu_coordinator.py.
 - `project` (2026-10-29, Builder Projection System): „zeig mir ein Bild/3D-Modell von …“, „Statistik über …“,
-  „visualisiere …“, „zeichne/skizziere …“, „zeig X auf der Karte“, „Screenshot von <URL>“, „zeig das auf dem
-  Bildschirm“ — projiziert über ProjectionService aufs Display. Dazu _auto_project(): nach einer Antwort mit Zahlen,
-  Abhängigkeiten, Ort oder viel Text zeigt das Display passend Chart/Graph/Karte/Dokument, ohne Befehl.
+  „visualisiere …“, „zeichne/skizziere …“, „Screenshot von <URL>“, „zeig das auf dem Bildschirm“ — projiziert
+  über ProjectionService in den Workspace des HUD. Dazu _auto_project(): nach einer Antwort mit Zahlen,
+  Abhängigkeiten oder viel Text zeigt der Workspace passend Chart/Graph/Dokument, ohne Befehl.
 - Jev (2026-09-25): bei LANGEN Nachrichten prüft verify_intent() einen
   Stichwort-Treffer mit echten Wahrscheinlichkeiten (DecisionEngine), Windows-
-  und Stage-Befehle kommen als typisierte WindowsCommand/StageCommand.
+  Befehle kommen als typisiertes WindowsCommand.
 
 - `chat`: normaler LLM-Turn (läuft in TrinityCore.handle_user_text weiter,
   dieser Orchestrator wird dafür gar nicht mehr gebraucht)
@@ -37,10 +37,11 @@ goal / deep
   broadcastet passend dazu `type:'open_builder'`/`'close_builder'`.
 - `windows`: Befehl wird per LLM in eine strukturierte Aktion geparst und
   über WindowsAgentService ausgeführt
-- `email` / `briefing` / `stage`: in dieser Phase bewusst nur Stubs — echte
-  Gmail-Anbindung (kein `credentials.json` vorhanden) bzw. Ambient
-  Display/Projektion (Phase 4) existieren noch nicht. Kein Absturz, klare
-  Ansage statt stillem Nichtstun (Regel 4/10).
+- `email` / `briefing`: in dieser Phase bewusst nur Stubs — eine echte
+  Gmail-Anbindung (kein `credentials.json` vorhanden) existiert noch nicht.
+  Kein Absturz, klare Ansage statt stillem Nichtstun (Regel 4/10). Der
+  `stage`-Intent ist mit dem Ambient Display entfernt (2026-11-28,
+  Nutzer-Anweisung).
 - `self_dev`: löst einen Selbstentwicklungs-Zyklus aus (Zieldatei Block 5).
   Es gibt bewusst KEINEN automatischen 03:30-Job mehr (Nutzer-Anweisung
   2026-09-08) — Selbstentwicklung läuft ausschließlich auf Befehl, per
@@ -86,9 +87,7 @@ from backend.services.data_gate import register_safe_system_prompt
 from backend.services.card_pay import parse_buy_command
 from backend.services.crypto_pay import parse_wallet_command
 from backend.services.payments import parse_budget
-# Jev-Prinzip: StageCommand lebt seit 2026-09-25 im zentralen Entscheidungs-
-# Katalog (decisions.py) — hier weiter importierbar wie bisher.
-from backend.services.decisions import IntentDecision, StageCommand, WindowsCommand, parse_decision
+from backend.services.decisions import IntentDecision, WindowsCommand, parse_decision
 from backend.services.memory_service import clean_fact
 from backend.services.sketch_service import chart_spec, extract_series
 from backend.services.task_manager import NO_RETRY_ERRORS
@@ -173,16 +172,16 @@ INTENT_KEYWORDS: dict[str, list[str]] = {
         "write me a script", "write a script", "debug this", "fix this bug", "fix the bug", "explain this code",
         "python function", "javascript function",
     ],
-    # 2026-10-29 (Builder Projection System): Direktbefehle fürs Display. Vor "builder" („Erstelle einen Graph für …“
+    # 2026-10-29 (Builder Projection System): Direktbefehle für den Workspace. Vor "builder" („Erstelle einen Graph für …“
     # träfe sonst dessen Stichwort „graph“) und vor "image_gen"/"windows" („zeichne …“, „zeig mir …“). Erkannt wird
     # über parse_projection_command() (Muster mit Ausnahmen: „zeichne mir ein Bild“ bleibt image_gen, Wie-Fragen bleiben
     # Gespräch) — diese Liste nennt die Auslöser und dient nur als Vorfilter.
     "project": [
         "bild von", "bild vom", "foto von", "foto vom", "bilder von", "fotos von", "3d-modell", "3d modell", ".glb",
-        ".gltf", "statistik", "graph", "diagramm", "chart", "visualisier", "skizzier", "zeichne", "karte",
+        ".gltf", "statistik", "graph", "diagramm", "chart", "visualisier", "skizzier", "zeichne",
         "screenshot", "webseite", "website", "homepage", "auf dem bildschirm", "auf den bildschirm", "auf dem display",
         "projizier", "picture of", "photo of", "image of", "3d model", "visualize", "visualise", "sketch", "draw",
-        "on the map", "on the screen", "on the display",
+        "on the screen", "on the display",
     ],
     # Zieldatei 8.3.13: Keywords "builder", "graph", "struktur", "übersicht".
     # Die drei generischen Wörter sind bewusst so vom Nutzer vorgegeben,
@@ -257,15 +256,6 @@ INTENT_KEYWORDS: dict[str, list[str]] = {
                 *(f"{verb}+{thing}+{day}" for verb in ("brauch", "anzieh", "mitnehm")
                   for thing in ("jacke", "mütze", "muetze", "sonnencreme", "handschuhe", "schal")
                   for day in ("heute", "morgen", "wochenende", "samstag", "sonntag", "abend"))],
-    # Langzeit-Ziel Ambient Display, Modus "stage" — MUSS vor "windows"
-    # geprüft werden (siehe infos/TRINITY_DISPLAY_SPEC.md §8: "geprüft VOR
-    # windows, sonst greift 'zeig/öffne' als App-Befehl") — "zeig mir X auf
-    # Bildschirm 2" enthält sonst das generische windows-Schlüsselwort
-    # "zeig mir" und würde fälschlich als App-/Fenster-Befehl interpretiert.
-    "stage": [
-        "projiziere", "zeig auf dem bildschirm", "auf den monitor",
-        "bildschirm 2", "auf bildschirm 2", "zweiten bildschirm", "zweiter bildschirm",
-    ],
     "windows": [
         "öffne", "oeffne", "starte", "wechsle zu", "zeig mir", "kopiere",
         "verschiebe", "browser auf", "google auf",
@@ -282,7 +272,7 @@ INTENT_KEYWORDS: dict[str, list[str]] = {
 # stammt aus der Selbstentwicklung (C1) — dessen Stichwörter hat ein Modell aus fünf, sechs
 # echten Anfragen abgeleitet, deshalb prüft verify_intent() sie bei jeder Länge nach.
 BUILTIN_INTENTS = frozenset({
-    "remember", "code", "builder", "self_dev", "vision", "image_gen", "research", "stage", "windows",
+    "remember", "code", "builder", "self_dev", "vision", "image_gen", "research", "windows",
     "email", "briefing", "challenge", "weather", "project",
 })
 
@@ -310,7 +300,6 @@ INTENT_CHECK_ACTIONS: dict[str, str] = {
     # diese Fassung: 16/16 an allen windows-Sätzen des Benchmarks.
     "windows": "eine Aktion am PC ausführen: ein Programm starten oder beenden (schließen), zu einem Fenster "
                "wechseln, eine Datei kopieren oder verschieben oder eine Webseite öffnen",
-    "stage": "etwas auf dem zweiten Bildschirm (Bildschirm 2) anzeigen oder ihn leeren",
     "vision": "sich den Bildschirm oder einen Screenshot ansehen und beschreiben",
     "image_gen": "ein Bild erzeugen oder malen",
     "research": "im Internet oder in einem Video recherchieren",
@@ -318,7 +307,7 @@ INTENT_CHECK_ACTIONS: dict[str, str] = {
     "email": "E-Mails lesen oder schreiben",
     "briefing": "ein Tages-Briefing geben",
     "weather": "das Wetter oder die Wettervorhersage für einen Ort nennen",
-    "project": "etwas auf dem Display-Bildschirm zeigen (Bild, 3D-Modell, Statistik, Skizze, Karte oder Webseite)",
+    "project": "etwas auf dem Bildschirm zeigen (Bild, 3D-Modell, Statistik, Skizze oder Webseite)",
     # nur für Treffer ohne feste Phrase (SELF_DEV_LOOSE_KEYWORDS), siehe verify_intent
     "self_dev": "einen Selbstentwicklungs-Zyklus starten (im eigenen Code nach einer Verbesserung suchen und sie "
                 "vorschlagen)",
@@ -561,11 +550,8 @@ ENGLISH_COMMANDS: list[tuple[re.Pattern, str]] = [
      "vision"),
     (re.compile(_EN_LEAD + r"(?:draw|paint|generate an? (?:image|picture)|create an? (?:image|picture))\b"), "image_gen"),
     (re.compile(_EN_LEAD + r"(?:open|launch|close|quit|switch to|bring up)\b"), "windows"),
-    # 1.0, Schritt 6 (2026-11-17): Kopieren/Verschieben nur mit Datei oder Ordner („Move on to …“ bleibt Gespräch),
-    # Bildschirm 2 nur als Befehl am Satzanfang („My second monitor is broken“ bleibt Gespräch)
+    # 1.0, Schritt 6 (2026-11-17): Kopieren/Verschieben nur mit Datei oder Ordner („Move on to …“ bleibt Gespräch)
     (re.compile(_EN_LEAD + r"(?:copy|move)\s+(?:the\s+|my\s+)?(?:file|folder|[\w\-]+\.\w{1,5})\b"), "windows"),
-    (re.compile(_EN_LEAD + r"(?:show|put|project|display|send)\b.*\b(?:screen 2|second (?:screen|monitor|display))\b"),
-     "stage"),
 ]
 _EN_REMEMBER = ENGLISH_COMMANDS[0][0]
 
@@ -681,7 +667,7 @@ _BUILDER_CLOSE_WORDS = (
 )
 
 # ----------------------------------------------------------------------------------------------------------------------
-# Builder Projection System (2026-10-29, Nutzer-Auftrag): Direktbefehle fürs Display
+# Builder Projection System (2026-10-29, Nutzer-Auftrag): Direktbefehle für den Workspace
 # ----------------------------------------------------------------------------------------------------------------------
 _P_ART = r"(?:(?:ein|eine|einen|einem|einer|eines|der|die|das|den|dem|des|a|an|the)\s+)?"
 _PROJECTION_PATTERNS: list[tuple[str, re.Pattern]] = [
@@ -696,8 +682,6 @@ _PROJECTION_PATTERNS: list[tuple[str, re.Pattern]] = [
                               r"\s+(?:von\s+)?(?P<s>\S.*)", re.I)),
     ("screenshot", re.compile(r"\bshow\s+(?:me\s+)?the\s+(?:website|webpage|homepage|page)\s+(?:of\s+)?(?P<s>\S.*)",
                               re.I)),
-    ("map", re.compile(r"\b(?:auf|in)\s+(?:der|einer)\s+(?:land|welt)?karte\b", re.I)),
-    ("map", re.compile(r"\bon\s+(?:the|a)\s+map\b", re.I)),
     ("chart", re.compile(r"\b(?:zeig|zeige|erstell|erstelle|mach|mache|gib|hol|such|suche|finde?|show|make|create)\b"
                          r"[^.?!]*?\bstatisti(?:k|ken)\s+(?:über|ueber|zu|zum|zur|von|für|fuer|der|des|mit)\s+(?P<s>.+)",
                          re.I)),
@@ -731,7 +715,6 @@ _PICTURE_REQUEST_RE = re.compile(r"\b(?:zeichne|draw)\s+(?:mir\s+|me\s+)?(?:bitt
 # Fragen nach Wissen bleiben Gespräch („Wie zeichne ich …“, „Was ist ein 3D-Modell“)
 _PROJECTION_QUESTION_RE = re.compile(r"^\s*(?:(?:hey\s+)?trinity[,!]?\s+)?(?:wie|was\s+(?:ist|sind|bedeutet)|warum|wieso|"
                                      r"weshalb|erklär|erklaer|how|what\s+(?:is|are)|why|explain)\b", re.I)
-_MAP_VERB_RE = re.compile(r"\b(?:zeig\w*|wo|markier\w*|finde?|show|where|mark|find)\b", re.I)
 _SUBJECT_TAIL_RE = re.compile(r"\s*(?:(?:auf|an|am)\s+(?:dem\s+|den\s+)?(?:zweiten\s+)?(?:bildschirm(?:\s*2)?|display|monitor)|"
                               r"on\s+(?:the\s+)?(?:screen|display)|bitte|please)\s*$", re.I)
 
@@ -743,20 +726,10 @@ def _clean_subject(subject: str) -> str:
     return re.sub(r"^" + _P_ART, "", subject, flags=re.I).strip(" ,:;.!?")
 
 
-def _map_subject(text: str) -> str:
-    subject = re.sub(r"\b(?:auf|in)\s+(?:der|einer)\s+(?:land|welt)?karte\b|\bon\s+(?:the|a)\s+map\b", " ", text,
-                     flags=re.I)
-    subject = re.sub(r"^\s*(?:(?:hey\s+)?trinity[,!]?\s+)?(?:bitte\s+)?(?:zeig\w*|markier\w*|finde?|show|mark|find)\s+"
-                     r"(?:mir\s+|me\s+|uns\s+)?(?:bitte\s+)?", "", subject, flags=re.I)
-    subject = re.sub(r"[,]?\s*\b(?:wo|where)\b", " ", subject, flags=re.I)
-    subject = re.sub(r"\b(?:liegt|ist|befindet\s+sich|is|lies|located)\b", " ", subject, flags=re.I)
-    return _clean_subject(re.sub(r"\s+", " ", subject))
-
-
 def parse_projection_command(text: str) -> dict | None:
-    """Ein Direktbefehl fürs Display? {'kind': image|model_3d|chart|sketch|screenshot|map|last, 'subject', 'path'}
-    oder None. Ausnahmen: „zeichne (mir) ein Bild“ (image_gen), Wie-/Was-ist-Fragen (Gespräch), „Karte“ ohne
-    Zeig-/Wo-Verb (Speisekarte), Screenshot/Webseite ohne erkennbare Adresse (bleibt beim bisherigen Weg)."""
+    """Ein Direktbefehl für den Workspace? {'kind': image|model_3d|chart|sketch|screenshot|last, 'subject', 'path'}
+    oder None. Ausnahmen: „zeichne (mir) ein Bild“ (image_gen), Wie-/Was-ist-Fragen (Gespräch), Screenshot/Webseite
+    ohne erkennbare Adresse (bleibt beim bisherigen Weg)."""
     raw = str(text or "").strip()
     lowered = raw.lower()
     if not raw or not any(keyword_hit(kw, lowered) for kw in INTENT_KEYWORDS.get("project", [])):
@@ -769,11 +742,6 @@ def parse_projection_command(text: str) -> dict | None:
             continue
         if kind == "model_3d" and "path" in pattern.groupindex:
             return {"kind": kind, "subject": match.group("path"), "path": match.group("path")}
-        if kind == "map":
-            if not _MAP_VERB_RE.search(raw):
-                continue
-            subject = _map_subject(raw)
-            return {"kind": kind, "subject": subject} if subject else None
         subject = _clean_subject(match.groupdict().get("s") or "")
         if kind == "screenshot":
             url = extract_url(subject) or (re.search(r"\b[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}(?:/\S*)?", subject, re.I) or [None])[0]
@@ -784,50 +752,9 @@ def parse_projection_command(text: str) -> dict | None:
     return None
 
 
-# Nach einer Antwort: „Wo liegt Bamberg?“ -> Karte. Nur ein Eigenname (groß geschrieben, höchstens vier Wörter, kein
-# Artikel/Pronomen) — „Wo liegt der Ersatzschlüssel?“ oder „Wo ist er gestorben?“ gehen nie an einen Geocoder.
-_PLACE_QUESTION_RE = re.compile(
-    r"^\s*(?i:(?:(?:hey\s+)?trinity[,!]?\s+)?(?:und\s+|and\s+)?(?:wo\s+(?:liegt|ist|befindet\s+sich)|where\s+(?:is|lies)))\s+"
-    r"(?P<p>[A-ZÄÖÜ][\wÄÖÜäöüß.'-]*(?:\s+(?:[A-ZÄÖÜ][\wÄÖÜäöüß.'-]*|am|an|im|in|bei|ob|der|de|del|la|le|upon|on|of)){0,3})"
-    r"\s*(?:genau|eigentlich|ungefähr|nochmal|exactly)?\s*[?.!]*\s*$")
-_NOT_A_PLACE = {"er", "sie", "es", "ich", "du", "wir", "ihr", "mein", "meine", "meiner", "dein", "deine", "unser",
-                "unsere", "mama", "papa", "oma", "opa", "trinity", "he", "she", "it", "my", "your", "our"}
-_GEO_CUES = re.compile(r"\b(?:liegt|lage|stadt|hauptstadt|land|staat|region|bundesland|kanton|provinz|insel|gebirge|fluss|"
-                       r"küste|kueste|nord|süd|sued|ost|west|kilometer|km|einwohner|located|city|country|capital|region|"
-                       r"island|north|south|east|west|coast)\w*", re.I)
-_COORD_RE = re.compile(r"(?P<lat>-?\d{1,2}(?:[.,]\d+)?)\s*°\s*(?P<ns>[NS])?\s*(?:[,;/]|\s)\s*"
-                       r"(?P<lon>-?\d{1,3}(?:[.,]\d+)?)\s*°\s*(?P<ew>[EOW])?", re.I)
 _DEPENDENCY_WORDS = re.compile(r"abhängig|abhaengig|import|dependenc|depends|aufbau|architektur|struktur|ruft\s+auf|"
                                r"aufrufe|call graph", re.I)
 _ARROW_RE = re.compile(r"([\w./:-]{2,60})\s*(?:->|→|=>|⟶)\s*(?=([\w./:-]{2,60}))")
-
-
-def place_in_question(text: str) -> str | None:
-    match = _PLACE_QUESTION_RE.match(str(text or ""))
-    if not match:
-        return None
-    place = match.group("p").strip(" .")
-    if place.split()[0].lower() in _NOT_A_PLACE:
-        return None
-    return place
-
-
-def coordinates_in(text: str) -> dict | None:
-    match = _COORD_RE.search(str(text or ""))
-    if not match:
-        return None
-    try:
-        lat = float(match.group("lat").replace(",", "."))
-        lon = float(match.group("lon").replace(",", "."))
-    except ValueError:
-        return None
-    if (match.group("ns") or "").upper() == "S":
-        lat = -abs(lat)
-    if (match.group("ew") or "").upper() == "W":
-        lon = -abs(lon)
-    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
-        return None
-    return {"lat": lat, "lon": lon, "zoom": 11}
 
 
 def dependency_graph_from_text(text: str, with_code: bool = False) -> dict | None:
@@ -913,7 +840,7 @@ class Orchestrator:
         self.timeline = None          # 2026-11-22 (Zieldatei 43): TrinityCore setzt die Zeitleiste
         self.fugu = fugu_coordinator
         self.weather_service = weather_service       # 2026-10-29: Open-Meteo
-        # 2026-10-29: Builder Projection System (Display) — ohne die Dienste gibt es handle_project nicht
+        # 2026-10-29: Builder Projection System (Workspace) — ohne die Dienste gibt es handle_project nicht
         self.projection_service = projection_service
         self.sketch_service = sketch_service
         # Was „zeig das auf dem Bildschirm“ meint: die letzte Antwort oder das letzte Bild (TrinityCore setzt beides)
@@ -1811,107 +1738,6 @@ class Orchestrator:
             reply = None
         return reply or weather_problem(getattr(service, "last_error", None), english)
 
-    _STAGE_PARSE_PROMPT = (
-        "Du bist ein Befehls-Parser für eine Projektion auf einen zweiten "
-        "Bildschirm (\"Bildschirm 2\"/\"Ambient Display\"). Analysiere den "
-        "folgenden Nutzer-Befehl und gib AUSSCHLIESSLICH ein einzeiliges "
-        "JSON-Objekt zurück (keine Erklärung, kein Markdown, keine "
-        "Code-Fences) mit den Feldern 'action', 'kind', 'src', 'title'. "
-        "'action' ist 'show' oder 'clear' (z.B. bei \"räum Bildschirm 2 auf\", "
-        "\"mach den Bildschirm leer\"). 'kind' (nur bei action='show') ist "
-        "'url', 'note' oder 'unknown'. 'src' ist bei 'url' die vollständige "
-        "URL (ergänze https:// falls nötig), bei 'note' der Name/Pfad einer "
-        "Vault-Notiz. 'title' ist eine kurze Beschreibung. Beispiel: "
-        "'zeig mir wikipedia.org auf bildschirm 2' -> "
-        "{\"action\":\"show\",\"kind\":\"url\",\"src\":\"https://wikipedia.org\","
-        "\"title\":\"Wikipedia\"}. Passt nichts, gib "
-        "{\"action\":\"show\",\"kind\":\"unknown\"} zurück."
-    )
-
-    def handle_stage(self, text: str) -> dict:
-        """
-        Langzeit-Ziel Ambient Display, Modus "stage" (CLAUDE.md: "Inhalte
-        auf Bildschirm 2 via WS-Typ stage: Bilder, URLs, Videos,
-        Vault-Notes"). Bild-Projektion läuft NICHT über diesen Intent,
-        sondern automatisch als Nebeneffekt von handle_image_gen() (ein
-        generiertes Bild geht direkt als stage-Broadcast raus, siehe
-        TrinityCore.process_turn()) — hier geht es um explizit vom Nutzer
-        benannte URLs/Vault-Notizen. Gleicher LLM-JSON-Parse wie
-        handle_windows() (natürliche Sprache ist zu variabel für feste
-        Keywords), Ergebnis geht als 'stage'-Feld durch
-        _handle_orchestrated_intent() an TrinityCore, die daraus den
-        `type:'stage'`-Broadcast baut (Orchestrator kennt kein Electron/
-        WebSocket, siehe Moduldocstring).
-
-        Kein Absturz bei irgendeinem Fehlschlag (Regel 4/10) — klare Ansage
-        statt stillem Nichtstun oder Exception."""
-        result = self.router.ask(
-            self._STAGE_PARSE_PROMPT, [{"role": "user", "content": text}], task_type="default",
-            response_format=StageCommand.llm_json_schema(),
-        )
-        raw = result["text"].strip()
-        command = parse_decision(StageCommand, raw)
-        if command is None:
-            logger.warning("Stage-Befehl konnte nicht geparst werden: %r", raw)
-            return {"chat": "Das habe ich nicht verstanden.", "speech": "Das habe ich nicht verstanden.", "stage": None}
-
-        if command.action == "clear":
-            return {
-                "chat": "Bildschirm 2 wird geleert.", "speech": "Bildschirm 2 ist jetzt leer.",
-                "stage": {"action": "clear"},
-            }
-
-        src = command.src.strip()
-        title = (command.title or src).strip()
-
-        if command.kind == "url" and src:
-            # Marketplace Schritt 3c: Bildschirm 2 bettet nur https ein (display.html frame-src https:)
-            if "://" not in src:
-                src = f"https://{src}"
-            elif src.lower().startswith("http://"):
-                src = "https://" + src[len("http://"):]
-            if not src.lower().startswith("https://"):
-                msg = "Auf Bildschirm 2 zeige ich nur https-Adressen."
-                return {"chat": msg, "speech": msg, "stage": None}
-            return {
-                "chat": f"Zeige {src} auf Bildschirm 2.", "speech": "Zeig ich dir auf dem zweiten Bildschirm.",
-                "stage": {"action": "show", "kind": "url", "src": src, "title": title},
-            }
-        if command.kind == "note" and src:
-            note_text = self._read_vault_note(src)
-            if note_text is None:
-                msg = f'Die Notiz "{src}" finde ich im Vault nicht.'
-                return {"chat": msg, "speech": msg, "stage": None}
-            return {
-                "chat": f"Zeige die Notiz \"{title}\" auf Bildschirm 2.",
-                "speech": "Zeig ich dir auf dem zweiten Bildschirm.",
-                "stage": {"action": "show", "kind": "note", "text": note_text, "title": title},
-            }
-
-        msg = "Das kann ich noch nicht auf Bildschirm 2 zeigen — sag mir eine URL oder eine Vault-Notiz."
-        return {"chat": msg, "speech": msg, "stage": None}
-
-    def _read_vault_note(self, name: str, max_chars: int = 4000) -> str | None:
-        """Sucht `name` (Pfad relativ zum Vault ODER bloßer Dateiname) im
-        Obsidian-Vault. `None` wenn kein Vault konfiguriert ist oder nichts
-        gefunden wurde (Regel 4/10) — nie eine Exception."""
-        vault_path = getattr(self.memory, "vault_path", None)
-        if vault_path is None:
-            return None
-        try:
-            candidate = vault_path / name
-            if not candidate.is_file():
-                candidate = vault_path / f"{name}.md"
-            if not candidate.is_file():
-                matches = list(vault_path.rglob(f"{name}.md")) or list(vault_path.rglob(f"*{name}*.md"))
-                candidate = matches[0] if matches else None
-            if candidate is None or not candidate.is_file():
-                return None
-            return candidate.read_text(encoding="utf-8", errors="replace")[:max_chars]
-        except Exception as exc:  # noqa: BLE001 — Regel 4: nie crashen
-            logger.warning("Vault-Notiz '%s' konnte nicht gelesen werden: %s", name, exc)
-            return None
-
     # ------------------------------------------------------------------
     # Builder Projection System (2026-10-29, Nutzer-Auftrag)
     # ------------------------------------------------------------------
@@ -1941,9 +1767,9 @@ class Orchestrator:
         return ("en", "de") if self._english() else ("de", "en")
 
     def handle_project(self, text: str) -> dict:
-        """Direktbefehle fürs Display (Auftrag Teil 3): Bild, 3D-Modell, Statistik, Skizze, Screenshot, Karte,
-        „zeig das auf dem Bildschirm“. Trinity sagt kurz, was sie zeigt, und projiziert sofort. Läuft das Display
-        nicht, sagt sie das (keine teure Arbeit für niemanden). Immer ein dict mit 'chat'/'speech' (Regel 4)."""
+        """Direktbefehle für den Workspace (Auftrag Teil 3): Bild, 3D-Modell, Statistik, Skizze, Screenshot,
+        „zeig das auf dem Bildschirm“. Trinity sagt kurz, was sie zeigt, und projiziert sofort. Ist der Workspace
+        nicht offen, sagt sie das (keine teure Arbeit für niemanden). Immer ein dict mit 'chat'/'speech' (Regel 4)."""
         from backend.services.projection_service import problem_text
 
         english = self._english()
@@ -1952,9 +1778,9 @@ class Orchestrator:
             msg = problem_text("disabled", english)
             return {"chat": msg, "speech": msg}
         if not service.display_connected():
-            msg = ("The display isn't running — start it with start-trinity-display.bat and I'll show it there."
+            msg = ("The workspace isn't open — open it in the HUD and I'll show it there."
                    if english else
-                   "Das Display läuft gerade nicht — starte es mit start-trinity-display.bat, dann zeig ich's dir dort.")
+                   "Der Workspace ist gerade nicht offen — öffne ihn im HUD, dann zeig ich's dir dort.")
             return {"chat": msg, "speech": msg}
         command = parse_projection_command(text) or {"kind": "last", "subject": ""}
         handler = getattr(self, f"_project_{command['kind']}", None)
@@ -2009,27 +1835,12 @@ class Orchestrator:
             name = re.split(r"[\\/]", command["path"])[-1]
             shown = service.project("model_3d", command["path"], title=name, origin="command")
             if shown:
-                return f"{name} is {service.where(True)}." if english else f"{name} liegt {service.where()}."
+                return f"{name} is in the workspace." if english else f"{name} liegt im Workspace."
             if service.last_error == "not_found":
                 return f"I can't find {name}." if english else f"Die Datei {name} finde ich nicht."
             return None
-        subject = command.get("subject", "")
-        if not subject:
-            return "A 3D model of what?" if english else "Wovon soll ich ein 3D-Modell zeigen?"
-        found = service.find_sketchfab_model(subject)
-        if not found:
-            if service.last_error == "not_found":
-                return (f"I couldn't find a 3D model of {subject}." if english
-                        else f"Zu „{subject}“ habe ich kein 3D-Modell gefunden.")
-            return None
-        caption = " · ".join(part for part in ("Sketchfab", found.get("author"), found.get("license")) if part)
-        shown = service.project("model_3d", found, title=found.get("name") or subject, caption=caption,
-                                origin="command")
-        if not shown:
-            return None
-        author = found.get("author") or "Sketchfab"
-        return (f"A 3D model of {subject}: {found.get('name')} by {author} on Sketchfab." if english
-                else f"Ein 3D-Modell von {subject}: {found.get('name')} von {author}, auf Sketchfab.")
+        return ("For a 3D model I need a .glb or .gltf file." if english
+                else "Für ein 3D-Modell brauche ich eine .glb- oder .gltf-Datei.")
 
     _REFERS_BACK_RE = re.compile(r"^(?:(?:das|dies|diese|die|den|deine|meine|that|this|it|the)\s*)?(?:zahlen|werte|"
                                  r"daten|antwort|ergebnisse?|numbers|data|answer|results?)?$", re.I)
@@ -2104,30 +1915,18 @@ class Orchestrator:
             return None
         return f"Here's {host}." if english else f"Hier ist {host}."
 
-    def _project_map(self, command: dict) -> str | None:
-        english = self._english()
-        service = self.projection_service
-        subject = command.get("subject", "")
-        shown = service.project("map", subject, title=subject, origin="command")
-        if shown:
-            label = shown["data"].get("label") or subject
-            return f"{label} on the map." if english else f"{label} — auf der Karte."
-        if service.last_error == "unknown_place":
-            return f"I can't find the place {subject}." if english else f"Den Ort „{subject}“ finde ich nicht."
-        return None
-
     def _project_last(self, command: dict) -> str | None:  # noqa: ARG002
         english = self._english()
         service = self.projection_service
         if self.last_image is not None and self.last_image_at >= self.last_answer_at:
             if service.project("image", self.last_image, title="Letztes Bild", origin="command"):
-                return f"It's {service.where(True)}." if english else f"Liegt {service.where()}."
+                return "It's in the workspace." if english else "Liegt im Workspace."
             return None
         if not self.last_answer:
             return ("I don't have anything to show right now." if english
                     else "Ich habe gerade nichts, was ich zeigen könnte.")
         if self._auto_project_sync(self.last_answer, {"force_markdown": True, "explicit": True}):
-            return f"It's {service.where(True)}." if english else f"Liegt {service.where()}."
+            return "It's in the workspace." if english else "Liegt im Workspace."
         return None
 
     async def _auto_project(self, response_text: str, context: dict) -> list:
@@ -2170,12 +1969,6 @@ class Orchestrator:
             graph = dependency_graph_from_text(text, with_code=intent == "code")
             if graph:
                 items.append(("code_graph", graph, "Abhängigkeiten", title_base))
-        coords = coordinates_in(text)
-        place = place_in_question(user_text)
-        if coords:
-            items.append(("map", {**coords, "label": place or ""}, place or "Ort aus der Antwort", ""))
-        elif place and place.lower() in text.lower() and _GEO_CUES.search(text):
-            items.append(("map", place, place, "Ort aus deiner Frage"))
         if text and (source in ("file", "learn") or context.get("force_markdown") or looks_like_document(text)):
             if file_name:
                 items.append(("markdown", text, f"Datei: {file_name}", "Trinitys Zusammenfassung"))

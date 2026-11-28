@@ -91,7 +91,7 @@ Gespräche bekommen einen festen, unpersönlichen System-Prompt ohne Gedächtnis
 | Telegram (`api.telegram.org`) | Benachrichtigungen, Rückfragen, Befehle des Nutzers | Text der Meldungen | aus (kein Token) | `backend/services/telegram_service.py` |
 | DuckDuckGo, Wikipedia, arXiv, Stack Exchange, Webseiten | Web-Recherche, Lern-Modus | Suchbegriffe, Seitenabrufe (IP-Adresse) | Recherche aus, Lernen an | `backend/services/web_search_service.py`, `backend/agents/web_research_agent.py`, `backend/agents/learn_agent.py` |
 | Open-Meteo | Wetter | Ortsname bzw. Koordinaten | bei Wetterfrage | `backend/services/weather_service.py` |
-| OpenStreetMap, Stadia Maps, Sketchfab | Karten und 3D-Modelle auf dem Display | Kartenausschnitt bzw. Suchbegriff, IP-Adresse | nur bei Projektion | `backend/services/projection_service.py` |
+| Wikimedia (`upload.wikimedia.org`, `thumb.wikimedia.org`) | Bilder aus Wikipedia im Workspace (Karten und Sketchfab seit 28.11. entfernt) | Suchbegriff, IP-Adresse | nur bei Projektion | `backend/services/web_search_service.py` |
 | Base-Netz (`mainnet.base.org`), Basescan, EZB | Wallet: Kontostand, Zahlungen, Kurs | Wallet-Adresse, signierte Zahlungen (öffentlich und dauerhaft) | aus | `backend/services/wallet.py` |
 | Ollama, Hugging Face, GitHub | Downloads von Modellen, Stimmen, Git | Download-Anfragen | auf Knopfdruck bzw. beim ersten Start | `THIRD_PARTY_NOTICES.md` |
 | Update-Adresse (`update.url`) | Prüfen und Laden von Updates | Abruf von `latest.json` | leer, also aus | `backend/services/updater.py` |

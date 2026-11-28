@@ -167,3 +167,7 @@ Ablauf:
 - Jede Änderung am WS- oder IPC-Vertrag aktualisiert alle Clients im selben Commit, auch den Tagestest.
 - Stufe B kostet einen nativen Dialog mehr. Das ist gewollt: Diese vier Aktionen sind selten und schwer rückgängig zu machen.
 - Abgelehnt wurde, den Dialog im Renderer zu lassen und nur die Nonce zu prüfen: Ein kompromittierter Renderer könnte dann selbst zustimmen.
+
+## Nachtrag 2026-11-28: Ambient Display entfernt
+
+Auf Nutzer-Anweisung ist das Ambient Display entfernt: `trinity-display.js`, `display-preload.js`, `monitor-utils.js`, `display.html`, `display.js` und `npm run display`. Damit entfallen `isFromDisplay`, die Stage-iframes samt Sandbox, `frame-src` und `media-src` im Display, `handle_stage` und der WS-Typ `stage`. Die Viewer (`projection-view.js`) bauen kein `<iframe>` und kein `<video>` mehr, Karten und Sketchfab-Einbettungen gibt es nicht mehr. Es bleiben drei Fenster: HUD, Setup und Shell. Die Ist-Zustände und Punkte oben bleiben als Geschichte stehen.

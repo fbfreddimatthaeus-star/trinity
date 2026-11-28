@@ -49,7 +49,7 @@ def write_settings(telegram: dict | None = None, max_restarts: int = 10) -> None
     s["memory"]["vault_path"] = str(vault)
     s["websocket"]["port"] = PORT
     s["telegram"] = telegram or {"bot_token": "", "chat_id": "", "allowed_user_id": ""}
-    for key in ("dashboard", "trinity_connect", "voice_loop", "wake_word", "self_dev", "display", "rag"):
+    for key in ("dashboard", "trinity_connect", "voice_loop", "wake_word", "self_dev", "rag"):
         s.setdefault(key, {})["enabled"] = False
     s["supervisor"] = {"auto_restart": True, "max_restarts": max_restarts, "restart_delay_seconds": 1}
     (CLONE / "config" / "settings.json").write_text(json.dumps(s, ensure_ascii=False, indent=2), encoding="utf-8")

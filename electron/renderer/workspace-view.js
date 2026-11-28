@@ -11,8 +11,8 @@
   // Builder (2D-Blueprint aus builder-view.js) bleibt das erste Modul und wird nicht ersetzt. Dazu Dateien (Bild,
   // Screenshot, Dokument), Statistik, Code (Code-Graph), Diagramm (Skizze) und 3D (eigene .glb/.gltf). Sie zeigen
   // Projektionen (WS `projection`) mit den Viewern aus projection-view.js.
-  // - Karten, Videos und eingebettete Seiten (Sketchfab) laden fremde Inhalte: die bleiben isoliert im Display,
-  //   der HUD zeigt sie nicht (CSP default-src 'self'). „Fremde Apps“ ist geplant.
+  // - Karten, Videos und eingebettete Seiten (Sketchfab) laden fremde Inhalte: der HUD zeigt sie nicht (CSP
+  //   default-src 'self'); seit 2026-11-28 gibt es sie gar nicht mehr (Ambient Display entfernt). „Fremde Apps“ ist geplant.
   // - Nur Anzeige: kein Speichern, Export oder Teilen aus dem Workspace — das bleibt bei den Freigaben.
   // - Ein Wechsel kommt nur angekündigt (WS `workspace_module`): Banner mit Grund und „Zurück“ zum vorigen Stand.
   //   Der Chat bleibt, Inhalte in anderen Modulen bekommen nur eine Marke „neu“ statt eines Wechsels.
@@ -36,7 +36,7 @@
     if (type === "code_graph") return "code";
     if (type === "sketch") return "diagram";
     if (type === "model_3d" && data && typeof data === "object" && data.format) return "3d";
-    return null; // Karte, Video, Einbettung: nur im Display
+    return null; // Karte, Video, Einbettung, 3D ohne eigenes Format: zeigt der Workspace nicht
   }
 
   function create(opts) {

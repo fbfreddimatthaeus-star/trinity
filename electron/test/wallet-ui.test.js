@@ -49,13 +49,6 @@ describe("Wallet im HUD", () => {
     assert.ok(!/\.innerHTML\s*=/.test(js));
   });
 
-  it("die Finanz-Ecke des Displays zeigt den Stand nur bei eingeschaltetem Wallet, ohne Adresse", () => {
-    const display = read("display.js");
-    assert.match(display, /data\.type === "wallet_summary"/);
-    assert.match(display, /title\.textContent = "Trading";/);                          // aus: wie bisher
-    assert.ok(!/address/.test(display.slice(display.indexOf("function renderWallet"), display.indexOf("function handleStage"))));
-  });
-
   it("das Goals-Panel setzt ein Budget nur nach Bestätigung und zeigt den Rest", () => {
     const goals = read("panel-goals.js");
     assert.match(goals, /type: "budget_set", goal: goal\.slug, eur, title: goal\.title/);

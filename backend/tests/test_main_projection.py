@@ -1,5 +1,6 @@
-"""Builder Projection System in TrinityCore (2026-10-29): Display-Anmeldung, WS-Nachrichten, automatische
-Projektion nach einem Zug — und ein Ende-zu-Ende-Test über einen echten WebSocket-Server."""
+"""Builder Projection System in TrinityCore (2026-10-29): Workspace-Anmeldung, WS-Nachrichten, automatische
+Projektion nach einem Zug — und ein Ende-zu-Ende-Test über einen echten WebSocket-Server. Seit 2026-11-28 ist der
+Workspace im HUD der einzige Empfänger (Ambient Display entfernt)."""
 from __future__ import annotations
 
 import asyncio
@@ -32,50 +33,38 @@ def test_core_builds_projection_and_sketch_services_and_wires_them():
     assert core.projection.display_connected() is False
 
 
-def test_display_ready_registers_the_window_and_sends_the_current_state():
-    core = make_core()
-    core.projection.project("markdown", "# Stand")
-    ws = MagicMock()
-    replies = ask(core, {"type": "display_ready"}, ws)
-    assert ws in core._display_clients and core.projection.display_connected()
-    assert [r["type"] for r in replies] == ["projection", "projection_queue"]
-    assert replies[0]["data"] == "# Stand"
-    asyncio.run(core.unregister(ws))
-    assert not core._display_clients
-
-
-def test_projections_only_reach_display_windows():
+def test_projections_only_reach_workspace_windows():
     core = make_core()
     display, broken, hud = MagicMock(), MagicMock(), MagicMock()
     display.send, hud.send = AsyncMock(), AsyncMock()
     broken.send = AsyncMock(side_effect=ConnectionError("weg"))
     core.clients |= {display, broken, hud}
-    core._display_clients |= {display, broken}
+    core._workspace_clients |= {display, broken}
     asyncio.run(core._send_display_async({"type": "projection", "content_type": "markdown", "data": "x"}))
     assert json.loads(display.send.call_args.args[0])["type"] == "projection"
     hud.send.assert_not_called()
-    assert broken not in core._display_clients
+    assert broken not in core._workspace_clients
     assert core.broadcast_display({"type": "projection"}) is False     # ohne Event-Loop: nichts
 
 
-def test_project_node_needs_a_display_and_reports_problems():
+def test_project_node_needs_a_workspace_and_reports_problems():
     core = make_core()
     assert ask(core, {"type": "project_node", "node_id": "tts_service"}) == [
-        {"type": "projection_error", "message": "Das Display läuft gerade nicht."}]
+        {"type": "projection_error", "message": "Der Workspace ist gerade nicht offen."}]
     ws = MagicMock()
-    core._display_clients.add(ws)
+    core._workspace_clients.add(ws)
     core.projection.project_node = MagicMock(return_value=None)
     core.projection.last_error = "not_allowed"
     replies = ask(core, {"type": "project_node", "node_id": "", "node_type": "file", "node_path": "config/settings.json"},
                   ws)
-    assert replies == [{"type": "projection_error", "message": "Das zeige ich nicht auf dem Display."}]
+    assert replies == [{"type": "projection_error", "message": "Das zeige ich nicht im Workspace."}]
     assert core.projection.project_node.call_args.args == ("", "file", "config/settings.json", "")
     core.projection.project_node = MagicMock(return_value={"type": "projection"})
     assert ask(core, {"type": "project_node", "node_id": "tts_service", "node_type": "service"}, ws) == []
     assert ask(core, {"type": "project_node"}, ws) == []
 
 
-def test_queue_controls_from_the_display():
+def test_queue_controls_from_the_workspace():
     core = make_core()
     core.projection.project("markdown", "eins")
     second = core.projection.queue_projection("markdown", "zwei")
@@ -116,7 +105,6 @@ def test_image_gen_result_is_projected_and_remembered():
     assert core.projection.project.call_args.args == ("image", "outputs/images/x.png")
     assert core.projection.project.call_args.kwargs["title"] == "ein Fuchs"
     assert core.orchestrator.last_image == "data:image/png;base64,xyz"
-    assert not [c for c in core.broadcast.call_args_list if c.args[0].get("type") == "stage"]
 
 
 def _run_after_turn(core, *args, **kwargs):
@@ -132,15 +120,15 @@ def test_after_turn_remembers_the_answer_and_projects_in_the_background():
     core.orchestrator._auto_project = AsyncMock(return_value=["chart"])
     _run_after_turn(core, "Wie viele?", "chat", {"reply": "| a | 1 |"})
     assert core.orchestrator.last_answer == "| a | 1 |"
-    core.orchestrator._auto_project.assert_not_called()               # kein Display -> nichts
+    core.orchestrator._auto_project.assert_not_called()               # kein Workspace -> nichts
 
-    core._display_clients.add(MagicMock())
+    core._workspace_clients.add(MagicMock())
     _run_after_turn(core, "Wie viele?", "chat", {"reply": "Antwort"})
     args = core.orchestrator._auto_project.call_args.args
     assert args[0] == "Antwort" and args[1]["user_text"] == "Wie viele?" and args[1]["source"] == "chat"
 
     core.orchestrator._auto_project.reset_mock()
-    for intent in ("project", "stage", "windows", "image_gen", "remember"):
+    for intent in ("project", "windows", "image_gen", "remember"):
         _run_after_turn(core, "x", intent, {"reply": "Antwort"})
     core.orchestrator._auto_project.assert_not_called()
     _run_after_turn(core, "", "file", {"reply": "Zusammenfassung"}, source="file",
@@ -151,7 +139,7 @@ def test_after_turn_remembers_the_answer_and_projects_in_the_background():
 
 def test_after_turn_respects_projection_auto_false():
     core = make_core(projection={"auto": False})
-    core._display_clients.add(MagicMock())
+    core._workspace_clients.add(MagicMock())
     core.orchestrator._auto_project = AsyncMock()
     _run_after_turn(core, "x", "chat", {"reply": "Antwort"})
     core.orchestrator._auto_project.assert_not_called()
@@ -219,7 +207,7 @@ def test_projection_over_a_real_websocket_chart_and_markdown():
                                     origins=main_module.WS_ALLOWED_ORIGINS):
             async with websockets.connect(f"ws://localhost:{port}", additional_headers=headers) as display, \
                     websockets.connect(f"ws://localhost:{port}", additional_headers=headers) as hud:
-                await display.send(json.dumps({"type": "display_ready"}))
+                await display.send(json.dumps({"type": "workspace_ready"}))
                 await collect(display, "projection_queue")
                 await drain(hud)
 
@@ -233,9 +221,9 @@ def test_projection_over_a_real_websocket_chart_and_markdown():
                 markdown = [m for m in await collect(display, "projection") if m.get("type") == "projection"]
                 hud_seen = await drain(hud)
 
-                # ein neu verbundenes Display bekommt den aktuellen Stand
+                # ein neu geöffneter Workspace bekommt den aktuellen Stand
                 async with websockets.connect(f"ws://localhost:{port}", additional_headers=headers) as late:
-                    await late.send(json.dumps({"type": "display_ready"}))
+                    await late.send(json.dumps({"type": "workspace_ready"}))
                     late_seen = await collect(late, "projection_queue")
         return result, chart, markdown, hud_seen, late_seen
 
@@ -248,7 +236,7 @@ def test_projection_over_a_real_websocket_chart_and_markdown():
                                                                           ("Kirschen", 7.0)]
     assert len(markdown) == 1 and markdown[0]["content_type"] == "markdown"
     assert markdown[0]["data"].startswith("# Wochenplan")
-    assert not [m for m in hud_seen if m.get("type", "").startswith("projection")]   # HUD bekommt keine Projektion
+    assert not [m for m in hud_seen if m.get("type", "").startswith("projection")]   # ohne Anmeldung keine Projektion
     assert [m.get("type") for m in hud_seen].count("message") >= 2                   # aber die Chat-Nachrichten
     assert [m["type"] for m in late_seen if m["type"].startswith("projection")] == ["projection", "projection_queue"]
     assert late_seen[-2]["projection_id"] == markdown[0]["projection_id"]

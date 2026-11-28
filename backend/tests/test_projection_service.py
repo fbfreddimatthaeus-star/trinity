@@ -45,7 +45,7 @@ class Recorder:
 
 def make(settings=None, vault=None, **kwargs):
     sent = Recorder()
-    service = ProjectionService(settings or {}, send_fn=sent, has_display_fn=lambda: True,
+    service = ProjectionService(settings or {}, send_fn=sent, has_workspace_fn=lambda: True,
                                 vault_path_fn=(lambda: vault), **kwargs)
     return service, sent
 
@@ -79,7 +79,7 @@ def test_unknown_type_disabled_service_and_broken_content_return_none():
 
 
 def test_display_connected_never_raises():
-    service = ProjectionService({}, has_display_fn=MagicMock(side_effect=RuntimeError("weg")))
+    service = ProjectionService({}, has_workspace_fn=MagicMock(side_effect=RuntimeError("weg")))
     assert service.display_connected() is False
     assert ProjectionService({}).display_connected() is False
 
@@ -87,7 +87,7 @@ def test_display_connected_never_raises():
 def test_problem_text_has_german_and_english():
     assert "ausgeschaltet" in problem_text("disabled")
     assert "turned off" in problem_text("disabled", english=True)
-    assert problem_text("irgendwas") == "Das konnte ich gerade nicht aufs Display bringen."
+    assert problem_text("irgendwas") == "Das konnte ich gerade nicht in den Workspace bringen."
 
 
 # ----------------------------------------------------------------------------
@@ -149,7 +149,7 @@ def test_screenshot_via_capture_function_only_for_public_urls(monkeypatch):
     assert offline.project("screenshot", "https://example.org") is None and offline.last_error == "offline"
 
 
-def test_model_3d_glb_gltf_and_sketchfab(tmp_path):
+def test_model_3d_glb_gltf_and_no_embeds(tmp_path):
     service, _ = make()
     model = tmp_path / "auto.glb"
     model.write_bytes(GLB)
@@ -165,28 +165,8 @@ def test_model_3d_glb_gltf_and_sketchfab(tmp_path):
     embedded.write_text(json.dumps({"asset": {"version": "2.0"},
                                     "buffers": [{"uri": "data:application/octet-stream;base64,AAAA"}]}), encoding="utf-8")
     assert service.project("model_3d", str(embedded))["data"]["format"] == "gltf"
-    uid = "a" * 32
-    ok = service.project("model_3d", {"embed_url": f"https://sketchfab.com/models/{uid}/embed?autostart=1",
-                                      "name": "Elefant", "author": "x"})
-    assert ok["data"]["embed_url"].startswith("https://sketchfab.com/models/")
-    assert service.project("model_3d", {"embed_url": "https://evil.example/embed"}) is None
-
-
-def test_find_sketchfab_model(monkeypatch):
-    response = MagicMock()
-    response.json.return_value = {"results": [
-        {"uid": "kaputt"}, {"uid": "b" * 32, "isAgeRestricted": True},
-        {"uid": "c" * 32, "name": "Elefant", "user": {"displayName": "Anna"}, "license": {"label": "CC BY"}},
-    ]}
-    get = MagicMock(return_value=response)
-    monkeypatch.setattr(ps.requests, "get", get)
-    service, _ = make()
-    found = service.find_sketchfab_model("Elefant")
-    assert found["embed_url"].startswith(f"https://sketchfab.com/models/{'c' * 32}/embed")
-    assert found["author"] == "Anna" and found["license"] == "CC BY"
-    assert get.call_args.kwargs["params"]["q"] == "Elefant"
-    response.json.return_value = {"results": []}
-    assert service.find_sketchfab_model("Nichts") is None and service.last_error == "not_found"
+    # seit 2026-11-28 keine Sketchfab-Einbettung mehr: ein embed_url ist kein Modell
+    assert service.project("model_3d", {"embed_url": f"https://sketchfab.com/models/{'a' * 32}/embed"}) is None
 
 
 def test_sketch_is_sanitized(tmp_path):
@@ -199,21 +179,12 @@ def test_sketch_is_sanitized(tmp_path):
     assert "<circle" in service.project("sketch", str(file))["data"]
 
 
-def test_map_from_coordinates_and_place_name():
-    geocode = MagicMock(return_value={"name": "Bamberg", "country": "Deutschland", "latitude": 49.89,
-                                      "longitude": 10.89})
-    service, _ = make(geocode_fn=geocode)
-    shown = service.project("map", {"lat": 52.52, "lon": 13.4, "zoom": 30, "label": "Berlin"})
-    assert shown["data"]["zoom"] == 18 and shown["data"]["tiles"]["url"].startswith("https://tile.openstreetmap.org/")
-    assert shown["data"]["tiles"]["dark_filter"] is True
-    placed = service.project("map", "Bamberg")
-    assert placed["data"]["label"] == "Bamberg, Deutschland" and placed["data"]["lat"] == 49.89
-    assert service.project("map", {"lat": 120, "lon": 0}) is None and service.last_error == "invalid_map"
-    geocode.return_value = None
-    assert service.project("map", "Nirgendwo") is None and service.last_error == "unknown_place"
-    stadia, _ = make({"projection": {"stadia_api_key": "abc"}})
-    assert "stadiamaps.com" in stadia.project("map", {"lat": 1, "lon": 2})["data"]["tiles"]["url"]
-    assert ProjectionService({}).project("map", "Bamberg") is None    # kein Geocoder
+def test_map_and_video_are_gone():
+    """Seit 2026-11-28 (Ambient Display entfernt): Karte und Video luden fremde Inhalte und liefen nur dort."""
+    service, sent = make()
+    for content_type, data in (("map", {"lat": 1, "lon": 2}), ("video", "https://example.org/clip.mp4")):
+        assert service.project(content_type, data) is None and service.last_error == "unknown_type"
+    assert sent.messages == []
 
 
 def test_code_graph_from_dot_json_and_pairs():
@@ -326,17 +297,6 @@ def test_screenshot_browser_blocks_private_requests_and_redirects(monkeypatch):
     FakeBrowser.final_url = "http://intern.example/admin"           # Weiterleitung ins Heimnetz
     assert service.capture_screenshot("https://seite.de/") is None and service.last_error == "not_allowed"
 
-
-
-def test_video_urls_and_files(tmp_path):
-    service, _ = make()
-    assert service.project("video", "https://example.org/clip.mp4")["data"] == {
-        "src": "https://example.org/clip.mp4", "kind": "url"}
-    assert service.project("video", "https://example.org/seite.html") is None and service.last_error == "not_a_video"
-    clip = tmp_path / "clip.webm"
-    clip.write_bytes(b"\x1aE\xdf\xa3 video")
-    shown = service.project("video", str(clip))
-    assert shown["data"]["src"].startswith("file:///") and shown["data"]["kind"] == "file"
 
 
 # ----------------------------------------------------------------------------
