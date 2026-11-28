@@ -68,6 +68,8 @@
   // schickte beim Laden die Anmeldung (NTLM) an den Server (Sicherheitsprüfung 2026-10-29).
   const SAFE_URI_RE = /^(?:https?:|#)/i;
   const SKETCHFAB_RE = /^https:\/\/sketchfab\.com\/models\/[0-9a-f]{32}\/embed(\?[\w=&.%-]*)?$/;
+  // Marketplace Schritt 3c: keine Popups, keine Navigation des Displays, kein Download aus dem iframe
+  const FRAME_SANDBOX = "allow-scripts allow-same-origin allow-forms";
   const TILE_HOSTS = {
     "https://tile.openstreetmap.org/": "© OpenStreetMap-Mitwirkende",
     "https://tiles.stadiamaps.com/": "© Stadia Maps © OpenMapTiles © OpenStreetMap-Mitwirkende",
@@ -237,11 +239,14 @@
 
     webpage(body, data) {
       const url = String((data && data.url) || "");
-      if (!/^https?:\/\//.test(url)) throw new Error("Adresse ungültig");
+      // Marketplace Schritt 3c: nur https (display.html frame-src https:), fremde Seiten in der iframe-Sandbox
+      if (!/^https:\/\//i.test(url)) throw new Error("Adresse ungültig (nur https)");
       body.classList.add("with-url");
       body.appendChild(el("div", "proj-url", url));
       const frame = document.createElement("iframe");
       frame.className = "proj-frame";
+      frame.sandbox = FRAME_SANDBOX;
+      frame.referrerPolicy = "no-referrer";
       frame.src = url;
       body.appendChild(frame);
     },
@@ -251,6 +256,8 @@
         if (!SKETCHFAB_RE.test(data.embed_url)) throw new Error("Einbettung nicht erlaubt");
         const frame = document.createElement("iframe");
         frame.className = "proj-frame proj-embed";
+        frame.sandbox = FRAME_SANDBOX;
+        frame.referrerPolicy = "no-referrer";
         frame.src = data.embed_url;
         frame.allow = "autoplay; fullscreen; xr-spatial-tracking";
         frame.referrerPolicy = "no-referrer";

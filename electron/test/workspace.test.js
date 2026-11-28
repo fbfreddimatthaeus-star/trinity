@@ -243,7 +243,8 @@ describe("Workspace — Verdrahtung und Grenzen", () => {
     assert.ok(order.every((at) => at > 0));
     assert.deepEqual([...order].sort((a, b) => a - b), order);
     const csp = htmlSrc.match(/Content-Security-Policy"[^>]*>/)[0];
-    assert.match(csp, /default-src 'self'; script-src 'self';/);
+    assert.match(csp, /default-src 'none'; script-src 'self';/);   // Marketplace Schritt 3c
+    assert.match(csp, /media-src 'self';/);
     assert.match(csp, /img-src 'self' data: blob:;/);
     assert.match(csp, /connect-src ws:\/\/localhost:8765 blob: data:;/);
     assert.ok(!/frame-src|https?:/.test(csp));   // keine fremden Seiten im HUD

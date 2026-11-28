@@ -14,6 +14,7 @@ const fs = require("fs");
 const { resolveDisplay } = require("./monitor-utils");
 const { readWsToken } = require("./settings-io");
 const appearanceMain = require("./appearance-main"); // Anhang D.6: Aussehen wie im HUD
+const { fromPage } = require("./ipc-guard"); // Marketplace Schritt 3c (ADR 0006 Punkt 4)
 
 function loadSettings() {
   const settingsPath = path.join(__dirname, "..", "config", "settings.json");
@@ -82,6 +83,7 @@ function createDisplayWindow(settings) {
       preload: path.join(__dirname, "display-preload.js"),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
     },
   });
 
@@ -97,6 +99,11 @@ function createDisplayWindow(settings) {
   // wegnavigieren oder neue Fenster öffnen.
   displayWindow.webContents.on("will-navigate", (event) => event.preventDefault());
   displayWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  // Marketplace Schritt 3c: fremde Seiten in der Bühne bekommen keine Kamera, kein Mikrofon, keinen Standort,
+  // keine Benachrichtigung. Nur Vollbild für Videos (Electron erlaubt sonst alles).
+  displayWindow.webContents.session.setPermissionRequestHandler((_wc, permission, callback) =>
+    callback(permission === "fullscreen"));
+  displayWindow.webContents.session.setPermissionCheckHandler((_wc, permission) => permission === "fullscreen");
 
   displayWindow.loadFile(path.join(__dirname, "renderer", "display.html"));
 
@@ -105,12 +112,15 @@ function createDisplayWindow(settings) {
   });
 }
 
-ipcMain.handle("display-stats", () => readStatsToday());
-ipcMain.handle("get-ws-token", () => readWsToken()); // B7 (2026-09-26)
+// Marketplace Schritt 3c: nur display.html im Hauptframe, nie ein Stage-iframe
+const isFromDisplay = (event) => fromPage(event, displayWindow, "display.html");
+
+ipcMain.handle("display-stats", (event) => (isFromDisplay(event) ? readStatsToday() : null));
+ipcMain.handle("get-ws-token", (event) => (isFromDisplay(event) ? readWsToken() : null)); // B7 (2026-09-26)
 
 // Builder Projection System (2026-10-29): nur vom eigenen Fenster, nur true/false.
 ipcMain.on("display-set-interactive", (event, interactive) => {
-  if (!displayWindow || event.sender !== displayWindow.webContents || typeof interactive !== "boolean") return;
+  if (!isFromDisplay(event) || typeof interactive !== "boolean") return;
   displayWindow.setIgnoreMouseEvents(!interactive, { forward: !interactive });
 });
 

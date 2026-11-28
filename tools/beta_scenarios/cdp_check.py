@@ -119,7 +119,7 @@ def main() -> int:
             args.shots.mkdir(parents=True, exist_ok=True)
             page.screenshot(path=str(args.shots / "0_start.png"))
         panels = [] if args.skip_panels else page.evaluate(
-            "[...document.querySelectorAll('.rail-btn[data-panel]')].map(b => b.dataset.panel)")
+            "[...document.querySelectorAll('.rail-btn[data-panel]:not([hidden])')].map(b => b.dataset.panel)")
         for name in panels:
             page.click(f'.rail-btn[data-panel="{name}"]')
             page.wait_for_timeout(2000)

@@ -68,7 +68,8 @@ describe("Builder-Modus — kein eigenes BrowserWindow mehr (Zieldatei 8.1.1)", 
   });
 
   it("beantwortet get-builder-enabled mit dem echten builder.enabled-Wert (Cleanup 2026-09-12)", () => {
-    assert.ok(has(mainSrc, /ipcMain\.handle\(\s*["']get-builder-enabled["']\s*,\s*\(\)\s*=>\s*builderEnabled\(\)\s*\)/));
+    // Marketplace Schritt 3c: nur für das HUD selbst (ipc-guard.js)
+    assert.ok(has(mainSrc, /ipcMain\.handle\(\s*["']get-builder-enabled["']\s*,\s*\(event\)\s*=>\s*isFromMainWindow\(event\)\s*&&\s*builderEnabled\(\)\s*\)/));
   });
 
   it("Haupt-BrowserWindow bleibt gehärtet (contextIsolation/nodeIntegration unverändert)", () => {
@@ -98,7 +99,11 @@ describe("index.html — CSP: seit dem Blueprint-Builder (2026-09-23) keine exte
       /<meta[^>]+http-equiv=["']Content-Security-Policy["'][^>]*content=(["'])((?:(?!\1)[\s\S])+)\1/i
     );
     assert.ok(cspMatch, "index.html hat keine Content-Security-Policy <meta>-Tag");
-    assert.match(cspMatch[2], /default-src\s+'self'/);
+    // Marketplace Schritt 3c (ADR 0006 Punkt 4): nichts ohne ausdrückliche Quelle
+    assert.match(cspMatch[2], /default-src\s+'none'/);
+    for (const rule of ["object-src 'none'", "base-uri 'none'", "form-action 'none'"]) {
+      assert.ok(cspMatch[2].includes(rule), rule);
+    }
   });
 
   it("script-src erlaubt nur 'self' — kein externer Skript-Host mehr", () => {

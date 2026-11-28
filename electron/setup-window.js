@@ -5,9 +5,9 @@
 // das Lesen/Schreiben von settings.json in settings-io.js; hier nur das
 // Fenster und der IPC-Vertrag zum Renderer (renderer/setup.js).
 //
-// Sicherheit: contextIsolation an, nodeIntegration aus, sandbox unangetastet
-// (Electron-Standard: an). Jeder IPC-Handler akzeptiert NUR Aufrufe aus dem
-// Wizard-Fenster selbst. Externe Links nur über eine feste Allowlist. Der
+// Sicherheit: contextIsolation an, nodeIntegration aus, sandbox ausdrücklich an
+// (Marketplace Schritt 3c). Jeder IPC-Handler akzeptiert NUR Aufrufe aus der
+// Seite setup.html im Hauptframe des Wizard-Fensters (ipc-guard.js). Externe Links nur über eine feste Allowlist. Der
 // Renderer bekommt nie den gespeicherten API Key zu sehen (currentValues()
 // liefert nur `hasKey`). Was in settings.json landen darf, entscheidet die
 // Whitelist in setup-logic.buildPatch().
@@ -16,6 +16,7 @@ const { BrowserWindow, ipcMain, dialog, shell } = require("electron");
 const path = require("path");
 
 const settingsIO = require("./settings-io");
+const { fromPage, sizeOk, MAX_SETTINGS_PAYLOAD } = require("./ipc-guard");
 const logic = require("./setup-logic");
 const { checkAnthropicKey } = require("./anthropic-check");
 const { checkProviderKey, PROVIDERS } = require("./provider-check");
@@ -35,7 +36,7 @@ let session = null; // { mode, steps, markCompleted, completed, resolve }
 let ipcRegistered = false;
 
 function isFromWizard(event) {
-  return Boolean(win && !win.isDestroyed() && event.sender === win.webContents);
+  return fromPage(event, win, "setup.html");
 }
 
 function normalizeMode(mode) {
@@ -106,6 +107,7 @@ function registerIpc() {
 
   ipcMain.handle("setup-save", (event, answers) => {
     if (!isFromWizard(event) || !session) return { ok: false, error: "Nicht erlaubt." };
+    if (!sizeOk(answers, MAX_SETTINGS_PAYLOAD)) return { ok: false, error: "Eingaben zu groß." };
     const { patch, errors, ok } = logic.buildPatch(answers, {
       markCompleted: session.markCompleted, settings: settingsIO.loadSettings(),
     });
@@ -165,6 +167,7 @@ function open({ mode = "first-run" } = {}) {
         preload: path.join(__dirname, "setup-preload.js"),
         contextIsolation: true,
         nodeIntegration: false,
+        sandbox: true,
       },
     });
 
@@ -182,4 +185,4 @@ function open({ mode = "first-run" } = {}) {
   });
 }
 
-module.exports = { open, registerIpc, EXTERNAL_ALLOWLIST };
+module.exports = { open, registerIpc, isFromWizard, EXTERNAL_ALLOWLIST };

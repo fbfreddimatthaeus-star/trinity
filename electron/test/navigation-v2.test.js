@@ -238,7 +238,7 @@ describe("Verdrahtung", () => {
 
   it("preload und main liefern den Schalter aus settings.json (Standard an, nur false schaltet ab)", () => {
     assert.match(read("preload.js"), /getUiFlags: \(\) => ipcRenderer\.invoke\("get-ui-flags"\)/);
-    assert.match(read("main.js"), /ipcMain\.handle\("get-ui-flags", \(\) => \(\{ navigation_v2: \(loadSettings\(\)\.ui \|\| \{\}\)\.navigation_v2 !== false \}\)\)/);
+    assert.match(read("main.js"), /ipcMain\.handle\("get-ui-flags", \(event\) => \(isFromMainWindow\(event\)\s*\? \{ navigation_v2: \(loadSettings\(\)\.ui \|\| \{\}\)\.navigation_v2 !== false \} : null\)\)/);
     const example = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "config", "settings.example.json"), "utf-8"));
     assert.equal(example.ui.navigation_v2, true);
     assert.match(read("renderer/panels.js"), /"ui\.navigation_v2": \["Navigation nach Bereichen", "[^"]*Aus: die bisherige Leiste/);

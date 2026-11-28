@@ -1,6 +1,6 @@
 # ADR 0006: Electron-IPC, Bestätigungen und Tool-Ausführung
 
-- **Status:** GEPLANT, entschieden 2026-11-28 (Marketplace, Schritt 2). Der Bau der Härtung folgt in Schritt 3, der Tool Broker in Schritt 7. Weicht der Bau ab, wird dieses ADR im selben Commit nachgezogen. Punkt 1 und 2 sind seit Schritt 3a IMPLEMENTIERT (die Tabelle „Ist-Stand“ zeigt den Stand davor). Punkt 3 ist seit Schritt 3b IMPLEMENTIERT, mit den Abweichungen unter „So gebaut (Schritt 3b)“. Die Modul-Aktionen der Stufe B folgen mit dem Module Manager in Schritt 4.
+- **Status:** GEPLANT, entschieden 2026-11-28 (Marketplace, Schritt 2). Der Bau der Härtung folgt in Schritt 3, der Tool Broker in Schritt 7. Weicht der Bau ab, wird dieses ADR im selben Commit nachgezogen. Punkt 1 und 2 sind seit Schritt 3a IMPLEMENTIERT (die Tabelle „Ist-Stand“ zeigt den Stand davor). Punkt 3 ist seit Schritt 3b IMPLEMENTIERT, mit den Abweichungen unter „So gebaut (Schritt 3b)“. Punkt 4 ist seit Schritt 3c IMPLEMENTIERT, mit den Abweichungen unter „So gebaut (Schritt 3c)“. Die Modul-Aktionen der Stufe B folgen mit dem Module Manager in Schritt 4.
 - **Zieldatei:** v7.2 §6 (geschützter Kern), §9 (Vertrauenszonen, Tool Broker), §10 (Release-Gates). Marketplace-Plan v1.1 §5, §9.1, §9.2.
 - **Entscheidungen:** Nutzer-Antwort 3 vom 2026-11-28: Sicherheitskern-Code darf für diese Härtung geändert werden.
 
@@ -120,6 +120,20 @@ Ablauf:
   - `index.html` bekommt `default-src 'none'` mit ausdrücklichen Quellen, dazu `object-src 'none'`, `base-uri 'none'` und `form-action 'none'`.
   - `display.html` bekommt `frame-src https:`. Jedes Stage-iframe erhält `sandbox="allow-scripts allow-same-origin"` und `referrerpolicy="no-referrer"`. `allow-same-origin` ist hier vertretbar, weil das iframe einen https-Origin hat und nicht `file://`.
 - **Größen:** IPC-Argumente werden auf Typ und Länge geprüft (Text höchstens 64 KB, Settings-Eingaben nach Schema).
+
+**So gebaut (Schritt 3c, 2026-11-28).** Code: `electron/ipc-guard.js` (`fromPage`, `fromRenderer`, `sizeOk`, `MAX_SETTINGS_PAYLOAD`), die vier Fenster-Dateien (`main.js`, `setup-window.js`, `trinity-shell.js`, `trinity-display.js`), `appearance-main.js`, die vier Preloads, `renderer/projection-view.js`, `renderer/index.html`, `renderer/display.html` und `handle_stage` in `backend/agents/orchestrator.py`. Abweichungen vom Entwurf oben:
+
+- **Name des Helfers:** `fromPage(event, win, page)` statt `isTrustedSender`. Jedes Fenster hat seinen Kurzaufruf (`isFromMainWindow`, `isFromWizard`, `isFromShell`, `isFromDisplay`). `ipc-guard.js` lädt kein `electron`, damit die Prüfung mit nachgebauten Events testbar ist.
+- **Aussehen:** `get-appearance` nutzt die schwächere Prüfung `fromRenderer`: irgendeine eigene Seite aus `renderer/` im Hauptframe. Der Handler wird einmal für alle Fenster registriert, liefert nur Lesewerte und kein Geheimnis.
+- **Antwort an fremde Absender:** `null` oder `false`, kein Fehler. Geloggt (`console.warn`, nur die URL) wird nur eine Ablehnung aus dem eigenen Fenster, also ein iframe oder eine weggelenkte Seite. Fragt ein anderes eigenes Fenster (Wizard und HUD teilen `get-ws-token`), ist das kein Angriff und erscheint nicht im Log.
+- **Größen:** `sizeOk` (als JSON gemessen, höchstens 64 KB) in `save-provider-settings`, `save-telegram-settings` und `setup-save`. Text-Argumente prüfen `copy-to-clipboard` (höchstens 10.000 Zeichen) und `confirm-critical` (Schritt 3b) schon vorher. Alle anderen Handler nehmen keine Argumente oder nur Wahrheitswerte.
+- **Kein `will-attach-webview`:** `webviewTag` bleibt aus (Standard). Ein Test verbietet `webviewTag: true` in jedem Fenster. Damit kann kein `<webview>` entstehen.
+- **Berechtigungen nur im Display:** Nur das Display zeigt fremde Seiten. Sein `setPermissionRequestHandler` und `setPermissionCheckHandler` erlauben nur `fullscreen` (Videos). Live geprüft: Standort, Benachrichtigung, Kamera und Mikrofon stehen auf `denied`. HUD, Shell und Setup laden nur eigene Dateien und behalten die Electron-Vorgabe, weil das HUD `navigator.clipboard` braucht.
+- **iframe-Sandbox:** `allow-scripts allow-same-origin allow-forms`. `allow-forms` kommt dazu, damit Suchfelder auf eingebetteten Seiten funktionieren. Popups, Navigation des Displays und Downloads bleiben gesperrt. `referrerPolicy = "no-referrer"` wird wie geplant gesetzt, vor der Adresse.
+- **Nur https auch im Backend:** `handle_stage` macht aus `http://` ein `https://`, ergänzt `https://` ohne Schema und lehnt alles andere ab (`file:`, `javascript:`, `ftp:`). Das Display lehnt `http:` zusätzlich selbst ab.
+- **`media-src file:` im Display bleibt:** Lokale Videos sind nur mit Laufwerksbuchstabe und Endung `.mp4` oder `.webm` erlaubt (`projection-view.js`).
+- **HUD-CSP:** `default-src 'none'` mit `img-src 'self' data: blob:`, `media-src 'self'`, `connect-src ws://localhost:8765 blob: data:`, dazu `object-src 'none'`, `base-uri 'none'` und `form-action 'none'`. Kein `frame-src`, das HUD bettet keine fremden Seiten ein.
+- **Tests:** `electron/test/ipc-guard.test.js` (Absender, iframe, fremde URL, Pfade mit Umlauten, Log), `electron/test/ipc-hardening.test.js` (Sandbox, Navigation, Absenderprüfung in jedem Handler, Preloads ohne Event, Größen, Berechtigungen), `test_orchestrator.py::test_handle_stage_url_only_ever_sends_https`. Live im Sandkasten: HUD, Shell und Display mit `sandbox: true`, ohne `require` und `process`, Token über IPC, Bühne mit https-iframe in der Sandbox, `http:` abgelehnt.
 
 ### 5. Tool Broker
 

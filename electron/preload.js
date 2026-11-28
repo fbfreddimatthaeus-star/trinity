@@ -1,10 +1,12 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("trinityAPI", {
-  onWinJ: (callback) => ipcRenderer.on("win-j-pressed", callback),
+  // Marketplace Schritt 3c (ADR 0006 Punkt 4): on* geben nur Daten weiter, nie das IPC-Event (event.sender) und
+  // nie das ipcRenderer-Objekt als Rückgabewert.
+  onWinJ: (callback) => { ipcRenderer.on("win-j-pressed", () => callback()); },
   // Zieldatei Block 8 (KERN) — Builder-Modus im Haupt-HUD-Fenster (kein
   // eigenes BrowserWindow mehr, siehe main.js/app.js/builder-view.js).
-  onToggleBuilder: (callback) => ipcRenderer.on("toggle-builder", callback),
+  onToggleBuilder: (callback) => { ipcRenderer.on("toggle-builder", () => callback()); },
   resizeForBuilder: () => ipcRenderer.send("resize-for-builder"),
   resizeForChat: () => ipcRenderer.send("resize-for-chat"),
   // Cleanup 2026-09-12 (STATUS.md Phase 8 "Offen"): Renderer kannte
@@ -19,7 +21,7 @@ contextBridge.exposeInMainWorld("trinityAPI", {
   getUiFlags: () => ipcRenderer.invoke("get-ui-flags"),
   // Produktreife 5f (Zieldatei 46.2): Zustand des Capture-Kürzels und das Signal, den Dialog zu öffnen
   getCaptureState: () => ipcRenderer.invoke("get-capture-state"),
-  onCaptureOpen: (callback) => ipcRenderer.on("capture-open", callback),
+  onCaptureOpen: (callback) => { ipcRenderer.on("capture-open", () => callback()); },
   // Beta-Vorbereitung 1.3: "Neustart"-Button bei "Trinity antwortet nicht" und
   // der Link "Setup öffnen" bei "Kein API Key hinterlegt". `mode`: "all" oder
   // ein einzelner Schritt ("api_key"); alles andere öffnet die Ersteinrichtung.
@@ -35,5 +37,5 @@ contextBridge.exposeInMainWorld("trinityAPI", {
   // Marketplace Schritt 3b: Restore/Update zeigt Electron Main als eigenen Dialog an (main.js "confirm-critical")
   confirmCritical: (offer) => ipcRenderer.invoke("confirm-critical", offer),
   getAppearance: () => ipcRenderer.invoke("get-appearance"), // Anhang D.6 (2026-11-09): Aussehen aus settings.json
-  onAppearance: (callback) => ipcRenderer.on("appearance", (_event, value) => callback(value)),
+  onAppearance: (callback) => { ipcRenderer.on("appearance", (_event, value) => callback(value)); },
 });

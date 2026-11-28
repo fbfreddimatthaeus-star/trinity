@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld("trinityDisplayAPI", {
   getStats: () => ipcRenderer.invoke("display-stats"),
   getWsToken: () => ipcRenderer.invoke("get-ws-token"), // B7 (2026-09-26)
   getAppearance: () => ipcRenderer.invoke("get-appearance"), // Anhang D.6 (2026-11-09): Aussehen aus settings.json
-  onAppearance: (callback) => ipcRenderer.on("appearance", (_event, value) => callback(value)),
+  // Marketplace Schritt 3c: nur Daten an den Renderer, nie das IPC-Event, kein Rückgabewert
+  onAppearance: (callback) => { ipcRenderer.on("appearance", (_event, value) => callback(value)); },
   setInteractive: (interactive) => ipcRenderer.send("display-set-interactive", interactive === true),
 });

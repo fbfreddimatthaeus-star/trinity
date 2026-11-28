@@ -418,6 +418,20 @@ def test_handle_stage_url_returns_show_action():
     assert router.ask.call_args.kwargs["task_type"] == "default"   # A4: Befehls-Erkennung nicht übers Code-Modell
 
 
+def test_handle_stage_url_only_ever_sends_https():
+    """Marketplace Schritt 3c: display.html erlaubt nur noch frame-src https:."""
+    router = MagicMock()
+    orch = Orchestrator(router, MagicMock(), MagicMock())
+    for src, expected in (("wikipedia.org", "https://wikipedia.org"), ("http://example.org/a", "https://example.org/a"),
+                          ("HTTPS://example.org", "HTTPS://example.org")):
+        router.ask.return_value = {"text": f'{{"action": "show", "kind": "url", "src": "{src}"}}'}
+        assert orch.handle_stage("Zeig das auf Bildschirm 2.")["stage"]["src"] == expected, src
+    for src in ("file:///C:/Users/x/geheim.html", "javascript://%0Aalert(1)", "ftp://example.org"):
+        router.ask.return_value = {"text": f'{{"action": "show", "kind": "url", "src": "{src}"}}'}
+        reply = orch.handle_stage("Zeig das auf Bildschirm 2.")
+        assert reply["stage"] is None and "https" in reply["chat"], src
+
+
 def test_handle_stage_clear_action():
     router = MagicMock()
     router.ask.return_value = {"text": '{"action": "clear"}'}

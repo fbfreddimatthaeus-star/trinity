@@ -42,8 +42,9 @@ describe("Capture — Tastenkürzel", () => {
   it("main.js registriert nur über capture.setup und reicht den Zustand ans HUD", () => {
     const main = read("main.js");
     assert.match(main, /capture\.setup\(loadSettings\(\)\.capture, \["Super\+J", primaryKey, activeBuilderKey\]/);
-    assert.match(main, /ipcMain\.handle\("get-capture-state", \(\) => captureState\)/);
-    assert.match(read("preload.js"), /onCaptureOpen: \(callback\) => ipcRenderer\.on\("capture-open", callback\)/);
+    assert.match(main, /ipcMain\.handle\("get-capture-state", \(event\) => \(isFromMainWindow\(event\) \? captureState : null\)\)/);
+    // Marketplace Schritt 3c: nur das Signal, nie das IPC-Event
+    assert.match(read("preload.js"), /onCaptureOpen: \(callback\) => \{ ipcRenderer\.on\("capture-open", \(\) => callback\(\)\); \}/);
   });
 });
 

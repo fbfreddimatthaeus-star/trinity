@@ -68,7 +68,9 @@ describe("TrinityOS Display — BrowserWindow webPreferences bleiben gehärtet",
     assert.ok(has(mainSrc, /setIgnoreMouseEvents\(\s*true\s*,\s*\{\s*forward:\s*true/), "Standard: klick-durchlässig");
     const handler = mainSrc.match(/ipcMain\.on\(\s*["']display-set-interactive["']\s*,\s*\(event, interactive\)\s*=>\s*\{([\s\S]*?)\}\);/);
     assert.ok(handler, "display-set-interactive-Handler fehlt");
-    assert.match(handler[1], /event\.sender\s*!==\s*displayWindow\.webContents/, "nur das eigene Fenster darf umschalten");
+    // Marketplace Schritt 3c: nur display.html im Hauptframe des eigenen Fensters (ipc-guard.js), kein Stage-iframe
+    assert.match(handler[1], /!isFromDisplay\(event\)/, "nur das eigene Fenster darf umschalten");
+    assert.match(mainSrc, /const isFromDisplay = \(event\) => fromPage\(event, displayWindow, "display\.html"\);/);
     assert.match(handler[1], /typeof interactive\s*!==\s*["']boolean["']/, "nur true/false annehmen");
     assert.ok(!has(mainSrc, /shell-set-interactive/));
   });
@@ -199,7 +201,8 @@ describe("TrinityOS Display — display.html lädt keine Remote-Ressourcen und t
       /<meta[^>]+http-equiv=["']Content-Security-Policy["'][^>]*content=(["'])((?:(?!\1)[\s\S])+)\1/i
     );
     assert.match(cspMatch[2], /img-src\s+'self'\s+data:/, "img-src muss data: für Bild-Projektion erlauben");
-    assert.match(cspMatch[2], /frame-src\s+\*/, "frame-src muss beliebige URLs für den stage-Modus erlauben");
+    // Marketplace Schritt 3c: beliebige Nutzer-URLs, aber nur https
+    assert.match(cspMatch[2], /frame-src\s+https:;/, "frame-src erlaubt nur https für den stage-Modus");
     const imgSrc = cspMatch[2].match(/img-src([^;]*)/)[1].trim().split(/\s+/);
     // nie file: — ein Bild mit UNC-Pfad schickte die Windows-Anmeldung (NTLM) an fremde Server (2026-10-29)
     assert.ok(!imgSrc.includes("file:"), "img-src darf file: nicht erlauben");
@@ -242,8 +245,17 @@ describe("TrinityOS Display — stage-Modus (Bildschirm 2 als Bühne) rendert si
     assert.ok(projectionSrc.includes("/^file:\\/\\/\\/[A-Za-z]:\\/[^?#]+\\.(mp4|webm)$/i"));
   });
 
-  it("validiert URL-Inhalte vor der iframe-Zuweisung (nur http/https bzw. Sketchfab-Einbettung)", () => {
-    assert.ok(projectionSrc.includes("if (!/^https?:\\/\\//.test(url))"), "erwartet eine http(s)-Prüfung vor iframe.src");
+  it("validiert URL-Inhalte vor der iframe-Zuweisung (nur https bzw. Sketchfab-Einbettung, immer mit Sandbox)", () => {
+    assert.ok(projectionSrc.includes("if (!/^https:\\/\\//i.test(url))"), "erwartet eine https-Prüfung vor iframe.src");
+    // Marketplace Schritt 3c: jedes iframe bekommt die Sandbox, bevor es eine Adresse bekommt
+    assert.match(projectionSrc, /const FRAME_SANDBOX = "allow-scripts allow-same-origin allow-forms";/);
+    const frames = [...projectionSrc.matchAll(/createElement\("iframe"\);([\s\S]*?)frame\.src = /g)];
+    assert.equal(frames.length, 2);
+    for (const [, before] of frames) {
+      assert.match(before, /frame\.sandbox = FRAME_SANDBOX;/);
+      assert.match(before, /frame\.referrerPolicy = "no-referrer";/);
+    }
+    assert.ok(!/allow-popups|allow-top-navigation|allow-downloads/.test(projectionSrc));
     assert.ok(projectionSrc.includes("const SKETCHFAB_RE = /^https:\\/\\/sketchfab\\.com\\/models\\/[0-9a-f]{32}\\/embed"));
     assert.match(projectionSrc, /if \(!SKETCHFAB_RE\.test\(data\.embed_url\)\)/);
   });

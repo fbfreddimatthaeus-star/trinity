@@ -10,6 +10,7 @@ const appearanceMain = require("./appearance-main"); // Anhang D.6: Aussehen liv
 const { wizardNeeded } = require("./setup-logic");
 const capture = require("./capture"); // Produktreife 5f (Zieldatei 46.2): Global Capture
 const confirmCritical = require("./confirm-critical"); // Marketplace Schritt 3b: Gegenzeichnung (ADR 0006 Punkt 3)
+const { fromPage, sizeOk, MAX_SETTINGS_PAYLOAD } = require("./ipc-guard"); // Marketplace Schritt 3c (ADR 0006 Punkt 4)
 
 let mainWindow = null;
 let tray = null;
@@ -72,6 +73,7 @@ function createWindow() {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
     },
   });
 
@@ -81,6 +83,7 @@ function createWindow() {
   // 2026-10-27 (Dateien im Chat): eine Datei, die neben die Ablagefläche fällt, darf das HUD nie
   // durch die Datei ersetzen — das Fenster bleibt immer auf index.html (app.js nimmt Drops selbst an).
   mainWindow.webContents.on("will-navigate", (event) => event.preventDefault());
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" })); // Marketplace Schritt 3c: keine neuen Fenster
 
   mainWindow.on("close", (event) => {
     // Schliessen minimiert nur ins Tray, App laeuft weiter (Voice Loop im Backend
@@ -217,25 +220,29 @@ function registerBuilderResizeHandlers() {
   // diese Prüfung hier ist die tatsächliche Durchsetzung).
   // 2026-11-09: beide Modi teilen sich die gemerkte Fenstergröße — kein setSize() mehr, das hätte die vom Nutzer
   // gewählte Größe bei jedem Wechsel auf CHAT_SIZE/BUILDER_SIZE zurückgesetzt. Die Prüfung builder.enabled bleibt.
-  ipcMain.on("resize-for-builder", () => {
-    if (!mainWindow || !builderEnabled()) return;
+  ipcMain.on("resize-for-builder", (event) => {
+    if (!isFromMainWindow(event) || !builderEnabled()) return;
   });
-  ipcMain.on("resize-for-chat", () => {
-    if (!mainWindow) return;
+  ipcMain.on("resize-for-chat", (event) => {
+    if (!isFromMainWindow(event)) return;
   });
 
   // Cleanup 2026-09-12 (STATUS.md Phase 8 "Offen"): lässt app.js den
   // builder-link-Button ausblenden statt ihn bei deaktiviertem Feature
   // sichtbar, aber wirkungslos zu lassen (die eigentliche Durchsetzung war
   // hier schon immer serverseitig, siehe builderEnabled() oben).
-  ipcMain.handle("get-builder-enabled", () => builderEnabled());
-  ipcMain.handle("get-ui-flags", () => ({ navigation_v2: (loadSettings().ui || {}).navigation_v2 !== false }));   // Standard an (2026-11-25)
-  ipcMain.handle("get-capture-state", () => captureState); // Produktreife 5f
-  ipcMain.handle("get-ws-token", () => settingsIO.readWsToken()); // B7, auch für das Setup-Fenster
+  ipcMain.handle("get-builder-enabled", (event) => isFromMainWindow(event) && builderEnabled());
+  ipcMain.handle("get-ui-flags", (event) => (isFromMainWindow(event)
+    ? { navigation_v2: (loadSettings().ui || {}).navigation_v2 !== false } : null));   // Standard an (2026-11-25)
+  ipcMain.handle("get-capture-state", (event) => (isFromMainWindow(event) ? captureState : null)); // Produktreife 5f
+  // B7, auch für das Setup-Fenster
+  ipcMain.handle("get-ws-token", (event) => (isFromMainWindow(event) || setupWindow.isFromWizard(event)
+    ? settingsIO.readWsToken() : null));
 }
 
+// Marketplace Schritt 3c (ADR 0006 Punkt 4): Absender ist index.html im Hauptframe des HUD, kein iframe, keine fremde Seite
 function isFromMainWindow(event) {
-  return Boolean(mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents);
+  return fromPage(event, mainWindow, "index.html");
 }
 
 // Beta 1.3: die Oberfläche kann das Backend neu starten ("Neustart"-Button bei
@@ -273,6 +280,7 @@ function registerHudIpc() {
   // schreibt atomar (mit .bak) und nie über eine beschädigte settings.json.
   ipcMain.handle("save-provider-settings", (event, input) => {
     if (!isFromMainWindow(event)) return { ok: false, error: "Nicht erlaubt." };
+    if (!sizeOk(input, MAX_SETTINGS_PAYLOAD)) return { ok: false, error: "Eingaben zu groß." };
     const built = buildProviderPatch(input, settingsIO.loadSettings());
     if (!built.ok) return built;
     try {
@@ -286,6 +294,7 @@ function registerHudIpc() {
   // 2026-11-07 (Kriterium 8): Telegram einrichten — Token nur per IPC, settings-io legt ihn geschützt ab
   ipcMain.handle("save-telegram-settings", (event, input) => {
     if (!isFromMainWindow(event)) return { ok: false, error: "Nicht erlaubt." };
+    if (!sizeOk(input, MAX_SETTINGS_PAYLOAD)) return { ok: false, error: "Eingaben zu groß." };
     const built = buildTelegramPatch(input);
     if (!built.ok) return built;
     try {

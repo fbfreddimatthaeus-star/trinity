@@ -1865,6 +1865,14 @@ class Orchestrator:
         title = (command.title or src).strip()
 
         if command.kind == "url" and src:
+            # Marketplace Schritt 3c: Bildschirm 2 bettet nur https ein (display.html frame-src https:)
+            if "://" not in src:
+                src = f"https://{src}"
+            elif src.lower().startswith("http://"):
+                src = "https://" + src[len("http://"):]
+            if not src.lower().startswith("https://"):
+                msg = "Auf Bildschirm 2 zeige ich nur https-Adressen."
+                return {"chat": msg, "speech": msg, "stage": None}
             return {
                 "chat": f"Zeige {src} auf Bildschirm 2.", "speech": "Zeig ich dir auf dem zweiten Bildschirm.",
                 "stage": {"action": "show", "kind": "url", "src": src, "title": title},

@@ -74,7 +74,25 @@
   - Annahme: Das Abbrechen eines Dialogs meldet `confirm_cancelled` an das Panel, das Backend erfährt davon nichts. Die Nonce verfällt nach 120 Sekunden.
   - Nachtrag (Befund der automatischen Sicherheitsprüfung): Der Restore-Text für den Dialog von Electron Main enthielt `name` und `areas` ungeprüft aus dem Client. Ein kompromittierter Renderer hätte so mit Zeilenumbrüchen einen harmlos klingenden Text in den eigenen Dialog schreiben können. Jetzt muss der Name in der Backup-Liste stehen und jeder Bereich wiederherstellbar sein, sonst gibt es kein Angebot. Test: `test_the_restore_dialog_text_only_shows_checked_values`.
   - Annahme: Der Text prüft die Bereiche gegen die wiederherstellbaren Bereiche, nicht gegen das Manifest des Backups. Ein Bereich, der im Archiv fehlt, kann also im Text stehen. `restore()` überspringt ihn trotzdem.
-- **Nächster Schritt:** Schritt 3c (ADR 0006 Punkt 4): Electron härten. Sandbox und reine Daten-Preloads, Absenderprüfung über `senderFrame` mit URL, Navigationsschutz und `setWindowOpenHandler` in allen Fenstern, CSP, Display `frame-src https:` mit sandboxed iframes, Größengrenze für IPC, danach CDP-Screenshots.
+- **Schritt 3c (Electron-Härtung, ADR 0006 Punkt 4):** IMPLEMENTIERT.
+  - Alle vier Fenster (HUD, Setup, Shell, Display) laufen mit `sandbox: true`, `contextIsolation: true` und ohne Node im Renderer. Die Preloads geben nur Daten weiter, nie das IPC-Event und nie `ipcRenderer`.
+  - Neue Absenderprüfung in `electron/ipc-guard.js`. `fromPage` lässt nur die eigene Seite im Hauptframe des eigenen Fensters durch, geprüft über `senderFrame` und die Datei-URL. Iframes, fremde Ordner und fremde Schemata werden abgelehnt. `fromRenderer` lässt jede eigene Seite im Hauptframe durch und gilt nur für `get-appearance`. Alle 27 Handler prüfen zuerst den Absender, auch `get-ws-token` und `shell-set-interactive`.
+  - Kein Fenster navigiert weg (`will-navigate`), keines öffnet neue Fenster (`setWindowOpenHandler` deny).
+  - Größengrenze 64 KB für Einstellungen speichern (Provider, Telegram, Setup). Die Zwischenablage nimmt höchstens 10.000 Zeichen.
+  - HUD-CSP: `default-src 'none'`, dazu nur `'self'` für Skripte, Schriften und Medien. Bilder dürfen zusätzlich `data:` und `blob:`. Dazu `object-src`, `base-uri` und `form-action` je `'none'`.
+  - Display: `frame-src https:`. Jedes Stage-iframe hat `sandbox="allow-scripts allow-same-origin allow-forms"` und `referrerPolicy="no-referrer"`. Fremde Seiten bekommen keine Berechtigung außer Vollbild, also keine Kamera, kein Mikrofon, keinen Standort. Das Backend wandelt eine Stage-Adresse mit `http:` in `https:` um.
+  - Abgelehnte Absender aus dem eigenen Fenster (iframe, fremde URL) landen mit `[ipc] Absender abgelehnt` im Log, weil sie ein Angriffszeichen sind. Ein anderes eigenes Fenster wird still abgelehnt, das ist normal.
+  - Tests: Electron 820/820. Neu sind `ipc-guard.test.js` (Absenderprüfung, Pfade mit Leerzeichen und Umlauten, Log) und `ipc-hardening.test.js` (Sandbox, Navigationsschutz, Absenderprüfung je Handler, Preloads, Größengrenze, Berechtigungen im Display). Angepasst sind `builder-mode`, `capture`, `navigation-v2`, `trinity-display`, `workspace` und `ws-token`.
+  - Live-Probe im Sandkasten, zwei Läufe. Ergebnis: kein `require` und kein `process` im Renderer, der Token kommt über IPC. Ein https-iframe läuft in der Sandbox, `http:` lehnt die CSP ab. Im Display sind alle Berechtigungen verweigert. `cdp_check` meldet 24/24 Panels ohne Konsolenfehler.
+  - Befund: `cdp_check.py` klickte den versteckten Wallet-Knopf und brach ab (schon vorher kaputt). Behoben, die Liste nimmt jetzt nur sichtbare Knöpfe.
+  - Annahmen:
+    - `get-appearance` nutzt `fromRenderer`, weil HUD, Shell und Display dasselbe Aussehen lesen.
+    - Fremde Absender bekommen `null` oder `false` statt eines Fehlers.
+    - `media-src file:` bleibt im Display, weil lokale Videos einen Laufwerksbuchstaben brauchen.
+    - Berechtigungen sind nur im Display gesperrt. Das HUD braucht `navigator.clipboard`.
+    - `allow-forms` bleibt, damit eingebettete Seiten mit Suchfeld funktionieren.
+    - Kein `will-attach-webview`-Schutz, weil `webviewTag` überall aus bleibt (der Test prüft das).
+- **Nächster Schritt:** Schritt 4 (Module Manager, §15.4).
 
 ## Stand 2026-11-25, zwölfter Auftrag (Zieldatei 60, Deep Local als Prototyp 2.x)
 

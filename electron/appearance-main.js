@@ -6,6 +6,7 @@ const path = require("path");
 const { ipcMain, BrowserWindow } = require("electron");
 const settingsIO = require("./settings-io");
 const Appearance = require("./renderer/appearance");
+const { fromRenderer } = require("./ipc-guard");
 
 function current() {
   try {
@@ -20,7 +21,8 @@ let registered = false;
 function register() {
   if (registered) return;
   registered = true;
-  ipcMain.handle("get-appearance", () => current());
+  // Marketplace Schritt 3c: nur eigene Seiten im Hauptframe; ein Stage-iframe bekommt nichts
+  ipcMain.handle("get-appearance", (event) => (fromRenderer(event) ? current() : null));
   let last = JSON.stringify(current());
   let timer = null;
   const file = settingsIO.settingsPath();

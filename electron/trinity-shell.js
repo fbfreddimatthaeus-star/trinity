@@ -12,6 +12,7 @@ const path = require("path");
 const fs = require("fs");
 const { readWsToken } = require("./settings-io");
 const appearanceMain = require("./appearance-main"); // Anhang D.6: Aussehen wie im HUD
+const { fromPage } = require("./ipc-guard"); // Marketplace Schritt 3c (ADR 0006 Punkt 4)
 
 function loadSettings() {
   const settingsPath = path.join(__dirname, "..", "config", "settings.json");
@@ -49,6 +50,7 @@ function createShellWindow() {
       preload: path.join(__dirname, "shell-preload.js"),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
     },
   });
 
@@ -60,6 +62,9 @@ function createShellWindow() {
   shellWindow.setIgnoreMouseEvents(true, { forward: true });
 
   shellWindow.loadFile(path.join(__dirname, "renderer", "shell.html"));
+  // Marketplace Schritt 3c: die Shell bleibt auf shell.html, keine neuen Fenster
+  shellWindow.webContents.on("will-navigate", (event) => event.preventDefault());
+  shellWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
 
   shellWindow.webContents.on("did-finish-load", () => {
     const settings = loadSettings();
@@ -73,10 +78,12 @@ function createShellWindow() {
   });
 }
 
-ipcMain.handle("get-ws-token", () => readWsToken()); // B7 (2026-09-26)
+const isFromShell = (event) => fromPage(event, shellWindow, "shell.html");
 
-ipcMain.on("shell-set-interactive", (_event, interactive) => {
-  if (!shellWindow) return;
+ipcMain.handle("get-ws-token", (event) => (isFromShell(event) ? readWsToken() : null)); // B7 (2026-09-26)
+
+ipcMain.on("shell-set-interactive", (event, interactive) => {
+  if (!isFromShell(event) || typeof interactive !== "boolean") return;
   shellWindow.setIgnoreMouseEvents(!interactive, { forward: !interactive });
 });
 

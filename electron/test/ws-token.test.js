@@ -57,9 +57,10 @@ describe("jedes Fenster verbindet sich mit Token", () => {
     for (const preload of ["preload.js", "shell-preload.js", "display-preload.js", "setup-preload.js"]) {
       assert.match(read(preload), /getWsToken: \(\) => ipcRenderer\.invoke\("get-ws-token"\)/, preload);
     }
-    assert.match(read("main.js"), /ipcMain\.handle\("get-ws-token", \(\) => settingsIO\.readWsToken\(\)\)/);
-    for (const entry of ["trinity-shell.js", "trinity-display.js"]) {
-      assert.match(read(entry), /ipcMain\.handle\("get-ws-token", \(\) => readWsToken\(\)\)/, entry);
+    // Marketplace Schritt 3c: nur die eigene Seite bekommt den Token (ipc-guard.js), im HUD-Prozess auch der Wizard
+    assert.match(read("main.js"), /ipcMain\.handle\("get-ws-token", \(event\) => \(isFromMainWindow\(event\) \|\| setupWindow\.isFromWizard\(event\)\s*\? settingsIO\.readWsToken\(\) : null\)\)/);
+    for (const [entry, check] of [["trinity-shell.js", "isFromShell"], ["trinity-display.js", "isFromDisplay"]]) {
+      assert.match(read(entry), new RegExp(`ipcMain\\.handle\\("get-ws-token", \\(event\\) => \\(${check}\\(event\\) \\? readWsToken\\(\\) : null\\)\\)`), entry);
     }
   });
 });
