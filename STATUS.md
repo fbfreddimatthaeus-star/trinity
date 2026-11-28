@@ -32,7 +32,26 @@
   - „App öffnen“ bleibt Core-Grundaktion. Fenster- und Browser-Steuerung gehören zu „Integrationen“.
   - Kontexte, Datenräume und Junior-Schutz sind Core, weil sie Sicherheit und Datenschutz betreffen.
   - Befunde: stilles Abschalten exklusiver Erweiterungen, kein Fallback-Theme, Theme-Schema mit 8 statt 20 Werten, festes Eigenwissen, fünf Sicherheitsgrenzen, acht statt sieben Navigationsbereiche, Stimmen als if-Kette.
-- **Nächster Schritt:** Schritt 2, ADRs 0005–0009 und `docs/security/`, `docs/marketplace/`.
+- **Schritt 2 (ADRs und Spezifikationen, §15.2–3, Papierteil von §15.6):** Alles ist GEPLANT, gebaut wird ab Schritt 3.
+  - ADRs in `docs/architecture/adr/`:
+    - 0005: Modulformat, Extension Points, Resolver, Lifecycle, Berechtigungen.
+    - 0006: Electron-IPC, Bestätigungen per Server-Nonce, Tool Broker.
+    - 0007: Windows-Isolation. Status OFFEN bis zum PoC in Schritt 7.
+    - 0008: Signatur und Katalog (TUF-lite, Kanäle, Sperrliste).
+    - 0009: Überführung bestehender Funktionen in gebündelte Module.
+  - `docs/security/`: Übersicht, Bedrohungsmodell, Prompt Injection, Vorfälle. IPC und Sandbox verweisen auf ADR 0006 und 0007.
+  - `docs/marketplace/`: Paketformat, Katalog und Pipeline, Teststrategie mit der Matrix §11.1–11.4 je Schritt.
+  - Annahmen:
+    - Theme-Schema: Nur Nocturne hat eigene Textstufen. Die anderen vier Presets haben sie nicht. Darum sind die Textstufen im Token-Schema optional, ohne sie gilt `TEXT` aus dem Core.
+    - Marketplace §3.4 nennt `ui.theme.tokens`, das Beispielmanifest in §4 nutzt `ui.theme.global`. Es gibt beide: `ui.theme.global` ist das exklusive Basis-Theme, `ui.theme.tokens` sind composable Ergänzungen mit Scope je Ansicht.
+    - Die ausdrückliche Wahl des Nutzers für einen exklusiven Slot gilt als die Entscheidung nach §6.4.
+    - Bestätigungen: `backup.restore(confirm=True)` und `memory_explorer.change` behalten ihr Argument als interne API. Nur die WS-Handler verlangen künftig eine Nonce.
+  - Befunde für Schritt 3:
+    - Dashboard 8090: Ist die Anmeldung aus, kann jedes Gerät im LAN chatten. Neu bindet es dann nur an `127.0.0.1`.
+    - `update_install` hat heute nur ein `window.confirm` im Renderer (`panels.js`). Das Backend prüft nichts.
+    - Diese Tests prüfen heute `confirm: true` und werden in Schritt 3 angepasst: `panels.test.js`, `file-access.test.js`, `test_backup.py`, `test_main.py` (Restore und Update), `test_main_extensions.py`, `test_personal_areas_37.py`, `test_memory_explorer.py`, `test_fact_meta.py`.
+  - Grenze: Eine frische Windows-VM für das Lab (§10) gibt es hier nicht. Betriebssystem-Prüfungen laufen in einem eigenen Testordner auf diesem PC.
+- **Nächster Schritt:** Schritt 3 Sicherheitshärtung nach ADR 0006: WS-Token immer, Nonces und Gegenzeichnung, Preload, Absenderprüfung, Navigationsschutz, Sandbox, CSP, Dashboard.
 
 ## Stand 2026-11-25, zwölfter Auftrag (Zieldatei 60, Deep Local als Prototyp 2.x)
 
