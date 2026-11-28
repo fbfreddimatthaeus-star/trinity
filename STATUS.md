@@ -4,6 +4,31 @@
 >
 > **Seit 2026-11-07 ist diese Datei ein Überblick über den aktuellen Stand** (Nutzer-Anweisung). Die ausführliche Historie vom 07.09. bis 07.11. (4.900 Zeilen, mit allen Messungen und Befunden) steht in Git: `git show 4a3882a:STATUS.md`. Neue Einträge kommen kurz unter „Verlauf“: Datum, Änderung, Tests, offen, nächster Schritt. Überholtes fliegt raus, statt sich zu stapeln.
 
+## Stand 2026-11-28, dreizehnter Auftrag (Zieldatei v7.2 und Marketplace v1.1)
+
+- **Dein Auftrag:** „plane wie du die TRINITY_Zieldatei.md und TRINITY_Marketplace_Architektur_und_Testplan_v1.1.md umsetzt“. Danach hast du den Plan freigegeben. Der Plan folgt Marketplace §15.1–12 und umfasst 13 Schritte (0–12).
+- **Deine Entscheidungen (28.11.):**
+  1. Beide Dokumente werden committet. Zieldatei v7.2 gilt ab sofort, die Regeln ④/⑦ aus v6.1 entfallen.
+  2. Stopppunkt: „wenn alles fertig ist“. Das heißt Marketplace §15 Schritte 1–12, soweit sie ohne Dritte gehen.
+  3. Ich darf Sicherheitskern-Code ändern: WS-Token, Server-Nonces, IPC-Härtung, Berechtigungsmodell für Module.
+  4. Titanium Copper wird Standard-Theme für Neuinstallationen. Bestehende Installationen behalten ihr wirksames Theme.
+- **Schritt 0 (Freigabe):** Zieldatei v7.2 und Marketplace v1.1 sind committet.
+- **Annahmen:**
+  - Geschützt nach v7.2: Sicherheitskern, Identitätskern (`identity.md`), Policy Engine, Update-/Integritätsmechanismus und Datenschleuse. Trinity selbst (Selbstentwicklung, Module) darf sie nie ändern. Claude Code ändert sie in diesem Auftrag nur, weil du es ausdrücklich freigegeben hast (Entscheidung 3).
+  - CLAUDE.md bindet weiter: „Schweigen ist nie Zustimmung“ und Standard „nicht tun“ bei Unumkehrbarem, Kostenpflichtigem oder Außenwirksamem. Dass die Nummer ④ entfällt, ist keine Erlaubnis.
+  - Kennzeichnungen nach v7.2 §11: IMPLEMENTIERT, PROTOTYP, GEPLANT, VISION, ZURÜCKGESTELLT.
+  - Neue Ordner nach v7.2 §11: `modules/`, `docs/marketplace/`, `docs/security/`, `docs/evals/`, `docs/release/`, dazu `tools/beta_scenarios/marketplace_lab/`.
+  - Bestehende Funktionen bleiben im Backend-Prozess. Sie werden gebündelte First-Party-Funktionsmodule und kommen nur mit dem signierten Setup oder Update, nie über den Katalog. Isolation im Extension Host gilt nur für neue Code-Module (ADR 0009, PROTOTYP).
+  - Arbeitsbranch bleibt `feature/hud-nocturne-v6`. Commits heißen `typ: … (Marketplace, Schritt N)`. Kein Merge nach `main`.
+- **Stopppunkt (braucht dich, mache ich nicht):** geschlossene Beta, externer Security-Review, öffentlicher Marketplace (§15.12), Upload von Katalog oder Setup zu GitHub, Merge nach `main`, zwei Wochen Alltagseinsatz, Test auf Fremdgerät, Rechts- und Lizenzfreigabe.
+- **Für dich offen (CLAUDE.md darfst nur du ändern):** Diese Stellen passen nicht mehr zu v7.2:
+  - „Regel ④“ und „Regel ⑦“ (Anhang C, Sicherheitskern) gibt es in v7.2 nicht mehr.
+  - „Kennzeichnungen aus Zieldatei Abschnitt 12“: in v7.2 ist das §11.
+  - „Zieldatei 6.5“ (Entwicklungsfreigabe) gibt es in v7.2 nicht mehr. Die Trennung steht jetzt in v7.2 §6: Trinity darf geschützte Teile nie selbst ändern.
+  - „Design Nocturne“ als Standard im Stack: neu ist Titanium Copper Standard, Nocturne bleibt wählbar.
+  - Die Ordnerstruktur kennt `modules/`, `docs/marketplace/`, `docs/security/`, `docs/evals/` und `docs/release/` noch nicht.
+- **Nächster Schritt:** Schritt 1, Abgleich nach Marketplace §15.1 (`docs/architecture/v7-abgleich.md`).
+
 ## Stand 2026-11-25, zwölfter Auftrag (Zieldatei 60, Deep Local als Prototyp 2.x)
 
 - **Dein Auftrag:** „mach deep local fertig und aktualiesiere, pushe und merge alles, auch die setupdatei auf github“.
