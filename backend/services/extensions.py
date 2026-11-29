@@ -59,6 +59,10 @@ QUARANTINE_DIRNAME = ".quarantine"                   # entpackt und geprüft, no
 STAGING_DIRNAME = ".staging"                         # bestätigt, Smoke-Test läuft
 PREVIOUS_DIRNAME = ".previous"                       # Vorversionen für den Rollback: <id>-<zeit>/<id>/
 PREVIOUS_KEEP = 2
+# Update eines freigegebenen Moduls (Marketplace §11.1): wartet in .pending/<id>/, die alte Version läuft weiter,
+# bis der Nutzer die neue aktiviert und ihre Rechte bestätigt
+PENDING_DIRNAME = ".pending"
+APPROVAL_MARK = "freigabe.json"   # in .previous/<id>-<zeit>/: diese Vorversion war beim Update freigegeben
 # Gebündelte First-Party-Module (ADR 0005 §9, Schritt 4c): kommen nur mit Setup oder Update, gelten nur mit dem
 # signierten Index (gleicher Schlüssel wie latest.json); was nicht passt, ist „broken“ und wird nie geladen
 BUNDLED_DIR = PROJECT_ROOT / "modules"
@@ -531,6 +535,15 @@ def _dep_list(value, key: str, own_id: str, errors: list[str]) -> None:
             errors.append(f"{key}: Versionsbereich „{r['range']}“ für {r['id']} ist ungültig")
 
 
+_LOOKALIKE = str.maketrans({"1": "i", "l": "i", "7": "t", "-": None})
+
+
+def _imitates_trinity(publisher: str) -> bool:
+    """Sieht der Publisher nach Ersetzen verwechselbarer Zeichen (1/l→i, 7→t, Bindestrich weg) wie trinity aus?
+    Nicht-ASCII-Zeichen (Homoglyphen) lehnt schon MODULE_ID_RE ab."""
+    return "trinity" in publisher.translate(_LOOKALIKE)
+
+
 def _load_v2(ext: Extension, folder: Path, manifest: dict) -> Extension:
     """Manifest v2 (ADR 0005 §3). Nur deklarative Module; jede Datei steht mit Prüfsumme im Manifest."""
     errors = ext.errors
@@ -556,6 +569,9 @@ def _load_v2(ext: Extension, folder: Path, manifest: dict) -> Extension:
     elif publisher == "trinity" and ext.source != "bundled":
         # ADR 0005 §2: ein trinity-Paket außerhalb von modules/ gilt erst mit geprüfter Signatur (ADR 0008)
         errors.append("Publisher „trinity“ ist nur für mitgelieferte, signierte Module erlaubt")
+    elif publisher != "trinity" and _imitates_trinity(publisher):
+        # Marketplace §11.3 (Publisher-Imitation): tr1nity, trlnity, trinity-labs sehen aus wie First-Party
+        errors.append(f"Publisher „{publisher}“ ähnelt „trinity“ (Imitation) und ist nicht erlaubt")
     if "source" in manifest and manifest["source"] != ext.source:
         errors.append(f"„source“ ({manifest['source']}) passt nicht zum Ort des Moduls ({ext.source})")
     if not isinstance(manifest["version"], str) or not SEMVER_RE.match(manifest["version"]):
@@ -1310,9 +1326,10 @@ class ExtensionManager:
     def displaced_by(self, ext: Extension, extensions=None) -> list[str]:
         """Vorschau: Namen der wirksamen Module, die ruhen würden, wenn `ext` (auch noch nicht installiert) mit
         „Stattdessen verwenden“ aktiviert wird."""
-        extensions = [e for e in (self.scan() if extensions is None else extensions) if e.id != ext.id] + [ext]
+        given = self.scan() if extensions is None else extensions
+        extensions = [e for e in given if e.id != ext.id] + [ext]
         approved, slots, off = self._approved(), self._slots(), self._bundled_off()
-        before = self._live_ids(self.plan(extensions, approved, slots, off))
+        before = self._live_ids(self.plan(given, approved, slots, off))   # wie es jetzt ist, mit dem alten Stand
         approved[ext.id] = ext.fingerprint       # gebündelt zählt statt der Freigabe nur bundled_off
         off = off - {ext.id}
         chosen = {key: ext.id for key in self.plan(extensions, approved, slots, off)["modules"][ext.id]["collisions"]}
@@ -1339,13 +1356,34 @@ class ExtensionManager:
         grant = {"version": ext.version, "permissions": _grant_permissions(ext),
                  "granted_at": datetime.now().isoformat(timespec="seconds")}
         preset = plan["preset"]                  # mitgeliefertes Theme: gewählt wird über appearance.preset
+        swapped = None
+        old_grant = self._grants().get(ext.id) or {}
+        was_approved = plan["replaced"] is not None and self._approved().get(ext.id) == plan["replaced"].fingerprint
+        if plan["replaced"] is not None:
+            swapped = self._apply_pending(ext.id)
+            if swapped is None:
+                return False, "Konnte das Update nicht übernehmen — der bisherige Stand bleibt."
         if not self._save_active(plan["approved"], {**plan["chosen"], THEME_KEY: None} if preset
                                  else (plan["chosen"] or None),
                                  {ext.id: grant}, plan["bundled_off"] if ext.source == "bundled" else None,
                                  {"preset": preset} if preset else None):
+            if swapped is not None:
+                self._undo_pending(ext.id, swapped[0])
             return False, "Konnte die Freigabe nicht speichern (settings.json)."
+        if swapped is not None:
+            if was_approved:                     # ein Rollback holt diese Freigabe zurück
+                try:
+                    (swapped[0] / APPROVAL_MARK).write_text(json.dumps(
+                        {"fingerprint": plan["replaced"].fingerprint,
+                         "granted_at": str(old_grant.get("granted_at") or "")}), encoding="utf-8")
+                except OSError as exc:
+                    logger.warning("Update %s: Freigabe der Vorversion nicht notiert: %s", ext.id, exc)
+            self._prune_previous(ext.id)
+            _audit("module.update", ext.id, f"{plan['replaced'].version} -> {ext.version}")
         _audit("module.activate", ext.id, f"{ext.version}; Rechte: {', '.join(grant['permissions']) or 'keine'}")
         message = f"„{ext.name}“ ist aktiv."
+        if swapped is not None:
+            message += f" Version {plan['replaced'].version} liegt als Vorversion bereit."
         if paused:
             message += (f" Es ruhen: {', '.join(n for _, n in paused)} — sie bleiben freigegeben und lassen sich "
                         "zurückholen.")
@@ -1365,7 +1403,9 @@ class ExtensionManager:
         rights = "; ".join(p["name"] + (f" ({p['scope']})" if p.get("scope") else "")
                            + (f": {p['purpose']}" if p.get("purpose") else "")
                            for p in self._permission_items(ext)) or "keine"
-        text = f"„{ext.name}“ {ext.version} aktivieren? Rechte: {rights}."
+        text = (f"„{ext.name}“ {ext.version} aktivieren? Rechte: {rights}." if plan["replaced"] is None else
+                f"Update von „{ext.name}“ auf {ext.version} übernehmen (bisher {plan['replaced'].version})? "
+                f"Rechte: {rights}.")
         grant = self._grants().get(ext.id)
         if grant and isinstance(grant.get("permissions"), list):
             new = sorted(set(_grant_permissions(ext)) - set(grant["permissions"]))
@@ -1384,13 +1424,20 @@ class ExtensionManager:
         ext = next((e for e in extensions if e.id == ext_id), None)
         if ext is None:
             return "Diese Erweiterung gibt es nicht.", {}
-        if not ext.valid:
+        update = self._pending(ext.id) if ext.source != "bundled" else None
+        replaced = None
+        if update is not None and fingerprint == update.fingerprint and fingerprint != ext.fingerprint:
+            # wartendes Update: geplant wird mit der neuen Version, die alte läuft bis zur Ausführung weiter
+            replaced, ext = ext, update
+        elif not ext.valid:
             return f"„{ext.name}“ ist ungültig: {'; '.join(ext.errors)}", {}
-        if fingerprint != ext.fingerprint:
+        elif fingerprint != ext.fingerprint:
             # freigegeben wird genau der Stand, den der Nutzer gesehen hat
             return f"„{ext.name}“ hat sich seit der Anzeige geändert — bitte die Details neu ansehen.", {}
         approved, slots, off = self._approved(), self._slots(), self._bundled_off()
         before = self._live_ids(self.plan(extensions, approved, slots, off))
+        if replaced is not None:
+            extensions = [ext if e.id == ext.id else e for e in extensions]
         preset = next((k for k, v in BUNDLED_THEMES.items() if v == ext.id), None) if ext.source == "bundled" else None
         if ext.source == "bundled":
             off = off - {ext.id}                 # gebündelt: wirkt, solange es nicht abgeschaltet ist
@@ -1422,7 +1469,7 @@ class ExtensionManager:
             return (f"„{ext.name}“ würde {', '.join(n for _, n in paused)} pausieren. Mit „Stattdessen verwenden“ "
                     "bestätigen."), {}
         return None, {"ext": ext, "approved": approved, "chosen": chosen, "paused": paused,
-                      "was_live": was_live, "bundled_off": off, "preset": preset}
+                      "was_live": was_live, "bundled_off": off, "preset": preset, "replaced": replaced}
 
     def deactivate(self, ext_id: str) -> tuple[bool, str]:
         extensions = self.scan()
@@ -1482,6 +1529,7 @@ class ExtensionManager:
                 shutil.move(str(old), str(_stamped(trash_dir, f"{ext_id}-vorversion")))
             except OSError as exc:
                 logger.warning("Vorversion %s konnte nicht in den Papierkorb: %s", old.name, exc)
+        self._discard_pending(ext_id)
         message = f"In den Papierkorb verschoben ({TRASH_DIRNAME}/{trash.name})."
         moved = False
         if with_data and data_usage(ext_id):
@@ -1542,13 +1590,18 @@ class ExtensionManager:
         if current is not None and current.fingerprint == ext.fingerprint:
             _remove_tree(holder)
             return "Genau dieser Stand ist schon installiert."
+        pending = self._pending(ext.id)
+        if pending is not None and pending.fingerprint == ext.fingerprint:
+            _remove_tree(holder)
+            return "Genau dieser Stand wartet schon auf deine Zustimmung."
+        waits = current is not None and self._approved().get(current.id) == current.fingerprint
         text = f"„{ext.name}“ {ext.version} von {ext.publisher} installieren?"
         if current is not None:
             older = module_resolver.parse_version(ext.version) < module_resolver.parse_version(current.version)
             text += (f" Ersetzt Version {current.version}" + (" (Downgrade)" if older else "")
                      + ", die als Vorversion erhalten bleibt.")
-            if current.id in self._approved():
-                text += " Bis du die neue Version freigibst, ist das Modul aus."
+            if waits:
+                text += f" Version {current.version} läuft weiter, bis du die neue Version aktivierst."
         installed = {e.id: e.version for e in extensions}
         missing = [d + ("" if rng == "*" else f" {rng}") for d, rng in ext.requires
                    if d not in installed or not module_resolver.satisfies(installed[d], rng)]
@@ -1557,7 +1610,8 @@ class ExtensionManager:
         displaced = self.displaced_by(ext, extensions)
         if displaced:
             text += f" Belegt einen Platz von {', '.join(displaced)} — beim Aktivieren entscheidest du."
-        text += " Es bleibt aus, bis du es aktivierst; die Rechte bestätigst du dann einzeln."
+        text += (" Die Rechte bestätigst du beim Aktivieren einzeln." if waits
+                 else " Es bleibt aus, bis du es aktivierst; die Rechte bestätigst du dann einzeln.")
         return text, {"token": token, "fingerprint": ext.fingerprint}
 
     def install_package(self, token: str, fingerprint: str) -> tuple[bool, str]:
@@ -1604,6 +1658,20 @@ class ExtensionManager:
             _remove_tree(staging)
             return False, "Am Zielort liegt keine normale Erweiterung — nichts wurde installiert."
         old = load_extension(target) if target.exists() else None
+        if old is not None and self._approved().get(old.id) == old.fingerprint:
+            # freigegeben: die alte Version läuft weiter, die neue wartet auf die Zustimmung (Marketplace §11.1)
+            self._discard_pending(ext.id)
+            try:
+                (EXTENSIONS_DIR / PENDING_DIRNAME).mkdir(parents=True, exist_ok=True)
+                os.replace(staged, EXTENSIONS_DIR / PENDING_DIRNAME / ext.id)
+            except OSError as exc:
+                logger.warning("Modul %s: Update nicht bereitgestellt: %s", ext.id, exc)
+                _remove_tree(staging)
+                return False, "Konnte das Update nicht bereitstellen — der bisherige Stand bleibt."
+            _remove_tree(staging)
+            _audit("module.install", ext.id, f"{ext.version} {fingerprint[:12]} wartet")
+            return True, (f"„{ext.name}“ {ext.version} liegt bereit. Version {old.version} läuft weiter, bis du "
+                          "die neue Version aktivierst und ihre Rechte bestätigst.")
         previous = None
         try:
             if old is not None:
@@ -1623,6 +1691,7 @@ class ExtensionManager:
             return False, "Konnte das Modul nicht registrieren — der bisherige Stand bleibt."
         _remove_tree(staging)
         self._prune_previous(ext.id)
+        self._discard_pending(ext.id)            # ein älteres wartendes Update gilt nicht mehr
         _audit("module.install", ext.id, f"{ext.version} {fingerprint[:12]}")
         message = f"„{ext.name}“ {ext.version} ist installiert und aus. Zum Einschalten aktivieren und die Rechte bestätigen."
         if old is not None:
@@ -1659,6 +1728,57 @@ class ExtensionManager:
             except OSError as exc:
                 logger.warning("Alte Vorversion %s bleibt liegen: %s", old.name, exc)
 
+    @staticmethod
+    def _pending(ext_id: str) -> Extension | None:
+        """Wartendes Update `.pending/<id>/` oder None — nur ein gültiges zählt."""
+        base = EXTENSIONS_DIR / PENDING_DIRNAME
+        folder = base / ext_id
+        if not valid_id(ext_id) or not folder.is_dir() or _is_link(base) or _is_link(folder):
+            return None
+        ext = load_extension(folder)
+        return ext if ext.valid else None
+
+    @staticmethod
+    def _discard_pending(ext_id: str) -> None:
+        folder = EXTENSIONS_DIR / PENDING_DIRNAME / ext_id
+        if valid_id(ext_id) and os.path.lexists(folder):
+            try:
+                shutil.move(str(folder), str(_stamped(EXTENSIONS_DIR / TRASH_DIRNAME, f"{ext_id}-update")))
+            except OSError as exc:
+                logger.warning("Wartendes Update %s bleibt liegen: %s", ext_id, exc)
+
+    def _apply_pending(self, ext_id: str) -> tuple[Path, Path] | None:
+        """Wartendes Update übernehmen: live wird Vorversion, das Update wird live. (Vorversion, Ziel) oder None."""
+        target, pending = EXTENSIONS_DIR / ext_id, EXTENSIONS_DIR / PENDING_DIRNAME / ext_id
+        if not target.is_dir() or _is_link(target):
+            return None
+        previous = _stamped(EXTENSIONS_DIR / PREVIOUS_DIRNAME, ext_id)
+        try:
+            previous.mkdir()
+            os.replace(target, previous / ext_id)
+        except OSError as exc:
+            logger.warning("Update %s: alte Version bleibt: %s", ext_id, exc)
+            return None
+        try:
+            os.replace(pending, target)
+        except OSError as exc:
+            logger.warning("Update %s: nicht übernommen: %s", ext_id, exc)
+            self._undo_pending(ext_id, previous)
+            return None
+        return previous, target
+
+    @staticmethod
+    def _undo_pending(ext_id: str, previous: Path) -> None:
+        """Gegenstück zu _apply_pending: Update zurück nach .pending, die alte Version zurück an den Platz."""
+        target, pending = EXTENSIONS_DIR / ext_id, EXTENSIONS_DIR / PENDING_DIRNAME / ext_id
+        try:
+            if target.is_dir() and not os.path.lexists(pending):
+                os.replace(target, pending)
+            os.replace(previous / ext_id, target)
+            previous.rmdir()
+        except OSError as exc:
+            logger.error("Update %s: alter Stand liegt in %s: %s", ext_id, previous, exc)
+
     def rollback_offer(self, ext_id: str) -> str | tuple[str, dict]:
         """Rollback auf die neueste Vorversion: (Text, {"previous", "fingerprint"}) oder ein Fehlertext."""
         if not self.enabled:
@@ -1675,7 +1795,8 @@ class ExtensionManager:
         text = (f"„{current.name}“ auf Version {prev.version} zurücksetzen? Version {current.version} kommt in den "
                 "Papierkorb.")
         text += (" Die Vorversion war freigegeben und ist dann wieder freigegeben."
-                 if self._approved().get(ext_id) == prev.fingerprint else " Sie bleibt aus, bis du sie aktivierst.")
+                 if self._approved().get(ext_id) == prev.fingerprint or self._earlier_grant(versions[0], current, prev)
+                 else " Sie bleibt aus, bis du sie aktivierst.")
         return text, {"previous": versions[0].name, "fingerprint": prev.fingerprint}
 
     def rollback(self, ext_id: str, previous_name: str, fingerprint: str) -> tuple[bool, str]:
@@ -1692,7 +1813,9 @@ class ExtensionManager:
         target = EXTENSIONS_DIR / ext_id
         if _is_link(target) or not target.is_dir():
             return False, "Diese Erweiterung gibt es nicht."
-        current_version = load_extension(target).version
+        current = load_extension(target)
+        current_version = current.version
+        earlier = self._earlier_grant(holder, current, prev)
         trash = _stamped(EXTENSIONS_DIR / TRASH_DIRNAME, ext_id)
         try:
             os.replace(target, trash)
@@ -1709,13 +1832,32 @@ class ExtensionManager:
                 logger.error("Rollback %s: aktuelle Version liegt in %s: %s", ext_id, trash, exc2)
             return False, "Konnte die Vorversion nicht zurückholen — der bisherige Stand bleibt."
         try:
+            (holder / APPROVAL_MARK).unlink(missing_ok=True)
             holder.rmdir()
         except OSError:
             pass
+        note = ""
+        if earlier and not self._save_active({**self._approved(), ext_id: prev.fingerprint}, None,
+                                             {ext_id: earlier}):
+            note = " Die alte Freigabe konnte nicht zurückgeholt werden (settings.json) — bitte neu aktivieren."
         _audit("module.rollback", ext_id, f"{current_version} -> {prev.version}")
         self.sync_theme()
         return True, (f"„{prev.name}“ ist zurück auf Version {prev.version}. Version {current_version} liegt im "
-                      f"Papierkorb ({TRASH_DIRNAME}/{trash.name}).")
+                      f"Papierkorb ({TRASH_DIRNAME}/{trash.name}).{note}")
+
+    def _earlier_grant(self, holder: Path, current: Extension, prev: Extension) -> dict | None:
+        """Freigabe, die ein Rollback zurückholt: nur wenn die Vorversion beim Update freigegeben war und das Modul
+        es jetzt ist. Die Rechte kommen aus dem Manifest der Vorversion, nie aus der Markierung."""
+        if self._approved().get(current.id) != current.fingerprint:
+            return None
+        try:
+            mark = json.loads((holder / APPROVAL_MARK).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if not isinstance(mark, dict) or mark.get("fingerprint") != prev.fingerprint:
+            return None
+        return {"version": prev.version, "permissions": _grant_permissions(prev),
+                "granted_at": str(mark.get("granted_at") or "")}
 
     # --------------------------------------------------------------- Anzeige
     @staticmethod
@@ -1740,6 +1882,7 @@ class ExtensionManager:
         for ext in extensions:
             m = ext.manifest
             entry = plan["modules"].get(ext.id, {})
+            pending = self._pending(ext.id) if ext.source != "bundled" else None
             origin = (ORIGINS.get(m.get("origin"), str(m.get("origin") or "?")) if ext.manifest_version == 1
                       else SOURCES.get(ext.source, ext.source))
             items.append({
@@ -1761,6 +1904,11 @@ class ExtensionManager:
                               if ext.valid and entry.get("status") != "active" else []),
                 "fingerprint": ext.fingerprint, "content": content_preview(ext),
                 "previous": self._previous_version(ext.id),
+                # wartendes Update (Marketplace §11.1): die alte Version läuft, bis der Nutzer es übernimmt
+                "update": None if pending is None else {
+                    "version": pending.version, "fingerprint": pending.fingerprint,
+                    "permissions": self._permission_items(pending),
+                    "displaces": self.displaced_by(pending, extensions)},
                 "data": data_usage(ext.id),   # Vorschau für „Löschen mit Daten“
             })
         return {"type": "extensions_info", "enabled": self.enabled, "items": items,

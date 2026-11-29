@@ -78,6 +78,15 @@
       buttons.push(h("button", { class: "sp-btn primary", type: "button", text: label,
         on: { click: send({ type: "extension_activate", id: item.id, fingerprint: item.fingerprint, choose: displaces.length > 0 }) } }));
     }
+    // Marketplace Schritt 6 (§11.1): ein Update eines freigegebenen Moduls wartet, die alte Version läuft weiter;
+    // die Rückfrage mit Rechte-Unterschied stellt der Server, choose nur, wenn das Update einen anderen Halter ablöst
+    const update = item.update;
+    if (update) {
+      const updateDisplaces = Array.isArray(update.displaces) ? update.displaces : [];
+      body.push(line(`Update ${update.version} bereit, Rechte`, (update.permissions || []).map((p) => p.text)));
+      buttons.push(h("button", { class: "sp-btn primary", type: "button", text: `Update auf ${update.version} übernehmen …`,
+        on: { click: send({ type: "extension_activate", id: item.id, fingerprint: update.fingerprint, choose: updateDisplaces.length > 0 }) } }));
+    }
     if (item.previous) {
       buttons.push(h("button", { class: "sp-btn", type: "button", text: `Vorversion ${item.previous} wiederherstellen …`, on: { click: send({ type: "extension_rollback", id: item.id }) } }));
     }

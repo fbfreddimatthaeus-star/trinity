@@ -380,6 +380,9 @@ describe("Models/Connect/Skills — IPC und Inhalte", () => {
     assert.match(src, /if \(item\.unsigned\) body\.push\(h\("div", \{ class: "sp-status warn", text: "unsigniert \(Entwicklung\)" \}\)\)/);
     assert.match(src, /send\(\{ type: "extension_activate", id: item\.id, fingerprint: item\.fingerprint/);
     assert.match(src, /send\(\{ type: "extension_rollback", id: item\.id \}\)/);
+    // Marketplace 6 (§11.1): ein wartendes Update aktiviert genau seinen Stand, choose nur bei einem abgelösten Halter
+    assert.match(src, /text: `Update auf \$\{update\.version\} übernehmen …`/);
+    assert.match(src, /send\(\{ type: "extension_activate", id: item\.id, fingerprint: update\.fingerprint, choose: updateDisplaces\.length > 0 \}\)/);
     assert.match(src, /ctx\.send\(\{ type: "extension_install", file: name \}\)/);
     assert.match(src, /String\(data\.action \|\| ""\)\.startsWith\("extension_"\)/);
     for (const action of ["extensions_get", "extension_deactivate", "extension_delete"]) assert.match(src, new RegExp(`type: "${action}"`));

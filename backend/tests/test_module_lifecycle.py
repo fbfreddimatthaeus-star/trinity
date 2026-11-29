@@ -196,17 +196,36 @@ def test_package_name_publisher_and_archive_checks(ext_dir):
 
 # ----------------------------------------------------------------- Update und Rollback
 
-def test_update_keeps_the_previous_version_and_rollback_restores_the_approval(ext_dir):
+def test_update_of_an_approved_module_waits_and_the_old_version_keeps_running(ext_dir):
+    """Marketplace §11.1: Update mit neuer Zustimmung — bis dahin bleibt die alte Version aktiv."""
     mgr = manager()
     install(mgr, drop_version(ext_dir, "1.0.0"))
     assert activate(mgr, MOD)[0] is True
     text, (ok, message) = install(mgr, drop_version(ext_dir, "1.1.0", "#FF8800"))
     assert "Ersetzt Version 1.0.0, die als Vorversion erhalten bleibt." in text
-    assert "Bis du die neue Version freigibst, ist das Modul aus." in text
-    assert ok and message.endswith("Version 1.0.0 liegt als Vorversion bereit.")
+    assert "Version 1.0.0 läuft weiter, bis du die neue Version aktivierst." in text
+    assert text.endswith(" Die Rechte bestätigst du beim Aktivieren einzeln.")
+    assert ok and message == (f"„Modul {MOD}“ 1.1.0 liegt bereit. Version 1.0.0 läuft weiter, bis du die neue "
+                              "Version aktivierst und ihre Rechte bestätigst.")
     entry = item(mgr)
-    assert (entry["version"], entry["status"], entry["previous"]) == ("1.1.0", "changed", "1.0.0")
-    assert mgr.theme_vars() == {}          # nichts wirkt ohne neue Freigabe
+    assert (entry["version"], entry["status"], entry["previous"]) == ("1.0.0", "active", "")
+    assert entry["update"]["version"] == "1.1.0" and entry["update"]["displaces"] == []
+    assert mgr.theme_vars()["--accent"] == "#5B9BD5"           # alte Version wirkt weiter
+    assert mgr.check_package(drop_version(ext_dir, "1.1.0", "#FF8800")) == (
+        "Genau dieser Stand wartet schon auf deine Zustimmung.")
+    assert leftovers(ext_dir) == [] and "wartet" in policy_engine.read_audit(1)[-1]["purpose"]
+    update = entry["update"]["fingerprint"]
+    text, extra = mgr.activation_offer(MOD, update)
+    assert text.startswith(f"Update von „Modul {MOD}“ auf 1.1.0 übernehmen (bisher 1.0.0)? Rechte: ui.theme")
+    assert extra == {"paused": []}
+    assert mgr.activate(MOD, "falsch")[0] is False
+    ok, message = mgr.activate(MOD, update)
+    assert ok and message == f"„Modul {MOD}“ ist aktiv. Version 1.0.0 liegt als Vorversion bereit."
+    entry = item(mgr)
+    assert (entry["version"], entry["status"], entry["previous"], entry["update"]) == ("1.1.0", "active", "1.0.0", None)
+    assert mgr.theme_vars()["--accent"] == "#FF8800"
+    assert mgr._grants()[MOD]["version"] == "1.1.0" and "module.update" in audit_actions()
+    # Rollback auf die Vorversion, die beim Update freigegeben war: sie ist danach wieder freigegeben
     text, extra = mgr.rollback_offer(MOD)
     assert text == (f"„Modul {MOD}“ auf Version 1.0.0 zurücksetzen? Version 1.1.0 kommt in den Papierkorb. "
                     "Die Vorversion war freigegeben und ist dann wieder freigegeben.")
@@ -214,11 +233,68 @@ def test_update_keeps_the_previous_version_and_rollback_restores_the_approval(ex
         False, "Die Vorversion hat sich geändert — bitte noch einmal auslösen.")
     ok, message = mgr.rollback(MOD, extra["previous"], extra["fingerprint"])
     assert ok and message.startswith(f"„Modul {MOD}“ ist zurück auf Version 1.0.0. Version 1.1.0 liegt im Papierkorb")
+    assert message.endswith(").")
     entry = item(mgr)
     assert (entry["version"], entry["status"], entry["previous"]) == ("1.0.0", "active", "")
-    assert mgr.theme_vars()["--accent"] == "#5B9BD5"
+    assert mgr.theme_vars()["--accent"] == "#5B9BD5" and mgr._grants()[MOD]["version"] == "1.0.0"
     assert mgr.rollback_offer(MOD) == f"„Modul {MOD}“ hat keine Vorversion."
     assert "module.rollback" in audit_actions()
+    assert not (ext_dir / extensions.PREVIOUS_DIRNAME).exists() or not any(
+        (ext_dir / extensions.PREVIOUS_DIRNAME).iterdir())     # keine Reste der Markierung
+
+
+def test_an_update_with_a_new_right_or_conflict_needs_a_new_consent(ext_dir):
+    mgr = manager()
+    install(mgr, drop_version(ext_dir, "1.0.0"))
+    assert activate(mgr, MOD)[0] is True
+    other = "acme.theme.rot"
+    install(mgr, drop(ext_dir, package_files(mod_id=other), name=f"{other}-1.0.0.zip"))
+    # die neue Version trägt zusätzlich eine Stil-Ergänzung bei und braucht dafür ein neues Recht
+    wider = package_files(version="1.1.0", payload={**THEME, "accent": "#FF8800"})
+    stil = json.dumps({"style_lines": ["Kurz."]}).encode("utf-8")
+    manifest = json.loads(wider["manifest.json"])
+    manifest["contributes"].append({"id": f"{MOD}.stil", "point": "personality.expression.overlay@1",
+                                    "mode": points.POINTS["personality.expression.overlay@1"].mode,
+                                    "payload": "stil.json"})
+    manifest["permissions"] = THEME_PERM + [{"id": "prompt.profile", "purpose": "Stil"}]
+    manifest["files"]["stil.json"] = hashlib.sha256(stil).hexdigest()
+    wider.update({"manifest.json": json.dumps(manifest).encode("utf-8"), "stil.json": stil})
+    assert install(mgr, drop(ext_dir, wider, name=f"{MOD}-1.1.0.zip"))[1][0] is True
+    update = item(mgr)["update"]
+    assert [p["name"] for p in update["permissions"]] == ["ui.theme", "prompt.profile"]
+    text, _extra = mgr.activation_offer(MOD, update["fingerprint"])
+    assert "Neu gegenüber der letzten Freigabe (1.0.0): prompt.profile." in text
+    assert item(mgr)["status"] == "active" and mgr.theme_vars()["--accent"] == "#5B9BD5"
+    # das andere Theme wird aktiv; die wartende Version müsste es verdrängen — nur mit ausdrücklicher Wahl
+    assert activate(mgr, other, choose=True)[0] is True
+    assert item(mgr)["update"]["displaces"] == [f"Modul {other}"]
+    ok, message = mgr.activate(MOD, update["fingerprint"])
+    assert ok is False and "Stattdessen verwenden" in message
+    assert item(mgr)["version"] == "1.0.0" and item(mgr)["update"] is not None    # nichts getauscht
+    ok, message = mgr.activate(MOD, update["fingerprint"], choose=True)
+    assert ok and item(mgr)["version"] == "1.1.0" and item(mgr, other)["status"] != "active"
+
+
+def test_installing_again_replaces_the_waiting_update_and_delete_removes_it(ext_dir):
+    mgr = manager()
+    install(mgr, drop_version(ext_dir, "1.0.0"))
+    assert activate(mgr, MOD)[0] is True
+    install(mgr, drop_version(ext_dir, "1.1.0", "#FF8800"))
+    install(mgr, drop_version(ext_dir, "1.2.0", "#00FF00"))
+    assert item(mgr)["update"]["version"] == "1.2.0"
+    assert [p.name for p in (ext_dir / extensions.PENDING_DIRNAME).iterdir()] == [MOD]
+    assert any(p.name.startswith(f"{MOD}-update-") for p in (ext_dir / extensions.TRASH_DIRNAME).iterdir())
+    assert mgr.deactivate(MOD)[0] is True
+    # ausgeschaltet: ein neues Paket ersetzt live, das wartende Update gilt nicht mehr
+    install(mgr, drop_version(ext_dir, "1.3.0", "#0000FF"))
+    entry = item(mgr)
+    assert (entry["version"], entry["update"]) == ("1.3.0", None)
+    assert not (ext_dir / extensions.PENDING_DIRNAME / MOD).exists()
+    assert activate(mgr, MOD)[0] is True
+    install(mgr, drop_version(ext_dir, "1.4.0", "#00FFFF"))
+    assert item(mgr)["update"]["version"] == "1.4.0"
+    assert mgr.delete(MOD)[0] is True
+    assert not (ext_dir / extensions.PENDING_DIRNAME / MOD).exists() and not (ext_dir / MOD).exists()
 
 
 def test_unapproved_previous_stays_off_after_rollback(ext_dir):

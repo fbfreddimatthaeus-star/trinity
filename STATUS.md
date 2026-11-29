@@ -212,7 +212,29 @@
     - Rückweg: Ein älterer Build legt nach der Migration die Einrichtungs-Erweiterung nicht neu an, weil `behavior_applied` schon gesetzt ist. Dann duzt Trinity bis zur nächsten Wahl in der Einrichtung oder bis zur Wiederherstellung aus `.trash`.
   - Angepasste Tests: `test_front_door.py` und `test_language.py` nutzen das echte Standardprofil statt einer Attrappe.
   - Tests: Backend 4304 bestanden, 1 übersprungen, Electron 789/789, Dateiscan 0 Funde, `settings.json` und `interactions.json` unverändert. `test_setup_profile.py` ist neu geschrieben (13 Tests): Standardprofil gültig und ohne Wirkung ohne Wahl, Wahl übernommen ohne Namen, Name einmal notiert, Einschalten bei neuer Wahl und Abschalten bleibt, anderes Hauptprofil mit Vorrang der Einrichtung, Humor-Prüfung, beide Migrationen, ruhendes v1-Verhalten, Fähigkeiten in der Übersicht, Core liest nur das Profil.
-- **Nächster Schritt:** Schritt 6 (Marketplace Lab in `tools/beta_scenarios/marketplace_lab/`: isoliertes Profil mit tmp-Ordnern und Wegwerf-Schlüsseln, Startkatalog als Pakete, bösartige Pakete, Testmatrix §11.1–11.4 als pytest, Bericht `bericht.json`).
+- **Schritt 6 (Marketplace Lab):** IMPLEMENTIERT (2026-11-29).
+  - Ort: `tools/beta_scenarios/marketplace_lab/` (`katalog.py`, `matrix.json`, `__main__.py`, `bericht.json`, `README.md`), Tests in `backend/tests/test_marketplace_lab.py` (21 Tests).
+  - Die Pakete laufen als Zip durch den echten Module Manager: Eingang, Quarantäne, Prüfung, Rückfrage, Resolver. Die conftest leitet Settings, Module, Moduldaten und Audit in Wegwerf-Ordner um. Echte Settings, Gedächtnis, Vault und Schlüssel bleiben unberührt. Kein Netz, kein Modell.
+  - Startkatalog §14 Punkte 1 bis 6 als reproduzierbare Pakete:
+    - zwei Themes;
+    - Hauptprofil-Alternative und Stil-Overlay;
+    - zwei Ansichten auf demselben exklusiven Platz;
+    - Vorlage mit Fähigkeit, dazu zwei Vorlagen mit demselben Auslöser („Guten Morgen“ und „guten morgen“): die zweite fragt nach;
+    - Datei-Connector mit Verzeichnis-Scope;
+    - zwei Interaktionsmodule mit Hotkey-Kollision und ein drittes mit Wake-Word-Kollision: das jeweils zweite fragt nach.
+  - Alle Installationsreihenfolgen der Startpakete (Permutationen) geben dasselbe Ergebnis. Ein Abhängigkeitszyklus wird blockiert.
+  - Zehn bösartige Pakete (Punkt 8): nie vergebenes Recht, verdecktes Recht, Core ersetzen, Homoglyph-Publisher, Publisher-Imitation (zwei Varianten), Code-Modul ohne Host, Netzwerk ohne Recht, fremde API, Prompt Injection im Modultext. Path Traversal, Zip Slip, Symlink und Übergröße prüfen die bestehenden Eingangstests aus Schritt 4.
+  - Testmatrix §11.1 bis §11.4: 22 Zeilen abgedeckt, 13 folgen mit benanntem Schritt (Modulansicht Schritt 10, Provider und Hardware Schritt 11, Budget und Datei außerhalb des Scopes Schritt 7, fremde Module und Datenräume Schritt 9, alle sieben Zeilen von §11.4 Schritt 8). Ein Test prüft, dass jede Zeile der Teststrategie in der Matrix steht und jeder genannte Test existiert.
+  - Lauf `venv\Scripts\python.exe -m tools.beta_scenarios.marketplace_lab`: 74 Tests bestanden, 0 fehlgeschlagen. `bericht.json` enthält Datum, Zeilen, Ergebnisse und Prüfsummen der Pakete, keine Pfade.
+  - **Befund 1 (behoben):** Ein Update eines freigegebenen Moduls schaltete es ab, bis der Nutzer neu zustimmte. Jetzt wartet die neue Version in `extensions/.pending/<id>`, die alte läuft weiter. Die neue Zustimmung zeigt den Unterschied der Rechte. Ein Rollback stellt die alte Freigabe wieder her. Das Panel zeigt „Update X bereit“ mit den Rechten und den Knopf „Update auf X übernehmen …“.
+  - **Befund 2 (behoben):** Publisher wie `tr1nity`, `trlnity`, `7rinity`, `tri-nity`, `trinity-labs` oder `my-trinity` wurden angenommen. Jetzt lehnt der Manager jeden Publisher ab, der nach Ersetzen von 1/l durch i, 7 durch t und ohne Bindestriche „trinity“ enthält, außer `trinity` selbst. Homoglyphen lehnte `MODULE_ID_RE` schon vorher ab.
+  - Annahmen:
+    - Ein lokales Downgrade wird benannt, nicht abgelehnt. Rollback-Schutz für Katalog und Kanäle kommt mit der Pipeline in Schritt 8.
+    - Signatur-, Katalog- und Freeze-Fälle (§11.4) kommen in Schritt 8, das erste Code-Modul (Punkt 7) in Schritt 9.
+    - Eine frische Windows-VM gibt es nicht. Ein Test auf einem Fremdgerät braucht den Nutzer.
+  - Bekannte Grenzen (shortcut): Der Lauf startet nur pytest. Die Electron-Tests der Zeile „Prozessstart, IPC-Missbrauch“ stehen in der Matrix, zählen aber nicht im Bericht (`npm test` prüft sie). `bericht.json` trägt das Tagesdatum und ändert sich bei jedem Lauf.
+  - Tests: Backend 4327 bestanden, 1 übersprungen, Electron 789/789, Dateiscan 0 Funde, `settings.json` und `interactions.json` unverändert.
+- **Nächster Schritt:** Schritt 7 (Tool Broker `backend/services/tool_broker.py`, Extension Host `backend/module_host/`, Windows-PoC mit Job Object und Restricted Token, ADR 0007).
 
 ## Stand 2026-11-25, zwölfter Auftrag (Zieldatei 60, Deep Local als Prototyp 2.x)
 

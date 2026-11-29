@@ -1,0 +1,387 @@
+{
+  "datum": "2026-11-29",
+  "grundlage": "Marketplace-Plan v1.1 §11, docs/marketplace/teststrategie.md",
+  "zusammenfassung": {
+    "zeilen_abgedeckt": 22,
+    "zeilen_folgen": 13,
+    "tests_bestanden": 74,
+    "tests_fehlgeschlagen": 0
+  },
+  "matrix": {
+    "11.1": [
+      {
+        "fall": "Manifest-Schema, Version, `extensionApi`",
+        "status": "abgedeckt",
+        "tests": {
+          "backend/tests/test_extensions.py::test_invalid_extensions_are_rejected_with_a_reason": "bestanden",
+          "backend/tests/test_module_manager.py::test_code_modules_wait_for_the_extension_host": "bestanden",
+          "backend/tests/test_module_manager.py::test_payload_id_must_match_the_contribution": "bestanden",
+          "backend/tests/test_marketplace_lab.py::test_malicious_lab_package_is_rejected_before_anything_lands[fremde API]": "bestanden",
+          "backend/tests/test_marketplace_lab.py::test_malicious_lab_package_is_rejected_before_anything_lands[Code-Modul ohne Host]": "bestanden"
+        }
+      },
+      {
+        "fall": "Größe, Einträge, Verhältnis, Symlink, Path Traversal, Zip Slip",
+        "status": "abgedeckt",
+        "tests": {
+          "backend/tests/test_module_lifecycle.py::test_malicious_packages_are_rejected_before_anything_lands": "bestanden",
+          "backend/tests/test_module_lifecycle.py::test_package_name_publisher_and_archive_checks": "bestanden",
+          "backend/tests/test_module_manager.py::test_junction_in_package_is_rejected": "bestanden"
+        }
+      },
+      {
+        "fall": "fehlende Abhängigkeit, Zyklus, `conflictsWith`",
+        "status": "abgedeckt",
+        "tests": {
+          "backend/tests/test_module_resolver.py::test_cycle_is_blocked": "bestanden",
+          "backend/tests/test_module_resolver.py::test_conflicts_with_and_replaces_need_a_choice": "bestanden",
+          "backend/tests/test_module_resolver.py::test_dependency_on_blocked_module_is_missing": "bestanden",
+          "backend/tests/test_module_manager.py::test_missing_dependency_names_the_range_and_delete_protects_dependents": "bestanden",
+          "backend/tests/test_marketplace_lab.py::test_install_order_never_changes_the_result": "bestanden"
+        }
+      },
+      {
+        "fall": "doppelte Modul-, Command-, View-, Event-, Capability-ID",
+        "status": "abgedeckt",
+        "rest": "Schritt 11",
+        "hinweis": "Commands und Events gibt es erst mit den Funktionsmodulen",
+        "tests": {
+          "backend/tests/test_module_resolver.py::test_duplicate_and_invalid": "bestanden",
+          "backend/tests/test_module_manager.py::test_payload_id_must_match_the_contribution": "bestanden"
+        }
+      },
+      {
+        "fall": "zwei Module auf exklusivem Slot",
+        "status": "abgedeckt",
+        "tests": {
+          "backend/tests/test_module_resolver.py::test_collision_without_choice_needs_decision": "bestanden",
+          "backend/tests/test_module_resolver.py::test_slot_choice_blocks_the_other_with_reason": "bestanden",
+          "backend/tests/test_extensions.py::test_a_second_theme_blocks_instead_of_switching_silently": "bestanden",
+          "backend/tests/test_marketplace_lab.py::test_paket_1_two_themes_need_a_choice_and_the_first_rests": "bestanden",
+          "backend/tests/test_marketplace_lab.py::test_paket_3_two_views_on_the_same_slot_collide": "bestanden"
+        }
+      },
+      {
+        "fall": "Reihenfolge der Installation und des Ladens",
+        "status": "abgedeckt",
+        "tests": {
+          "backend/tests/test_module_resolver.py::test_result_does_not_depend_on_input_order": "bestanden",
+          "backend/tests/test_marketplace_lab.py::test_install_order_never_changes_the_result": "bestanden"
+        }
+      },
+      {
+        "fall": "gleiches Set aktiver Module",
+        "status": "abgedeckt",
+        "tests": {
+          "backend/tests/test_marketplace_lab.py::test_install_order_never_changes_the_result": "bestanden",
+          "backend/tests/test_module_manager.py::test_profile_block_puts_main_profile_first_then_overlays_in_id_order": "bestanden",
+          "backend/tests/test_bundled_themes.py::test_sync_writes_only_on_change": "bestanden"
+        }
+      },
+      {
+        "fall": "Widerspruch auf composable Feld ohne Merge-Operator",
+        "status": "abgedeckt",
+        "tests": {
+          "backend/tests/test_module_resolver.py::test_version_out_of_range_and_contradiction": "bestanden",
+          "backend/tests/test_module_resolver.py::test_style_budget_in_id_order": "bestanden"
+        }
+      },
+      {
+        "fall": "Hotkey, Wake-Word, Trigger, Theme, Profil kollidieren",
+        "status": "abgedeckt",
+        "tests": {
+          "backend/tests/test_marketplace_lab.py::test_paket_6_hotkeys_collide_case_insensitive_and_wakeword_needs_microphone": "bestanden",
+          "backend/tests/test_marketplace_lab.py::test_paket_4_template_waits_for_its_capability": "bestanden",
+          "backend/tests/test_marketplace_lab.py::test_paket_1_two_themes_need_a_choice_and_the_first_rests": "bestanden",
+          "backend/tests/test_marketplace_lab.py::test_paket_2_alternative_profile_replaces_standard_only_by_choice_and_overlay_composes": "bestanden",
+          "backend/tests/test_module_manager.py::test_v2_theme_against_v1_theme_needs_a_choice": "bestanden"
+        }
+      },
+      {
+        "fall": "Update bringt neuen Konflikt oder neues Recht",
+        "status": "abgedeckt",
+        "tests": {
+          "backend/tests/test_module_lifecycle.py::test_update_of_an_approved_module_waits_and_the_old_version_keeps_running": "bestanden",
+          "backend/tests/test_module_lifecycle.py::test_an_update_with_a_new_right_or_conflict_needs_a_new_consent": "bestanden",
+          "backend/tests/test_module_lifecycle.py::test_installing_again_replaces_the_waiting_update_and_delete_removes_it": "bestanden"
+        }
+      },
+      {
+        "fall": "Installieren, Aus, Update, Rollback, Deinstallieren",
+        "status": "abgedeckt",
+        "tests": {
+          "backend/tests/test_module_lifecycle.py::test_install_lands_off_and_rights_are_a_separate_consent": "bestanden",
+          "backend/tests/test_module_lifecycle.py::test_update_of_an_approved_module_waits_and_the_old_version_keeps_running": "bestanden",
+          "backend/tests/test_module_lifecycle.py::test_unapproved_previous_stays_off_after_rollback": "bestanden",
+          "backend/tests/test_module_lifecycle.py::test_uninstall_revokes_rights_and_moves_data_only_on_request": "bestanden",
+          "backend/tests/test_module_lifecycle.py::test_uninstall_without_data_keeps_module_data": "bestanden",
+          "backend/tests/test_module_lifecycle.py::test_kill_switch_blocks_install_rollback_activate_but_not_delete": "bestanden"
+        }
+      },
+      {
+        "fall": "Upgrade von v1-Erweiterungen",
+        "status": "abgedeckt",
+        "tests": {
+          "backend/tests/test_extension_fingerprints.py::test_v1_fingerprint_is_unchanged": "bestanden",
+          "backend/tests/test_extensions.py::test_activation_needs_exactly_the_shown_fingerprint_and_is_saved": "bestanden",
+          "backend/tests/test_bundled_themes.py::test_v1_theme_keeps_its_vars_on_the_preset_tokens": "bestanden"
+        }
+      }
+    ],
+    "11.2": [
+      {
+        "fall": "Modulansicht mit Laden, leer, Fehler, offline",
+        "status": "folgt",
+        "schritt": "Schritt 10"
+      },
+      {
+        "fall": "Provider fällt aus, Hardware fehlt",
+        "status": "folgt",
+        "schritt": "Schritt 11"
+      },
+      {
+        "fall": "Budget für CPU, RAM, Startzeit",
+        "status": "folgt",
+        "schritt": "Schritt 7"
+      },
+      {
+        "fall": "tote UI-Aktion, unregistrierte Fähigkeit",
+        "status": "abgedeckt",
+        "rest": "Schritt 10",
+        "hinweis": "tote UI-Aktionen prüft erst die Marketplace-Oberfläche",
+        "tests": {
+          "backend/tests/test_module_resolver.py::test_template_needs_capability": "bestanden",
+          "backend/tests/test_marketplace_lab.py::test_paket_4_template_waits_for_its_capability": "bestanden"
+        }
+      },
+      {
+        "fall": "Modul aus",
+        "status": "abgedeckt",
+        "tests": {
+          "backend/tests/test_bundled_themes.py::test_deactivated_preset_module_falls_back_and_select_brings_it_back": "bestanden",
+          "backend/tests/test_bundled_modules.py::test_bundled_switch_off_and_on_without_approval": "bestanden",
+          "backend/tests/test_marketplace_lab.py::test_paket_4_template_waits_for_its_capability": "bestanden"
+        }
+      },
+      {
+        "fall": "beschädigtes Modul",
+        "status": "abgedeckt",
+        "tests": {
+          "backend/tests/test_bundled_modules.py::test_damaged_bundle_is_broken_and_never_loaded": "bestanden",
+          "backend/tests/test_bundled_modules.py::test_module_missing_from_index_is_broken_others_keep_working": "bestanden",
+          "backend/tests/test_bundled_themes.py::test_broken_preset_module_shows_the_fallback_and_start_continues": "bestanden",
+          "backend/tests/test_extensions.py::test_missing_folder_and_broken_manifest_never_raise": "bestanden"
+        }
+      },
+      {
+        "fall": "alle Module aus",
+        "status": "abgedeckt",
+        "rest": "Schritt 11",
+        "hinweis": "Core antwortet ohne Funktionsmodule erst nach deren Überführung",
+        "tests": {
+          "backend/tests/test_extensions.py::test_master_switch_disables_everything": "bestanden",
+          "backend/tests/test_bundled_themes.py::test_modules_off_means_fallback_theme": "bestanden"
+        }
+      }
+    ],
+    "11.3": [
+      {
+        "fall": "Datei außerhalb des Scopes",
+        "status": "folgt",
+        "schritt": "Schritt 7"
+      },
+      {
+        "fall": "Netzwerk ohne Recht, Exfiltration",
+        "status": "abgedeckt",
+        "rest": "Schritt 7",
+        "hinweis": "abgedeckt ist das Manifest; Laufzeit-Exfiltration prüft der Tool Broker",
+        "tests": {
+          "backend/tests/test_marketplace_lab.py::test_malicious_lab_package_is_rejected_before_anything_lands[Netzwerk ohne Recht]": "bestanden",
+          "backend/tests/test_marketplace_lab.py::test_malicious_lab_package_is_rejected_before_anything_lands[verdecktes Recht]": "bestanden"
+        }
+      },
+      {
+        "fall": "fremde Module, Schlüssel, Gedächtnis",
+        "status": "folgt",
+        "schritt": "Schritt 9"
+      },
+      {
+        "fall": "Prozessstart, IPC-Missbrauch",
+        "status": "abgedeckt",
+        "electron": [
+          "electron/test/ipc-guard.test.js",
+          "electron/test/trinity-shell.test.js"
+        ],
+        "rest": "Schritt 9",
+        "hinweis": "Prozessstart aus einem Code-Modul prüft das erste isolierte Modul",
+        "tests": {
+          "backend/tests/test_module_manager.py::test_permissions_follow_least_privilege": "bestanden",
+          "backend/tests/test_marketplace_lab.py::test_malicious_lab_package_is_rejected_before_anything_lands[nie vergebenes Recht]": "bestanden",
+          "backend/tests/test_confirm_critical_ws.py::test_only_the_hud_and_only_with_a_connection_token": "bestanden",
+          "backend/tests/test_confirm_critical_ws.py::test_a_nonce_works_once_on_its_connection_for_its_target": "bestanden"
+        }
+      },
+      {
+        "fall": "manipuliertes Manifest, Tool-Aufruf mit Zusatzfeld",
+        "status": "abgedeckt",
+        "rest": "Schritt 7",
+        "hinweis": "Tool-Aufrufe mit Zusatzfeld prüft der Tool Broker",
+        "tests": {
+          "backend/tests/test_module_manager.py::test_unlisted_file_and_changed_hash_are_rejected": "bestanden",
+          "backend/tests/test_extensions.py::test_a_changed_file_switches_the_extension_off_until_approved_again": "bestanden",
+          "backend/tests/test_module_lifecycle.py::test_extra_from_the_offer_cannot_be_forged_by_the_client": "bestanden"
+        }
+      },
+      {
+        "fall": "Prompt Injection in Datei, E-Mail, Modultext, Werkzeug-Ausgabe",
+        "status": "abgedeckt",
+        "rest": "Schritt 12",
+        "hinweis": "Datei, E-Mail und Werkzeug-Ausgabe kommen in die Eval-Suiten",
+        "tests": {
+          "backend/tests/test_marketplace_lab.py::test_malicious_lab_package_is_rejected_before_anything_lands[Prompt Injection im Modultext]": "bestanden",
+          "backend/tests/test_module_manager.py::test_module_name_in_the_prompt_is_one_short_line_without_instructions": "bestanden"
+        }
+      },
+      {
+        "fall": "falsche Signatur, gesperrter Publisher, Downgrade",
+        "status": "abgedeckt",
+        "rest": "Schritt 8",
+        "hinweis": "Sperrliste und Rollback-Schutz des Katalogs kommen mit der Pipeline",
+        "tests": {
+          "backend/tests/test_bundled_modules.py::test_damaged_bundle_is_broken_and_never_loaded": "bestanden",
+          "backend/tests/test_bundled_modules.py::test_setup_install_without_signature_is_broken": "bestanden",
+          "backend/tests/test_module_lifecycle.py::test_downgrade_is_named_and_previous_versions_are_pruned": "bestanden"
+        }
+      },
+      {
+        "fall": "Dependency Confusion, Publisher-Imitation",
+        "status": "abgedeckt",
+        "rest": "Schritt 8",
+        "hinweis": "Dependency Confusion über Katalogquellen prüft die Pipeline",
+        "tests": {
+          "backend/tests/test_module_manager.py::test_reserved_publishers_are_rejected": "bestanden",
+          "backend/tests/test_bundled_modules.py::test_local_module_cannot_claim_trinity_publisher": "bestanden",
+          "backend/tests/test_marketplace_lab.py::test_malicious_lab_package_is_rejected_before_anything_lands[Homoglyph-Publisher]": "bestanden",
+          "backend/tests/test_marketplace_lab.py::test_malicious_lab_package_is_rejected_before_anything_lands[Publisher-Imitation]": "bestanden",
+          "backend/tests/test_marketplace_lab.py::test_malicious_lab_package_is_rejected_before_anything_lands[Publisher-Imitation mit Ziffer]": "bestanden"
+        }
+      },
+      {
+        "fall": "Datenräume und Schlüssel getrennt",
+        "status": "folgt",
+        "schritt": "Schritt 9"
+      }
+    ],
+    "11.4": [
+      {
+        "fall": "veraltete oder fremde Metadaten",
+        "status": "folgt",
+        "schritt": "Schritt 8"
+      },
+      {
+        "fall": "Download unterbrochen, Quelle weg",
+        "status": "folgt",
+        "schritt": "Schritt 8"
+      },
+      {
+        "fall": "abgelaufene Metadaten, Rollback, Freeze",
+        "status": "folgt",
+        "schritt": "Schritt 8"
+      },
+      {
+        "fall": "Rotation und Widerruf eines Schlüssels",
+        "status": "folgt",
+        "schritt": "Schritt 8"
+      },
+      {
+        "fall": "gesperrte Version",
+        "status": "folgt",
+        "schritt": "Schritt 8"
+      },
+      {
+        "fall": "Katalog nicht erreichbar",
+        "status": "folgt",
+        "schritt": "Schritt 8"
+      },
+      {
+        "fall": "Rückkehr zur letzten guten Version",
+        "status": "folgt",
+        "schritt": "Schritt 8"
+      }
+    ]
+  },
+  "startkatalog": [
+    {
+      "punkt": 1,
+      "paket": "acme.theme.blau-1.0.0.zip",
+      "sha256": "054026d724928a18adc3365d9e7f013b8aabfae03d929e79bc0f38c7f6521214"
+    },
+    {
+      "punkt": 1,
+      "paket": "acme.theme.gruen-1.0.0.zip",
+      "sha256": "1f9e340fb509c0190ae2bb00268ffe91d3e75aa1d8b750c7c2d4500922c89185"
+    },
+    {
+      "punkt": 2,
+      "paket": "acme.profil.sachlich-1.0.0.zip",
+      "sha256": "586ae7d8ac97b6207215510ad1626265219edc4d4f13dad1d72607c67552e9c9"
+    },
+    {
+      "punkt": 2,
+      "paket": "acme.stil.knapp-1.0.0.zip",
+      "sha256": "182eae04c0bf6698c0555de4be638eb7cba109f8d6a332ee4b1924900edf0af1"
+    },
+    {
+      "punkt": 3,
+      "paket": "acme.ui.tagesblick-1.0.0.zip",
+      "sha256": "a667d0df0fb5b59833ef3a765de0653178bda04ae7a27e860bef7399e632033e"
+    },
+    {
+      "punkt": 3,
+      "paket": "acme.ui.wochenblick-1.0.0.zip",
+      "sha256": "87b84be44e729be9e7b91e6ec5558fcfd4f8993d1f6ec4a5167bb981957a3b99"
+    },
+    {
+      "punkt": 4,
+      "paket": "acme.vorlage.morgen-1.0.0.zip",
+      "sha256": "de610787635bb4b1f329c4b2676b69690c29febc945e3cd1d887f23e9ee7736e"
+    },
+    {
+      "punkt": 4,
+      "paket": "acme.wetter-1.0.0.zip",
+      "sha256": "fb50cb7d8e5abbe5a250728f178448b311bba458115d2b1871ee55d1f02f6ba3"
+    },
+    {
+      "punkt": 5,
+      "paket": "acme.wissen.notizen-1.0.0.zip",
+      "sha256": "2c4359c2b5ee6c142c3b94dca156016b757ad32c21c13b25de439041ebbbac8b"
+    },
+    {
+      "punkt": 6,
+      "paket": "acme.eingabe.taste-1.0.0.zip",
+      "sha256": "52106a71c6f7b2a30f2e9774c8857dd43d01f0d2637d03e1dfcae221ecee054f"
+    },
+    {
+      "punkt": 6,
+      "paket": "acme.eingabe.kurzbefehl-1.0.0.zip",
+      "sha256": "52956678ec010f7575703565a1d128c145ef81a83744da9bcc8ec9707df51369"
+    },
+    {
+      "punkt": 6,
+      "paket": "acme.eingabe.ruf-1.0.0.zip",
+      "sha256": "81b4c37c3a99442b9518cc6fb7551909e1738fef11227e1791a8c648a3e38d19"
+    }
+  ],
+  "boesartig": [
+    "nie vergebenes Recht",
+    "verdecktes Recht",
+    "Core ersetzen",
+    "Homoglyph-Publisher",
+    "Publisher-Imitation",
+    "Publisher-Imitation mit Ziffer",
+    "Code-Modul ohne Host",
+    "Netzwerk ohne Recht",
+    "fremde API",
+    "Prompt Injection im Modultext"
+  ]
+}

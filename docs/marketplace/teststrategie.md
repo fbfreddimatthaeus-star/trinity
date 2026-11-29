@@ -1,7 +1,8 @@
 # Teststrategie für Module
 
-Status: GEPLANT (Marketplace, Schritt 2, 2026-11-28). Grundlage:
-Marketplace-Plan v1.1 §10, §11, §14.
+Status: GEPLANT (Marketplace, Schritt 2, 2026-11-28); Lab, Startkatalog 1 bis 6
+und 8 und Zuordnung der Matrix IMPLEMENTIERT (Schritt 6, 2026-11-29).
+Grundlage: Marketplace-Plan v1.1 §10, §11, §14.
 
 ## Wo getestet wird
 
@@ -25,6 +26,11 @@ Betriebssystem-Prüfungen laufen auf diesem PC in einem eigenen Testordner.
 Ein Test auf einem Fremdgerät braucht den Nutzer.
 
 ## Zuordnung der Testmatrix
+
+Welche Tests jede Zeile abdecken und welche Zeilen erst ein späterer Schritt
+prüft, steht in `tools/beta_scenarios/marketplace_lab/matrix.json`. Ein Test
+hält Tabelle und Datei deckungsgleich. Das Ergebnis des letzten Laufs steht in
+`bericht.json` daneben.
 
 ### §11.1 Paket und Kompatibilität (Schritte 4, 6)
 

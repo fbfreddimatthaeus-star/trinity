@@ -115,6 +115,11 @@ def test_reserved_publishers_are_rejected(ext_dir):
     assert "nur für mitgelieferte, signierte Module" in errors_of(write_theme(ext_dir, "trinity.theme.blau"))
     assert "Publisher „local“ ist" in errors_of(write_theme(ext_dir, "local.theme.blau"))
     assert "erste Segment der ID" in errors_of(write_theme(ext_dir, "acme.theme.rot", publisher="other"))
+    # Marketplace 6 (§11.3, Publisher-Imitation): verwechselbare ASCII-Namen; Homoglyphen scheitern schon an der ID
+    for fake in ("tr1nity", "trlnity", "trinity-labs", "my-trinity", "tri-nity", "7rinity"):
+        assert "ähnelt „trinity“ (Imitation)" in errors_of(write_theme(ext_dir, f"{fake}.theme.blau")), fake
+    assert "„id“ muss publisher.name sein" in errors_of(write_theme(ext_dir, "trіnity.theme.blau"))
+    assert not errors_of(write_theme(ext_dir, "trio.theme.blau"))
 
 
 def test_permissions_follow_least_privilege(ext_dir):
