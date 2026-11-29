@@ -372,7 +372,7 @@
     // ================================================================
     // lesbare Namen der Auswahlwerte (Anhang D.6: Voreinstellungen, Schriftgröße, Kontrast)
     const OPTION_LABELS = {
-      nocturne: "Nocturne (Standard)", titanium: "Titanium Copper", graphit: "Graphit Salbei", nacht: "Mitternacht Indigo", glut: "Glut",
+      titanium: "Titanium Copper (Standard)", nocturne: "Nocturne", graphit: "Graphit Salbei", nacht: "Mitternacht Indigo", glut: "Glut",
       normal: "Normal", large: "Groß", high: "Hoch",
       particles: "Partikel (Standard)", lines: "Linien", off: "Aus",
       langsam: "Langsam", schnell: "Schnell", tief: "Tief", hoch: "Hoch",

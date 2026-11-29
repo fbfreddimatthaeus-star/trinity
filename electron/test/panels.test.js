@@ -383,10 +383,11 @@ describe("Models/Connect/Skills — IPC und Inhalte", () => {
     assert.match(src, /ctx\.send\(\{ type: "extension_install", file: name \}\)/);
     assert.match(src, /String\(data\.action \|\| ""\)\.startsWith\("extension_"\)/);
     for (const action of ["extensions_get", "extension_deactivate", "extension_delete"]) assert.match(src, new RegExp(`type: "${action}"`));
-    assert.match(src, /HEX_COLOR\.test\(value\)\) root\.style\.setProperty\(name, value\)/);
+    // Marketplace 5a: Farben setzt nur noch appearance.js (appearance.theme), das Panel färbt nichts selbst
+    assert.doesNotMatch(src, /applyTheme|setProperty|theme_vars/);
     // Live-Prüfung 2026-11-07: die Variablen stehen auf #panel — auf <html> gesetzt änderte sich nichts sichtbar
     assert.match(html, /#panel\{\s*--bg:/);
-    assert.match(src, /const root = document\.getElementById\("panel"\)/);
+    assert.match(read("renderer/app.js"), /window\.TrinityAppearance\?\.apply\(document, value, "#panel"\)/);
     assert.match(src, /onConnected\(ctx\) \{\s*ctx\.send\(\{ type: "extensions_get" \}\)/);
   });
 });

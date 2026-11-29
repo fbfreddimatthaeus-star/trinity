@@ -540,3 +540,49 @@ def test_first_login_setup_only_from_this_pc():
     assert remote.post("/api/auth/pin/verify", json={"pin": "123456"}).json()["ok"] is True   # danach geht es überall
     changed = remote.post("/api/auth/pin/set", json={"pin": "654321"}, headers={"Authorization": f"Bearer {token}"})
     assert changed.status_code == 200
+
+
+def _theme(preset="titanium", **tokens):
+    """appearance.theme so, wie der Module Manager es aus dem gebündelten Modul schreibt."""
+    import json
+    from pathlib import Path
+
+    name = {"titanium": "titanium-copper"}.get(preset, preset)
+    data = json.loads((Path(__file__).resolve().parents[2] / "modules" / f"trinity.theme.{name}" / "data.json").read_text(encoding="utf-8"))
+    return {"for": preset, "tokens": {**data, **tokens}, "vars": None}
+
+
+def test_theme_css_follows_the_resolved_theme():
+    """Marketplace 5a (2026-11-29): Das Dashboard zeigt die Farben aus appearance.theme wie das HUD, sonst neutral.
+    Nur geprüfte Hex-Werte gehen in die CSS-Regel."""
+    from backend.dashboard.server import STATIC_DIR, theme_css
+
+    css = theme_css({"appearance": {"preset": "titanium", "theme": _theme()}})
+    assert css.startswith(":root{") and "--bg:#10100F;" in css and "--accent:#C68D61;" in css and "--text:#ECE8E1;" in css
+    assert "--line-card:#2B2723;" in css and "--accent-hi:#" in css
+    high = theme_css({"appearance": {"preset": "titanium", "contrast": "high", "theme": _theme()}})
+    assert "--text:#F6F3EE;" in high
+    own = theme_css({"appearance": {"preset": "titanium", "accent": "#00ff88", "theme": _theme()}})
+    assert "--accent:#00FF88;" in own
+    v1 = theme_css({"appearance": {"preset": "titanium", "theme": {**_theme(), "vars": {"--bg": "#050a0e", "--evil": "#fff"}}}})
+    assert "--bg:#050a0e;" in v1 and "--evil" not in v1
+    # neutral: kein Theme, Modul defekt/aus, anderes Preset, kaputte oder böse Werte
+    for settings in ({}, {"appearance": {}}, {"appearance": {"preset": "titanium", "theme": {"for": "titanium", "tokens": None}}},
+                     {"appearance": {"preset": "nocturne", "theme": _theme()}},
+                     {"appearance": {"preset": "titanium", "theme": _theme(bg="red;}body{display:none")}},
+                     {"appearance": {"preset": "titanium", "theme": _theme(text={"normal": "x"})}}, None):
+        assert theme_css(settings) == ""
+    assert theme_css({"appearance": {"preset": "titanium", "accent": "red;}", "theme": _theme()}}).count("}") == 1
+    page = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    assert page.index('<link href="/theme.css" rel="stylesheet" />') > page.index("</style>")
+    assert "#161826" not in page and "--bg:#121212;" in page   # Grundfarbe neutral, nicht mehr Nocturne fest
+
+
+def test_theme_css_is_served_without_login_and_never_cached_stale():
+    core = make_core(dashboard={"auth": {"enabled": True}})
+    core.settings["appearance"] = {"preset": "nocturne", "theme": _theme("nocturne")}
+    tc = TestClient(create_app(core))
+    assert tc.post("/api/chat", json={"text": "Hallo"}).status_code == 401
+    res = tc.get("/theme.css")
+    assert res.status_code == 200 and res.headers["content-type"].startswith("text/css")
+    assert "--bg:#161826;" in res.text and res.headers["cache-control"] == "no-cache"

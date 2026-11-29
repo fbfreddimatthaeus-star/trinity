@@ -122,7 +122,7 @@ def test_local_theme_needs_a_choice_and_the_preset_takes_the_slot_back(themes):
     st = statuses(mgr)
     assert st["acme.theme.blau"][0] == "active" and st[BUNDLED_THEMES["nocturne"]][0] != "active"
     assert saved()["appearance"]["theme"]["tokens"]["bg"] == "#101418"
-    assert mgr.info()["theme_vars"]["--bg"] == "#101418"                        # v1-Weg des HUD bis Schritt 5a(ii)
+    assert mgr.info()["theme_vars"]["--bg"] == "#101418"                        # nur noch Diagnose: Fenster lesen appearance.theme (5a)
     mgr.select_theme()                                                            # Panel „Aussehen“: Nocturne
     assert statuses(mgr)[BUNDLED_THEMES["nocturne"]][0] == "active"
     assert saved()["appearance"]["theme"]["tokens"]["bg"] == BG["nocturne"]

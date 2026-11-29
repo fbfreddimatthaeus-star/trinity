@@ -47,7 +47,7 @@ describe("tokens.css", () => {
     const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
     for (const name of ["success", "warning", "danger"]) {
       const color = tokens.match(new RegExp(`--${name}:(#[0-9A-F]{6});`))[1];
-      for (const [preset, p] of Object.entries(Appearance.PRESETS)) {
+      for (const [preset, p] of Object.entries({ ...Appearance.PRESETS, fallback: Appearance.FALLBACK })) {
         for (const bg of [p.bg, p.surface, p.surface2, p.elevated]) {
           assert.ok(ratio(color, bg) >= 4.5, `${name} auf ${preset} ${bg}: ${ratio(color, bg).toFixed(2)}`);
         }

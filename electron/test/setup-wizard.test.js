@@ -141,7 +141,7 @@ describe("API-Key: Platzhalter, Format, Vorbelegung", () => {
         + "diesem PC, bekannte Namen werden durch Platzhalter ersetzt.",
       voice: { voiceDe: "", rate: "normal", pitch: "normal", voiceEn: "af_heart", piperVoice: "de_DE-kerstin-low" },
       behavior: { address: "du", tone: "locker", length: "kurz", humor: true, name: "" },
-      appearance: { preset: "nocturne", accent: "", font_scale: "normal", contrast: "normal", core_style: "particles" },
+      appearance: { preset: "titanium", accent: "", font_scale: "normal", contrast: "normal", core_style: "particles" },
     });
   });
 });

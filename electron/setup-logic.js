@@ -328,7 +328,10 @@ function buildPatch(answers, { markCompleted = true, settings = {} } = {}) {
     if (input.wallet && input.wallet.enabled === true && adult) patch.wallet = { enabled: true };
   }
   // Aussehen (D.6 Stufe 1): Voreinstellung, Akzentfarbe, Schriftgröße, Kontrast — unbekannte Werte werden Standard
-  if (input.appearance !== undefined) patch.appearance = Appearance.sanitize(input.appearance);
+  if (input.appearance !== undefined) {
+    patch.appearance = Appearance.sanitize(input.appearance);
+    delete patch.appearance.theme;   // appearance.theme schreibt nur der Module Manager (Marketplace 5a)
+  }
   if (input.ttsEngine !== undefined) {
     if (TTS_ENGINES.includes(input.ttsEngine)) patch.tts = { engine: input.ttsEngine };
     else errors.ttsEngine = "Unbekannte Sprachausgabe.";

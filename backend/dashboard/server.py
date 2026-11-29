@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -59,6 +60,46 @@ WS_UNAUTHORIZED = 4401        # Schließcode „nicht angemeldet“ — die Seit
 # nur etwa alle 20s fällt einmal der echte ~2s-Call an.
 _REACHABILITY_CACHE_TTL_SECONDS = 20.0
 _reachability_cache: dict[int, tuple[float, bool]] = {}
+
+# Marketplace 5a (2026-11-29): Farben wie im HUD aus appearance.theme (vom Module Manager geschrieben), gleiche Regeln
+# wie appearance.js. Fehlt das Theme, ist es defekt oder gehört es zu einem anderen Preset, bleibt die neutrale
+# Grundfarbe aus index.html. Werte aus settings.json landen in CSS, deshalb nur geprüfte Hex-Farben.
+_HEX = re.compile(r"#[0-9a-fA-F]{6}")
+_V1_COLOR = re.compile(r"#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})")
+_TOKEN_VARS = {"bg": "--bg", "surface": "--surface", "surface2": "--surface-2", "elevated": "--elevated",
+               "border": "--border", "line": "--line", "lineCard": "--line-card", "accent": "--accent"}
+_TEXT_VARS = {"text": "--text", "muted": "--text-muted", "meta": "--text-meta", "faint": "--text-faint"}
+_V1_VARS = ("--bg", "--surface", "--surface-2", "--border", "--text", "--text-muted", "--accent", "--active")
+
+
+def _lighten(color: str, amount: float = 0.2) -> str:
+    n = int(color[1:], 16)
+    return "#" + "".join(f"{round(c + (255 - c) * amount):02X}" for c in ((n >> 16) & 255, (n >> 8) & 255, n & 255))
+
+
+def theme_css(settings) -> str:
+    """:root-Regel mit den Farben des aufgelösten Themes, sonst leer (neutral aus index.html).
+    shortcut: hoher Kontrast nimmt nur die hellen Textstufen, nicht die aufgehellten Linien des HUD."""
+    a = settings.get("appearance") if isinstance(settings, dict) else None
+    theme = a.get("theme") if isinstance(a, dict) else None
+    preset = a.get("preset") if isinstance(a, dict) and a.get("preset") else "titanium"
+    if not isinstance(theme, dict) or theme.get("for") != preset or not isinstance(theme.get("tokens"), dict):
+        return ""
+    tokens = theme["tokens"]
+    level = (tokens.get("text") or {}).get("high" if a.get("contrast") == "high" else "normal")
+    if not isinstance(level, dict):
+        return ""
+    pairs = [(tokens.get(k), v) for k, v in _TOKEN_VARS.items()] + [(level.get(k), v) for k, v in _TEXT_VARS.items()]
+    if not all(isinstance(value, str) and _HEX.fullmatch(value) for value, _ in pairs):
+        return ""
+    out = {name: value for value, name in pairs}
+    accent = a.get("accent")
+    if isinstance(accent, str) and _HEX.fullmatch(accent):
+        out["--accent"] = accent.upper()
+    out["--accent-hi"] = _lighten(out["--accent"])
+    v1 = theme.get("vars") if isinstance(theme.get("vars"), dict) else {}
+    out.update({k: v1[k] for k in _V1_VARS if isinstance(v1.get(k), str) and _V1_COLOR.fullmatch(v1[k])})
+    return ":root{" + "".join(f"{k}:{v};" for k, v in out.items()) + "}\n"
 
 
 class ChatMessage(BaseModel):
@@ -351,6 +392,11 @@ def create_app(core, port: int = 8080) -> FastAPI:
     @app.get("/")
     async def index():
         return FileResponse(STATIC_DIR / "index.html")
+
+    # nur Farben, keine Daten: ohne Anmeldung, damit auch der PIN-Bildschirm im Theme erscheint
+    @app.get("/theme.css")
+    async def get_theme_css():
+        return Response(content=theme_css(core.settings), media_type="text/css", headers={"Cache-Control": "no-cache"})
 
     # Statische Dateien (app.js, manifest.json, Service Worker, Icons) —
     # NACH den API-Routen gemounted, sonst würde /api/* als Dateipfad

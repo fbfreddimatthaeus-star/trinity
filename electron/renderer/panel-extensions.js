@@ -12,15 +12,13 @@
 //   (Regel ④); „Aktivieren …“ schickt den gezeigten Fingerabdruck mit, die Rückfrage stellt der Server mit Nonce
 //   (Marketplace 4b) — das Backend aktiviert nur genau diesen Stand (`extension_activate`). Dazu Deaktivieren,
 //   Löschen (Papierkorb, auf Wunsch mit Daten), Vorversion wiederherstellen und Pakete aus extensions/.inbox installieren.
-// - Die Farben einer aktiven Aussehen-Erweiterung wendet dieses Skript an, auch wenn das Panel zu ist
-//   (`theme_vars`, nur erlaubte Variablen und Hex-Farben — das Backend prüft dasselbe).
+// - Farben eines Theme-Moduls wendet seit Marketplace 5a appearance.js in allen Fenstern an (`appearance.theme`, vom
+//   Module Manager geschrieben), nicht mehr dieses Skript.
 (() => {
   const P = window.TrinityPanels;
   if (!P) return;
   const { h, clear } = P;
 
-  const THEME_VARS = ["--bg", "--surface", "--surface-2", "--border", "--text", "--text-muted", "--accent", "--active"];
-  const HEX_COLOR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
   const STATUS = {
     active: ["aktiv", "on"],
     off: ["aus", "off"],
@@ -37,16 +35,6 @@
 
   let refs = null;
   let last = null;
-
-  function applyTheme(vars) {
-    // die Farbvariablen hängen an #panel (index.html), nicht an :root — dort überschreiben
-    const root = document.getElementById("panel") || document.documentElement;
-    for (const name of THEME_VARS) {
-      const value = vars && vars[name];
-      if (typeof value === "string" && HEX_COLOR.test(value)) root.style.setProperty(name, value);
-      else root.style.removeProperty(name);
-    }
-  }
 
   function line(label, values) {
     const text = values && values.length ? values.join(", ") : "keine";
@@ -152,7 +140,6 @@
       if (data.type === "extensions_info") {
         last = { enabled: !!data.enabled, items: Array.isArray(data.items) ? data.items : [], folder: String(data.folder || ""),
           packages: Array.isArray(data.packages) ? data.packages.filter((n) => typeof n === "string") : [] };
-        applyTheme(data.theme_vars || {});
         window.TrinityLayout?.apply(document, data.layout || {});    // D.6 Stufe 2: Layout an festen Stellen
         render(ctx);
       } else if (data.type === "extension_result" && refs) {

@@ -229,8 +229,10 @@ describe("Stufe 5 — Shell und Dashboard im selben Design", () => {
     dashboard: fs.readFileSync(path.join(ROOT, "..", "backend", "dashboard", "static", "index.html"), "utf-8"),
   };
   for (const [name, src] of Object.entries(windows)) {
-    it(`${name}: Nocturne-Tokens, Inter, kein Cyan und kein Kupfer als Standard, keine alten Schriften`, () => {
-      assert.match(src, /--accent:\s?#9184D9;/i);
+    it(`${name}: Nocturne-Tokens (Dashboard: neutral plus /theme.css), Inter, kein Cyan und kein Kupfer fest, keine alten Schriften`, () => {
+      // Marketplace 5a: das Dashboard holt die Theme-Farben vom Server (theme_css), fest steht nur das neutrale Fallback
+      if (name === "dashboard") assert.match(src, /--accent:\s?#A0A0A0;[\s\S]*<link href="\/theme\.css" rel="stylesheet" \/>/i);
+      else assert.match(src, /--accent:\s?#9184D9;/i);
       assert.match(src, /Inter/);
       const code = withoutComments(src);
       assert.ok(!/#00d4ff|0,\s*212,\s*255|#050a0e|#C68D61|#10100F/i.test(code), "alte Farbe gefunden");
