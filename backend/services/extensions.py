@@ -34,13 +34,17 @@ import json
 import logging
 import os
 import re
+import secrets
 import shutil
 import stat
+import time
+import zipfile
+import zlib
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from backend.services import config, module_resolver, prompt_guard
+from backend.services import config, module_resolver, policy_engine, prompt_guard
 from backend.services import extension_points as points
 
 logger = logging.getLogger(__name__)
@@ -48,6 +52,24 @@ logger = logging.getLogger(__name__)
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 EXTENSIONS_DIR = PROJECT_ROOT / "extensions"
 TRASH_DIRNAME = ".trash"
+# Lifecycle (ADR 0005 §6, Marketplace §7, Schritt 4b): Ordner mit Punkt lädt scan() nie
+MODULE_DATA_DIR = PROJECT_ROOT / "module_data"       # module_data/<id>/ — Daten eines Moduls, nie im Paket
+INBOX_DIRNAME = ".inbox"                             # hier legt der Nutzer Pakete <id>-<version>.zip ab
+QUARANTINE_DIRNAME = ".quarantine"                   # entpackt und geprüft, noch nicht bestätigt
+STAGING_DIRNAME = ".staging"                         # bestätigt, Smoke-Test läuft
+PREVIOUS_DIRNAME = ".previous"                       # Vorversionen für den Rollback: <id>-<zeit>/<id>/
+PREVIOUS_KEEP = 2
+QUARANTINE_TTL_SECONDS = 600
+# ADR 0008 §6: Grenzen eines Pakets (deklarativ); Code-Module (5 MB) kommen mit dem Extension Host (Schritt 7)
+MAX_ZIP_BYTES = 2_000_000
+MAX_UNPACKED_BYTES = 1_000_000
+MAX_ZIP_ENTRIES = 200
+MAX_RATIO = 100
+_RESERVED_NAMES = frozenset({"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)),
+                             *(f"lpt{i}" for i in range(1, 10))})
+_ANY_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
+_TOKEN_RE = re.compile(r"^[0-9a-f]{32}$")
+_STAMP_RE = re.compile(r"^\d{8}-\d{6}(?:-\d+)?$")
 
 CONTENT_FILES = {"theme": "theme.json", "behavior": "profile.md", "skill": "skill.json", "layout": "layout.json"}
 TYPE_LABELS = {"theme": "Aussehen", "behavior": "Verhalten", "skill": "Skill", "layout": "Layout", "module": "Modul"}
@@ -713,6 +735,197 @@ def content_preview(ext: Extension) -> list[str]:
     return _skill_lines(content)
 
 
+# ---------------------------------------------------------------- Pakete (ADR 0008 §6, Schritt 4b)
+def _safe(text: str) -> str:
+    """Pfad aus einem fremden Archiv für eine Meldung: ohne Steuerzeichen, kurz."""
+    return _ANY_CONTROL_RE.sub("?", text)[:80]
+
+
+def _zip_name_error(name: str) -> str | None:
+    """Prüft den Rohnamen (orig_filename) eines Zip-Eintrags — zipfile schreibt \\ unter Windows sonst still um."""
+    if not name or len(name) > 255:
+        return "leerer oder zu langer Pfad"
+    if "\\" in name or ":" in name or name.startswith("/") or _ANY_CONTROL_RE.search(name):
+        return "Pfad mit \\, :, / am Anfang oder Steuerzeichen"
+    path = name[:-1] if name.endswith("/") else name
+    for part in path.split("/"):
+        if part in ("", ".", ".."):
+            return "Pfad mit leerem Teil, . oder .."
+        if part[-1] in ". ":
+            return "Pfadteil endet auf Punkt oder Leerzeichen"
+        if part.split(".", 1)[0].lower() in _RESERVED_NAMES:
+            return "reservierter Windows-Name"
+    if not PACKAGE_PATH_RE.match(path):
+        return "Pfad mit unerlaubten Zeichen"
+    return None
+
+
+def read_package(zip_path: Path, errors: list[str]) -> tuple[dict, dict[str, bytes]] | None:
+    """Prüft ein Paket `<id>-<version>.zip` vollständig im Speicher, bevor etwas auf die Platte kommt:
+    Pfade, Dateiarten, Größen, Verhältnis, Doppelte, Manifest v2 und SBOM. (Manifest, {Pfad: Inhalt}) oder None."""
+    try:
+        if _is_link(zip_path) or not zip_path.is_file():
+            errors.append("Paket ist keine normale Datei")
+            return None
+        if zip_path.stat().st_size > MAX_ZIP_BYTES:
+            errors.append(f"Paket ist größer als {MAX_ZIP_BYTES // 1_000_000} MB")
+            return None
+        data: dict[str, bytes] = {}
+        with zipfile.ZipFile(zip_path) as zf:
+            infos = zf.infolist()
+            if len(infos) > MAX_ZIP_ENTRIES:
+                errors.append(f"Paket hat mehr als {MAX_ZIP_ENTRIES} Einträge")
+                return None
+            seen: dict[str, bool] = {}            # casefold-Pfad -> ist Ordner
+            total = 0
+            for info in infos:
+                name = info.orig_filename
+                problem = _zip_name_error(name)
+                if problem:
+                    errors.append(f"„{_safe(name)}“: {problem}")
+                    return None
+                is_dir = name.endswith("/")
+                mode = (info.external_attr >> 16) & 0o170000
+                if mode not in (0, stat.S_IFDIR if is_dir else stat.S_IFREG) or info.external_attr & 0x400:
+                    errors.append(f"„{_safe(name)}“ ist keine normale Datei (Verknüpfung oder Gerät)")
+                    return None
+                if info.flag_bits & 0x1:
+                    errors.append(f"„{_safe(name)}“ ist verschlüsselt")
+                    return None
+                if info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                    errors.append(f"„{_safe(name)}“ nutzt ein unbekanntes Packverfahren")
+                    return None
+                key = (name[:-1] if is_dir else name).casefold()
+                if key in seen:
+                    errors.append(f"„{_safe(name)}“ ist doppelt (Groß-/Kleinschreibung zählt nicht)")
+                    return None
+                seen[key] = is_dir
+                if is_dir:
+                    continue
+                total += info.file_size
+                if info.file_size > MAX_FILE_BYTES or total > MAX_UNPACKED_BYTES:
+                    errors.append(f"„{_safe(name)}“ oder das ganze Paket ist zu groß")
+                    return None
+                if info.file_size > MAX_RATIO * max(info.compress_size, 1):
+                    errors.append(f"„{_safe(name)}“ ist verdächtig stark gepackt (mehr als {MAX_RATIO}:1)")
+                    return None
+            for key in seen:
+                parts = key.split("/")
+                if any(seen.get("/".join(parts[:i])) is False for i in range(1, len(parts))):
+                    errors.append(f"„{_safe(key)}“ liegt unter einer Datei gleichen Namens")
+                    return None
+            for info in infos:
+                if info.orig_filename.endswith("/"):
+                    continue
+                with zf.open(info) as handle:
+                    blob = handle.read(info.file_size + 1)
+                if len(blob) != info.file_size:
+                    errors.append(f"„{_safe(info.orig_filename)}“: Größe passt nicht zum Verzeichnis")
+                    return None
+                data[info.orig_filename] = blob
+    except (zipfile.BadZipFile, zlib.error, RuntimeError, NotImplementedError, EOFError, ValueError, OSError):
+        errors.append("Paket ist kein gültiges Zip-Archiv")
+        return None
+
+    try:
+        manifest = json.loads(data["manifest.json"].decode("utf-8"))
+    except (KeyError, UnicodeDecodeError, json.JSONDecodeError):
+        errors.append("manifest.json fehlt im Paket oder ist kein JSON")
+        return None
+    if not isinstance(manifest, dict) or manifest.get("manifestVersion") != 2:
+        errors.append("Pakete brauchen Manifest v2")
+        return None
+    ext_id, version = manifest.get("id"), manifest.get("version")
+    if not (isinstance(ext_id, str) and points.MODULE_ID_RE.match(ext_id) and len(ext_id) <= points.MODULE_ID_MAX
+            and isinstance(version, str) and SEMVER_RE.match(version)):
+        errors.append("„id“ oder „version“ im Manifest ist ungültig")
+        return None
+    if zip_path.name != f"{ext_id}-{version}.zip":
+        errors.append(f"Paket muss {ext_id}-{version}.zip heißen")
+        return None
+    try:
+        sbom = json.loads(data["sbom.json"].decode("utf-8"))
+    except (KeyError, UnicodeDecodeError, json.JSONDecodeError):
+        sbom = None
+    if not isinstance(sbom, dict) or sbom.get("bomFormat") != "CycloneDX":
+        errors.append("sbom.json (CycloneDX) fehlt im Paket")
+        return None
+    return manifest, data
+
+
+def _write_tree(target: Path, data: dict[str, bytes]) -> None:
+    """Schreibt geprüfte Paketdateien; jede Datei neu (x), jede bleibt unter `target`."""
+    root = target.resolve()
+    for rel, blob in data.items():
+        path = target.joinpath(*rel.split("/"))
+        if not path.resolve().is_relative_to(root):
+            raise ValueError(rel)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "xb") as handle:
+            handle.write(blob)
+
+
+def _stamped(base: Path, prefix: str) -> Path:
+    """Freier Pfad base/<prefix>-JJJJMMTT-HHMMSS[-n]; base wird angelegt."""
+    base.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    path, n = base / f"{prefix}-{stamp}", 1
+    while path.exists():
+        n += 1
+        path = base / f"{prefix}-{stamp}-{n}"
+    return path
+
+
+def _remove_tree(path: Path) -> None:
+    if path.exists() and not _is_link(path):
+        shutil.rmtree(path, ignore_errors=True)
+
+
+def _clean_stale(base: Path, max_age: float = QUARANTINE_TTL_SECONDS) -> None:
+    """Abgelaufene Quarantäne/Staging-Reste entfernen (ein Angebot gilt 120 s, ein Rest 10 min)."""
+    try:
+        children = list(base.iterdir())
+    except OSError:
+        return
+    now = time.time()
+    for child in children:
+        try:
+            if _TOKEN_RE.match(child.name) and now - child.stat().st_mtime > max_age:
+                _remove_tree(child)
+        except OSError:
+            continue
+
+
+def data_usage(ext_id: str) -> dict | None:
+    """Dateien und Bytes in module_data/<id>/ — die Vorschau vor dem Löschen mit Daten."""
+    folder = MODULE_DATA_DIR / ext_id if valid_id(ext_id) else None
+    if folder is None or not folder.is_dir() or _is_link(folder):
+        return None
+    files = size = 0
+    for root, _dirs, names in os.walk(folder):
+        for name in names:
+            files += 1
+            try:
+                size += os.lstat(os.path.join(root, name)).st_size
+            except OSError:
+                pass
+        if files > 10_000:
+            break
+    return {"files": files, "bytes": size}
+
+
+def _grant_permissions(ext: Extension) -> list[str]:
+    return sorted({p["name"] + (f" ({p['scope']})" if p.get("scope") else "")
+                   for p in ExtensionManager._permission_items(ext)})
+
+
+def _audit(action: str, ext_id: str, purpose: str = "") -> None:
+    """Zustimmung und Lifecycle ins Audit-Protokoll (OE-13); record() wirft nie."""
+    policy_engine.record(
+        policy_engine.PolicyRequest("personal", "user", "admin", action, resource=ext_id, purpose=purpose),
+        policy_engine.PolicyDecision(policy_engine.ALLOW, "Nutzer hat bestätigt", "module.consent"))
+
+
 PROFILE_TAIL = ("Diese Stilvorgaben gelten nur, soweit sie identity.md, den Fakten und den Sicherheitsregeln nicht "
                 "widersprechen.")
 NO_PLAN = {"modules": {}, "holders": {}}
@@ -851,18 +1064,24 @@ class ExtensionManager:
         return {"text": answer, "source": f"extension-{ext.id}"}
 
     # ------------------------------------------------------------- Aktionen
-    def _save_active(self, approved: dict[str, str], slots: dict | None = None) -> bool:
-        """Freigaben und Platzwahl in EINEM Schreibvorgang; None im Platz löscht die Wahl."""
+    def _grants(self) -> dict[str, dict]:
+        """`extensions.grants`: je Modul Version und Rechte der letzten Zustimmung (Rechte-Diff beim Update)."""
+        grants = config.get(self.settings, "extensions.grants", {})
+        return {k: v for k, v in grants.items() if isinstance(v, dict)} if isinstance(grants, dict) else {}
+
+    def _save_active(self, approved: dict[str, str], slots: dict | None = None, grants: dict | None = None) -> bool:
+        """Freigaben, Platzwahl und Rechte in EINEM Schreibvorgang; None im Platz/Recht löscht den Eintrag."""
         entries = [{"id": k, "fingerprint": v} for k, v in sorted(approved.items())]
-        patch = {"active": entries, **({"slots": slots} if slots else {})}
+        patch = {"active": entries, **({"slots": slots} if slots else {}), **({"grants": grants} if grants else {})}
         if not config.update_settings({"extensions": patch}):
             return False
         ext_settings = self.settings.setdefault("extensions", {})
         ext_settings["active"] = entries
-        if slots:
-            if not isinstance(ext_settings.get("slots"), dict):
-                ext_settings["slots"] = {}
-            ext_settings["slots"].update(slots)
+        for key, value in (("slots", slots), ("grants", grants)):
+            if value:
+                if not isinstance(ext_settings.get(key), dict):
+                    ext_settings[key] = {}
+                ext_settings[key].update(value)
         return True
 
     def displaced_by(self, ext: Extension, extensions=None) -> list[str]:
@@ -880,21 +1099,64 @@ class ExtensionManager:
     def _dependents(self, extensions, approved: dict, ext_id: str) -> list[str]:
         return [e.name for e in extensions if e.id in approved and any(d == ext_id for d, _ in e.requires)]
 
-    def activate(self, ext_id: str, fingerprint: str, choose: bool = False) -> tuple[bool, str]:
+    def activate(self, ext_id: str, fingerprint: str, choose: bool = False,
+                 expect_paused: list[str] | None = None) -> tuple[bool, str]:
         """`choose=True` heißt: der Nutzer hat „Stattdessen verwenden“ gewählt — das Modul übernimmt die belegten
-        Plätze, die bisherigen Halter ruhen (bleiben freigegeben). Ohne Wahl wird nichts verdrängt."""
+        Plätze, die bisherigen Halter ruhen (bleiben freigegeben). Ohne Wahl wird nichts verdrängt.
+        `expect_paused`: die IDs, die das bestätigte Angebot als ruhend genannt hat — sonst neu bestätigen."""
+        error, plan = self._activation_plan(ext_id, fingerprint, choose)
+        if error:
+            return False, error
+        ext, paused = plan["ext"], plan["paused"]
+        if expect_paused is not None and sorted(expect_paused) != [mid for mid, _ in paused]:
+            return False, "Die Lage hat sich geändert — bitte noch einmal aktivieren."
+        grant = {"version": ext.version, "permissions": _grant_permissions(ext),
+                 "granted_at": datetime.now().isoformat(timespec="seconds")}
+        if not self._save_active(plan["approved"], plan["chosen"] or None, {ext.id: grant}):
+            return False, "Konnte die Freigabe nicht speichern (settings.json)."
+        _audit("module.activate", ext.id, f"{ext.version}; Rechte: {', '.join(grant['permissions']) or 'keine'}")
+        message = f"„{ext.name}“ ist aktiv."
+        if paused:
+            message += (f" Es ruhen: {', '.join(n for _, n in paused)} — sie bleiben freigegeben und lassen sich "
+                        "zurückholen.")
+        return True, message
+
+    def activation_offer(self, ext_id: str, fingerprint: str, choose: bool = False) -> str | tuple[str, dict]:
+        """Text für die Zustimmung zu den Berechtigungen (Marketplace §7), getrennt von der Installation.
+        (Text, {"paused": [...]}) oder ein Fehlertext."""
+        error, plan = self._activation_plan(ext_id, fingerprint, choose)
+        if error:
+            return error
+        ext, paused = plan["ext"], plan["paused"]
+        if plan["was_live"] and self._approved().get(ext.id) == ext.fingerprint and not plan["chosen"]:
+            return f"„{ext.name}“ ist schon aktiv."
+        rights = "; ".join(p["name"] + (f" ({p['scope']})" if p.get("scope") else "")
+                           + (f": {p['purpose']}" if p.get("purpose") else "")
+                           for p in self._permission_items(ext)) or "keine"
+        text = f"„{ext.name}“ {ext.version} aktivieren? Rechte: {rights}."
+        grant = self._grants().get(ext.id)
+        if grant and isinstance(grant.get("permissions"), list):
+            new = sorted(set(_grant_permissions(ext)) - set(grant["permissions"]))
+            if new:
+                text += f" Neu gegenüber der letzten Freigabe ({grant.get('version', '?')}): {', '.join(new)}."
+        if paused:
+            text += f" Dann ruhen: {', '.join(n for _, n in paused)} — sie bleiben freigegeben."
+        return text, {"paused": [mid for mid, _ in paused]}
+
+    def _activation_plan(self, ext_id: str, fingerprint: str, choose: bool) -> tuple[str | None, dict]:
+        """Gemeinsame Prüfung für Angebot und Ausführung: (Fehlertext, {}) oder (None, Plan)."""
         if not self.enabled:
-            return False, "Erweiterungen sind abgeschaltet (extensions.enabled)."
+            return "Erweiterungen sind abgeschaltet (extensions.enabled).", {}
         extensions = self.scan()
         names = {e.id: e.name for e in extensions}
         ext = next((e for e in extensions if e.id == ext_id), None)
         if ext is None:
-            return False, "Diese Erweiterung gibt es nicht."
+            return "Diese Erweiterung gibt es nicht.", {}
         if not ext.valid:
-            return False, f"„{ext.name}“ ist ungültig: {'; '.join(ext.errors)}"
+            return f"„{ext.name}“ ist ungültig: {'; '.join(ext.errors)}", {}
         if fingerprint != ext.fingerprint:
-            # Regel ④: freigegeben wird genau der Stand, den der Nutzer gesehen hat
-            return False, f"„{ext.name}“ hat sich seit der Anzeige geändert — bitte die Details neu ansehen."
+            # freigegeben wird genau der Stand, den der Nutzer gesehen hat
+            return f"„{ext.name}“ hat sich seit der Anzeige geändert — bitte die Details neu ansehen.", {}
         approved, slots = self._approved(), self._slots()
         before = self._live_ids(self.plan(extensions, approved, slots))
         approved[ext.id] = ext.fingerprint
@@ -903,27 +1165,24 @@ class ExtensionManager:
         if entry["status"] == "missing_dependency":
             dep = entry.get("dependency", "")
             rng = next((r for d, r in ext.requires if d == dep), "*")
-            return False, (f"„{ext.name}“ braucht zuerst die aktive Erweiterung „{dep}“"
-                           + ("" if rng == "*" else f" in Version {rng}") + ".")
+            return (f"„{ext.name}“ braucht zuerst die aktive Erweiterung „{dep}“"
+                    + ("" if rng == "*" else f" in Version {rng}") + "."), {}
         chosen = {}
         if entry["collisions"]:
             if not choose:
-                return False, f"„{ext.name}“: {entry['reason']}. Mit „Stattdessen verwenden“ übernimmt sie den Platz."
+                return f"„{ext.name}“: {entry['reason']}. Mit „Stattdessen verwenden“ übernimmt sie den Platz.", {}
             chosen = {key: ext.id for key in entry["collisions"]}
             plan = self.plan(extensions, approved, {**slots, **chosen})
             entry = plan["modules"][ext.id]
         if entry["status"] != "active":
-            return False, f"„{ext.name}“ kann nicht wirken: {entry['reason'] or entry['status']}."
-        paused = sorted(names.get(mid, mid) for mid in before - self._live_ids(plan) - {ext.id})
+            return f"„{ext.name}“ kann nicht wirken: {entry['reason'] or entry['status']}.", {}
+        paused = sorted(((mid, names.get(mid, mid)) for mid in before - self._live_ids(plan) - {ext.id}),
+                        key=lambda p: p[0])
         if paused and not choose:
-            return False, (f"„{ext.name}“ würde {', '.join(paused)} pausieren. Mit „Stattdessen verwenden“ "
-                           "bestätigen.")
-        if not self._save_active(approved, chosen or None):
-            return False, "Konnte die Freigabe nicht speichern (settings.json)."
-        message = f"„{ext.name}“ ist aktiv."
-        if paused:
-            message += f" Es ruhen: {', '.join(paused)} — sie bleiben freigegeben und lassen sich zurückholen."
-        return True, message
+            return (f"„{ext.name}“ würde {', '.join(n for _, n in paused)} pausieren. Mit „Stattdessen verwenden“ "
+                    "bestätigen."), {}
+        return None, {"ext": ext, "approved": approved, "chosen": chosen, "paused": paused,
+                      "was_live": ext.id in before}
 
     def deactivate(self, ext_id: str) -> tuple[bool, str]:
         approved = self._approved()
@@ -935,8 +1194,9 @@ class ExtensionManager:
         dependents = self._dependents(extensions, approved, ext_id)
         approved.pop(ext_id)
         cleared = {k: None for k, v in slots.items() if v == ext_id}
-        if not self._save_active(approved, cleared or None):
+        if not self._save_active(approved, cleared or None, {ext_id: None}):   # Rechte widerrufen
             return False, "Konnte die Änderung nicht speichern (settings.json)."
+        _audit("module.deactivate", ext_id)
         note = f" Ohne sie ruhen auch: {', '.join(dependents)}." if dependents else ""
         back = sorted(e.name for e in extensions
                       if e.id in self._live_ids(self.plan(extensions)) - before - {ext_id})
@@ -944,7 +1204,9 @@ class ExtensionManager:
             note += f" Wieder aktiv: {', '.join(back)}."
         return True, "Erweiterung ausgeschaltet." + note
 
-    def delete(self, ext_id: str) -> tuple[bool, str]:
+    def delete(self, ext_id: str, with_data: bool = False) -> tuple[bool, str]:
+        """Deinstallieren (Marketplace §7): Freigabe und Rechte widerrufen, Modul und Vorversionen in den Papierkorb,
+        `module_data/<id>/` nur mit `with_data` (das Panel zeigt vorher Dateien und Größe)."""
         if not valid_id(ext_id):
             return False, "Diese Erweiterung gibt es nicht."
         folder = EXTENSIONS_DIR / ext_id
@@ -955,18 +1217,254 @@ class ExtensionManager:
         if dependents:
             return False, f"Wird noch gebraucht von: {', '.join(dependents)}. Diese zuerst ausschalten."
         cleared = {k: None for k, v in self._slots().items() if v == ext_id}
-        if ext_id in approved or cleared:
+        granted = ext_id in self._grants()
+        if ext_id in approved or cleared or granted:
             approved.pop(ext_id, None)
-            if not self._save_active(approved, cleared or None):
+            if not self._save_active(approved, cleared or None, {ext_id: None} if granted else None):
                 return False, "Konnte die Änderung nicht speichern (settings.json)."
-        trash = EXTENSIONS_DIR / TRASH_DIRNAME / f"{ext_id}-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
+        trash_dir = EXTENSIONS_DIR / TRASH_DIRNAME
+        trash = _stamped(trash_dir, ext_id)
         try:
-            trash.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(folder), str(trash))
         except OSError as exc:
             logger.warning("Erweiterung %s konnte nicht in den Papierkorb: %s", ext_id, exc)
             return False, "Konnte die Erweiterung nicht in den Papierkorb verschieben."
-        return True, f"In den Papierkorb verschoben ({TRASH_DIRNAME}/{trash.name})."
+        for old in self._previous_versions(ext_id):
+            try:
+                shutil.move(str(old), str(_stamped(trash_dir, f"{ext_id}-vorversion")))
+            except OSError as exc:
+                logger.warning("Vorversion %s konnte nicht in den Papierkorb: %s", old.name, exc)
+        message = f"In den Papierkorb verschoben ({TRASH_DIRNAME}/{trash.name})."
+        moved = False
+        if with_data and data_usage(ext_id):
+            data_trash = _stamped(trash_dir, f"{ext_id}-daten")
+            try:
+                shutil.move(str(MODULE_DATA_DIR / ext_id), str(data_trash))
+                moved = True
+                message += f" Die Daten liegen in {TRASH_DIRNAME}/{data_trash.name}."
+            except OSError as exc:
+                logger.warning("Daten von %s konnten nicht in den Papierkorb: %s", ext_id, exc)
+                message += " Die Daten konnten nicht verschoben werden, sie liegen noch in module_data."
+        _audit("module.uninstall", ext_id, "mit Daten" if moved else "")
+        return True, message
+
+    # -------------------------------------------- Installation und Rollback (Marketplace §7)
+    def packages(self) -> list[str]:
+        """Pakete `<id>-<version>.zip` im Eingang `extensions/.inbox/` — die Quelle bis zum Katalog (Schritte 8/10)."""
+        inbox = EXTENSIONS_DIR / INBOX_DIRNAME
+        try:
+            if _is_link(inbox):
+                return []
+            names = sorted(p.name for p in inbox.iterdir()
+                           if p.suffix.lower() == ".zip" and not _is_link(p) and p.is_file())
+        except OSError:
+            return []
+        return names[:50]
+
+    def check_package(self, file_name: str) -> str | tuple[str, dict]:
+        """Installation, Teil 1: Paket prüfen, in die Quarantäne entpacken, Plan nennen. Installiert wird erst nach
+        der Bestätigung (install_package). (Text, {"token", "fingerprint"}) oder ein Fehlertext."""
+        if not self.enabled:
+            return "Erweiterungen sind abgeschaltet (extensions.enabled)."
+        if not isinstance(file_name, str) or file_name not in self.packages():
+            return "Dieses Paket liegt nicht im Eingang."
+        quarantine = EXTENSIONS_DIR / QUARANTINE_DIRNAME
+        _clean_stale(quarantine)
+        _clean_stale(EXTENSIONS_DIR / STAGING_DIRNAME)
+        errors: list[str] = []
+        package = read_package(EXTENSIONS_DIR / INBOX_DIRNAME / file_name, errors)
+        if package is None:
+            return f"Paket abgelehnt: {'; '.join(errors)}"
+        manifest, data = package
+        token = secrets.token_hex(16)
+        holder = quarantine / token
+        try:
+            _write_tree(holder / manifest["id"], data)
+        except (OSError, ValueError) as exc:
+            _remove_tree(holder)
+            logger.warning("Paket %s: Quarantäne fehlgeschlagen: %s", _safe(file_name), exc)
+            return "Das Paket konnte nicht in die Quarantäne entpackt werden."
+        ext = load_extension(holder / manifest["id"])
+        if not ext.valid:
+            _remove_tree(holder)
+            return f"Paket abgelehnt: {'; '.join(ext.errors)}"
+        extensions = self.scan()
+        current = next((e for e in extensions if e.id == ext.id), None)
+        if current is not None and current.fingerprint == ext.fingerprint:
+            _remove_tree(holder)
+            return "Genau dieser Stand ist schon installiert."
+        text = f"„{ext.name}“ {ext.version} von {ext.publisher} installieren?"
+        if current is not None:
+            older = module_resolver.parse_version(ext.version) < module_resolver.parse_version(current.version)
+            text += (f" Ersetzt Version {current.version}" + (" (Downgrade)" if older else "")
+                     + ", die als Vorversion erhalten bleibt.")
+            if current.id in self._approved():
+                text += " Bis du die neue Version freigibst, ist das Modul aus."
+        installed = {e.id: e.version for e in extensions}
+        missing = [d + ("" if rng == "*" else f" {rng}") for d, rng in ext.requires
+                   if d not in installed or not module_resolver.satisfies(installed[d], rng)]
+        if missing:
+            text += f" Braucht noch: {', '.join(missing)}."
+        displaced = self.displaced_by(ext, extensions)
+        if displaced:
+            text += f" Belegt einen Platz von {', '.join(displaced)} — beim Aktivieren entscheidest du."
+        text += " Es bleibt aus, bis du es aktivierst; die Rechte bestätigst du dann einzeln."
+        return text, {"token": token, "fingerprint": ext.fingerprint}
+
+    def install_package(self, token: str, fingerprint: str) -> tuple[bool, str]:
+        """Installation, Teil 2 (bestätigt): Staging, Smoke-Test, Registrierung. Die bisherige Version wird
+        Vorversion (Rollback). Das Modul bleibt aus — die Freigabe der Rechte ist eine eigene Zustimmung."""
+        if not self.enabled:
+            return False, "Erweiterungen sind abgeschaltet (extensions.enabled)."
+        expired = "Die Prüfung ist abgelaufen — bitte das Paket noch einmal prüfen."
+        if not isinstance(token, str) or not _TOKEN_RE.match(token):
+            return False, expired
+        holder = EXTENSIONS_DIR / QUARANTINE_DIRNAME / token
+        try:
+            inner = list(holder.iterdir())
+        except OSError:
+            return False, expired
+        if len(inner) != 1 or _is_link(inner[0]) or not inner[0].is_dir() or not valid_id(inner[0].name):
+            _remove_tree(holder)
+            return False, expired
+        ext = load_extension(inner[0])
+        if not ext.valid or ext.fingerprint != fingerprint:
+            _remove_tree(holder)
+            return False, "Das Paket hat sich seit der Prüfung geändert — bitte noch einmal prüfen."
+        staging = EXTENSIONS_DIR / STAGING_DIRNAME / token
+        staged = staging / ext.id
+        try:
+            staging.mkdir(parents=True)
+            os.replace(inner[0], staged)
+        except OSError as exc:
+            logger.warning("Modul %s: Staging fehlgeschlagen: %s", ext.id, exc)
+            _remove_tree(holder)
+            _remove_tree(staging)
+            return False, "Konnte das Paket nicht bereitstellen."
+        _remove_tree(holder)
+        # Smoke-Test: am neuen Ort gleicher Stand, und der Resolver kann das Modul neben den anderen einordnen
+        check = load_extension(staged)
+        others = [e for e in self.scan() if e.id != ext.id]
+        status = self.plan(others + [check])["modules"].get(check.id, {}).get("status")
+        if not check.valid or check.fingerprint != fingerprint or status in (None, "invalid"):
+            _remove_tree(staging)
+            return False, "Smoke-Test fehlgeschlagen — nichts wurde installiert."
+        target = EXTENSIONS_DIR / ext.id
+        # _is_link meldet einen fehlenden Pfad als Verknüpfung (fail closed) — darum erst nach lexists fragen
+        if os.path.lexists(target) and (_is_link(target) or not target.is_dir()):
+            _remove_tree(staging)
+            return False, "Am Zielort liegt keine normale Erweiterung — nichts wurde installiert."
+        old = load_extension(target) if target.exists() else None
+        previous = None
+        try:
+            if old is not None:
+                previous = _stamped(EXTENSIONS_DIR / PREVIOUS_DIRNAME, ext.id)
+                previous.mkdir()
+                os.replace(target, previous / ext.id)
+            os.replace(staged, target)
+        except OSError as exc:
+            logger.warning("Modul %s: Registrierung fehlgeschlagen: %s", ext.id, exc)
+            if previous is not None and (previous / ext.id).is_dir() and not target.exists():
+                try:
+                    os.replace(previous / ext.id, target)
+                    previous.rmdir()
+                except OSError as exc2:
+                    logger.error("Modul %s: alter Stand liegt in %s: %s", ext.id, previous, exc2)
+            _remove_tree(staging)
+            return False, "Konnte das Modul nicht registrieren — der bisherige Stand bleibt."
+        _remove_tree(staging)
+        self._prune_previous(ext.id)
+        _audit("module.install", ext.id, f"{ext.version} {fingerprint[:12]}")
+        message = f"„{ext.name}“ {ext.version} ist installiert und aus. Zum Einschalten aktivieren und die Rechte bestätigen."
+        if old is not None:
+            message += f" Version {old.version} liegt als Vorversion bereit."
+        return True, message
+
+    @staticmethod
+    def _previous_versions(ext_id: str) -> list[Path]:
+        """Vorversionen `.previous/<id>-<zeit>/<id>/`, neueste zuerst."""
+        base = EXTENSIONS_DIR / PREVIOUS_DIRNAME
+        try:
+            children = list(base.iterdir()) if valid_id(ext_id) and not _is_link(base) else []
+        except OSError:
+            return []
+        found = []
+        for path in children:
+            stamp = path.name[len(ext_id) + 1:] if path.name.startswith(ext_id + "-") else ""
+            if _STAMP_RE.match(stamp) and not _is_link(path) and (path / ext_id).is_dir() \
+                    and not _is_link(path / ext_id):
+                found.append((stamp[:15], int(stamp[16:] or 1), path))
+        return [path for *_, path in sorted(found, reverse=True)]
+
+    def _previous_version(self, ext_id: str) -> str:
+        """Version der neuesten gültigen Vorversion oder "" — das Panel bietet dann den Rollback an."""
+        versions = self._previous_versions(ext_id)
+        prev = load_extension(versions[0] / ext_id) if versions else None
+        return prev.version if prev is not None and prev.valid else ""
+
+    def _prune_previous(self, ext_id: str) -> None:
+        for old in self._previous_versions(ext_id)[PREVIOUS_KEEP:]:
+            try:
+                shutil.move(str(old), str(_stamped(EXTENSIONS_DIR / TRASH_DIRNAME, f"{ext_id}-vorversion")))
+            except OSError as exc:
+                logger.warning("Alte Vorversion %s bleibt liegen: %s", old.name, exc)
+
+    def rollback_offer(self, ext_id: str) -> str | tuple[str, dict]:
+        """Rollback auf die neueste Vorversion: (Text, {"previous", "fingerprint"}) oder ein Fehlertext."""
+        if not self.enabled:
+            return "Erweiterungen sind abgeschaltet (extensions.enabled)."
+        current = next((e for e in self.scan() if e.id == ext_id), None) if valid_id(ext_id) else None
+        if current is None:
+            return "Diese Erweiterung gibt es nicht."
+        versions = self._previous_versions(ext_id)
+        if not versions:
+            return f"„{current.name}“ hat keine Vorversion."
+        prev = load_extension(versions[0] / ext_id)
+        if not prev.valid:
+            return f"Die Vorversion von „{current.name}“ ist ungültig: {'; '.join(prev.errors)}"
+        text = (f"„{current.name}“ auf Version {prev.version} zurücksetzen? Version {current.version} kommt in den "
+                "Papierkorb.")
+        text += (" Die Vorversion war freigegeben und ist dann wieder freigegeben."
+                 if self._approved().get(ext_id) == prev.fingerprint else " Sie bleibt aus, bis du sie aktivierst.")
+        return text, {"previous": versions[0].name, "fingerprint": prev.fingerprint}
+
+    def rollback(self, ext_id: str, previous_name: str, fingerprint: str) -> tuple[bool, str]:
+        if not self.enabled:
+            return False, "Erweiterungen sind abgeschaltet (extensions.enabled)."
+        changed = "Die Vorversion hat sich geändert — bitte noch einmal auslösen."
+        versions = self._previous_versions(ext_id)
+        if not versions or versions[0].name != previous_name:
+            return False, changed
+        holder = versions[0]
+        prev = load_extension(holder / ext_id)
+        if not prev.valid or prev.fingerprint != fingerprint:
+            return False, changed
+        target = EXTENSIONS_DIR / ext_id
+        if _is_link(target) or not target.is_dir():
+            return False, "Diese Erweiterung gibt es nicht."
+        current_version = load_extension(target).version
+        trash = _stamped(EXTENSIONS_DIR / TRASH_DIRNAME, ext_id)
+        try:
+            os.replace(target, trash)
+        except OSError as exc:
+            logger.warning("Rollback %s: aktuelle Version bleibt: %s", ext_id, exc)
+            return False, "Konnte die aktuelle Version nicht in den Papierkorb verschieben."
+        try:
+            os.replace(holder / ext_id, target)
+        except OSError as exc:
+            logger.warning("Rollback %s: Vorversion nicht zurückgeholt: %s", ext_id, exc)
+            try:
+                os.replace(trash, target)
+            except OSError as exc2:
+                logger.error("Rollback %s: aktuelle Version liegt in %s: %s", ext_id, trash, exc2)
+            return False, "Konnte die Vorversion nicht zurückholen — der bisherige Stand bleibt."
+        try:
+            holder.rmdir()
+        except OSError:
+            pass
+        _audit("module.rollback", ext_id, f"{current_version} -> {prev.version}")
+        return True, (f"„{prev.name}“ ist zurück auf Version {prev.version}. Version {current_version} liegt im "
+                      f"Papierkorb ({TRASH_DIRNAME}/{trash.name}).")
 
     # --------------------------------------------------------------- Anzeige
     @staticmethod
@@ -1010,7 +1508,10 @@ class ExtensionManager:
                 "displaces": (self.displaced_by(ext, extensions)
                               if ext.valid and entry.get("status") != "active" else []),
                 "fingerprint": ext.fingerprint, "content": content_preview(ext),
+                "previous": self._previous_version(ext.id),
+                "data": data_usage(ext.id),   # Vorschau für „Löschen mit Daten“
             })
         return {"type": "extensions_info", "enabled": self.enabled, "items": items,
+                "packages": self.packages() if self.enabled else [],
                 "theme_vars": self.theme_vars(state) if self.enabled else {},
                 "layout": self.layout(state) if self.enabled else {}, "folder": str(EXTENSIONS_DIR)}

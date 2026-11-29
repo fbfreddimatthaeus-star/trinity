@@ -34,7 +34,7 @@ MAX_FAILS, LOCK_SECONDS = 5, 300
 # Vom Elternteil wählbar: Name -> (Beschreibung, Standard im Junior-Modus)
 MODULES: dict[str, tuple[str, bool]] = {
     "image_gen": ("Bilder erzeugen (das Bildmodell hat keinen Inhaltsfilter)", False),
-    "extensions": ("Erweiterungen aktivieren und löschen", False),
+    "extensions": ("Erweiterungen installieren, aktivieren und löschen", False),
     "research": ("Recherche im Netz", True),
 }
 # Im Junior-Modus immer aus
@@ -42,7 +42,8 @@ FIXED_OFF = ("Wallet und Zahlungen", "Entwicklermodus", "Selbstentwicklung", "Tr
 _FIXED_INTENTS = {"self_dev", "challenge", "wallet"}
 _MODULE_INTENTS = {"image_gen": "image_gen", "research": "research"}
 _FIXED_MESSAGES = {"trigger_self_dev", "dev_mode_enable", "wallet_create", "wallet_update", "wallet_card_set"}
-_MODULE_MESSAGES = {"extension_activate": "extensions", "extension_delete": "extensions"}
+_MODULE_MESSAGES = {"extension_activate": "extensions", "extension_delete": "extensions",
+                    "extension_install": "extensions", "extension_rollback": "extensions"}
 BLOCKED_REPLY = "Das ist im Junior-Modus ausgeschaltet. Ändern kann das ein Elternteil in den Einstellungen unter Junior-Modus."
 BLOCKED_REPLY_EN = "That is switched off in junior mode. A parent can change it in Settings under Junior mode."
 

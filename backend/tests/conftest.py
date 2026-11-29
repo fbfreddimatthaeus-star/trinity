@@ -89,6 +89,7 @@ _REDIRECTED_FILES = (
     (diagnostics_service, "OUTPUT_DIR", "diagnose"),              # 2026-09-26 (B4): Diagnose-Pakete
     (diagnostics_service, "LOG_DIR", "logs"),                     # ... und die Logs, die hineinkommen
     (extensions, "EXTENSIONS_DIR", "extensions"),                 # 2026-11-07: Erweiterungen (Zieldatei 5)
+    (extensions, "MODULE_DATA_DIR", "module_data"),               # 2026-11-29: Moduldaten (Marketplace 4b)
     (self_dev_orchestrator, "EXTENSION_STAGING_DIR", "extension-staging"),  # ... und vorgeschlagene, bis zur Genehmigung
     (wallet, "LEDGER_PATH", "wallet_ledger.json"),                # 2026-11-10: Buchungen des Wallets (Zieldatei 4.6)
     (day_cycle, "STATE_PATH", "day_cycle.json"),                  # 2026-11-10: Tageszyklus und Schlafbericht (11.6)

@@ -78,6 +78,7 @@ from backend.services.config import get as cfg_get
 from backend.services.config import load_settings, migrate_secrets, settings_file_is_invalid, update_settings
 from backend.services.control_service import ControlService
 from backend.services.decisions import PLAN_EXTRA_LISTS, DecisionEngine, RoutingDecision
+from backend.services import extensions as extensions_module
 from backend.services.extensions import ExtensionManager
 from backend.services.fugu_router import FuguRouter
 from backend.services.game_mode_service import GameModeService
@@ -542,6 +543,8 @@ PANEL_WS_HANDLERS = {
     "extension_activate": "_ws_extension_activate",
     "extension_deactivate": "_ws_extension_deactivate",
     "extension_delete": "_ws_extension_delete",
+    "extension_install": "_ws_extension_install",
+    "extension_rollback": "_ws_extension_rollback",
     # 2026-11-10 — Wallet (Zieldatei 4.6): Antwort auf eine Rückfrage, Ziel-Budget
     "payment_decide": "_ws_payment_decide",
     "budget_decide": "_ws_budget_decide",
@@ -5966,42 +5969,79 @@ class TrinityCore:
             message = "Konnte die Einstellung nicht speichern — der Modus ist unverändert."
         await self._reply(ws, {"type": "dev_mode_result", "ok": bool(ok), "message": message})
 
-    async def _extension_action(self, ws, action: str, data: dict) -> None:
-        ext_id = data.get("id") if isinstance(data.get("id"), str) else ""
-        if action == "activate":
-            fingerprint = data.get("fingerprint") if isinstance(data.get("fingerprint"), str) else ""
-            ok, message = await self._in_executor(self.extensions.activate, ext_id, fingerprint,
-                                                  data.get("choose") is True)   # „Stattdessen verwenden“
-        else:
-            ok, message = await self._in_executor(getattr(self.extensions, action), ext_id)
+    async def _extension_done(self, ws, action: str, ext_id: str, ok: bool, message: str) -> None:
         self_optimize.log_event("extension", action=action, id=ext_id[:48], ok=ok)
         await self._reply(ws, {"type": "extension_result", "action": action, "id": ext_id, "ok": ok,
                                "message": message})
         self.broadcast(await self._in_executor(self.extensions.info))     # Farben wirken in jedem HUD-Fenster
 
+    async def _extension_confirmed(self, ws, action: str, data: dict, describe, run) -> None:
+        """Marketplace 4b (Lifecycle §7): Aktivieren (= Zustimmung zu den Rechten), Installieren, Rollback und
+        Löschen nur mit Server-Nonce (Stufe A). describe(fields) und run(fields, extra) laufen im Executor; `extra`
+        kommt aus dem Angebot (Server-Seite), der Client kann Token und Fingerabdruck nicht tauschen."""
+        fields = confirm_gate.target(f"extension_{action}", data)
+        key = fields.get("file") if action == "install" else fields.get("id")
+        ext_id = key[:96] if isinstance(key, str) else ""
+        if action != "delete" and _halted(self):
+            # Not-Aus: nichts Neues einschalten; Ausschalten und Löschen bleiben erlaubt
+            return await self._reply(ws, {"type": "extension_result", "action": action, "id": ext_id, "ok": False,
+                                          "message": "Not-Aus aktiv — erst „weiter“, dann geht das wieder."})
+        ok, info = await self._critical(ws, f"extension_{action}", data, lambda: describe(fields))
+        if ok:
+            result_ok, message = await self._in_executor(run, fields, info)
+            return await self._extension_done(ws, action, ext_id, result_ok, message)
+        if info:
+            await self._reply(ws, {"type": "extension_result", "action": action, "id": ext_id, "ok": False,
+                                   "message": info})
+
+    @staticmethod
+    def _text_field(fields: dict, key: str) -> str:
+        return fields.get(key) if isinstance(fields.get(key), str) else ""
+
     async def _ws_extension_activate(self, ws, data) -> None:
-        await self._extension_action(ws, "activate", data)
+        mgr, text = self.extensions, self._text_field
+        await self._extension_confirmed(
+            ws, "activate", data,
+            lambda f: mgr.activation_offer(text(f, "id"), text(f, "fingerprint"), f.get("choose") is True),
+            lambda f, extra: mgr.activate(text(f, "id"), text(f, "fingerprint"), f.get("choose") is True,
+                                          expect_paused=list(extra.get("paused") or [])))
 
     async def _ws_extension_deactivate(self, ws, data) -> None:
-        await self._extension_action(ws, "deactivate", data)
+        ext_id = data.get("id") if isinstance(data.get("id"), str) else ""
+        ok, message = await self._in_executor(self.extensions.deactivate, ext_id)
+        await self._extension_done(ws, "deactivate", ext_id, ok, message)
+
+    async def _ws_extension_install(self, ws, data) -> None:
+        mgr = self.extensions
+        await self._extension_confirmed(
+            ws, "install", data, lambda f: mgr.check_package(self._text_field(f, "file")),
+            lambda f, extra: mgr.install_package(str(extra.get("token") or ""), str(extra.get("fingerprint") or "")))
+
+    async def _ws_extension_rollback(self, ws, data) -> None:
+        mgr = self.extensions
+        await self._extension_confirmed(
+            ws, "rollback", data, lambda f: mgr.rollback_offer(self._text_field(f, "id")),
+            lambda f, extra: mgr.rollback(self._text_field(f, "id"), str(extra.get("previous") or ""),
+                                          str(extra.get("fingerprint") or "")))
 
     async def _ws_extension_delete(self, ws, data) -> None:
-        """Marketplace 3b: Papierkorb nur mit Server-Nonce (Stufe A)."""
-        fields = confirm_gate.target("extension_delete", data)
-        ext_id = fields.get("id") if isinstance(fields.get("id"), str) else ""
+        mgr = self.extensions
 
-        def describe():
-            found = next((e for e in self.extensions.scan() if e.id == ext_id), None)
+        def describe(f):
+            ext_id = self._text_field(f, "id")
+            found = next((e for e in mgr.scan() if e.id == ext_id), None)
             if found is None:
                 return "Diese Erweiterung gibt es nicht (mehr)."
-            return f"„{found.name}“ in den Papierkorb verschieben?", {}
+            text = f"„{found.name}“ in den Papierkorb verschieben?"
+            if f.get("with_data") is True:
+                usage = extensions_module.data_usage(ext_id)
+                text += (f" Mit seinen Daten: {usage['files']} Dateien, {(usage['bytes'] + 1023) // 1024} KB."
+                         if usage else " Es hat keine gespeicherten Daten.")
+            return text, {}
 
-        ok, info = await self._critical(ws, "extension_delete", data, describe)
-        if ok:
-            return await self._extension_action(ws, "delete", fields)
-        if info:
-            await self._reply(ws, {"type": "extension_result", "action": "delete", "id": ext_id, "ok": False,
-                                   "message": info})
+        await self._extension_confirmed(
+            ws, "delete", data, describe,
+            lambda f, extra: mgr.delete(self._text_field(f, "id"), with_data=f.get("with_data") is True))
 
     async def _ws_learn_start(self, ws, data) -> None:
         topic = data.get("topic") if isinstance(data.get("topic"), str) else ""

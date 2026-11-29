@@ -127,7 +127,30 @@
     - Ein Build ohne `extension_points` in den Kompatibilitätsdaten prüft v2-Module beim Update nicht.
     - Die Optionen eines v2-Profils (Anrede, Ton, Länge) gehen erst ab Schritt 5 in den Prompt, in 4a nur die Stilzeilen.
     - Gebündelte Module in `modules/` werden erst ab 4c/5 eingelesen. `migrations` und `uninstall` im Manifest sind in 4a leer erlaubt.
-- **Nächster Schritt:** Schritt 4b (Lifecycle nach Marketplace §7: Quarantäne, Prüfung, Konfliktplan, getrennte Zustimmung zu Installation und Berechtigungen per Nonce, Staging, Smoke-Test, Rollback, Deinstallation mit Datenvorschau, Not-Aus; Nonce auch für Aktivieren und „Stattdessen verwenden“).
+- **Schritt 4b (Lifecycle und Zustimmung für Module, Marketplace §7):** IMPLEMENTIERT (2026-11-29).
+  - Pakete kommen als `<id>-<version>.zip` in `extensions/.inbox`. Das Panel „Erweiterungen“ zeigt sie unter „Pakete im Eingang“ mit dem Knopf „Prüfen und installieren …“.
+  - Ablauf: Quarantäne (`.quarantine/<token>/<id>`) → Prüfung von Archiv, Struktur und Manifest → Konfliktplan und Rechte in der Rückfrage → Staging (`.staging/<token>/<id>`) → Smoke-Test (gleicher Stand am neuen Ort, der Resolver ordnet das Modul ein) → Registrierung. Ein neues Modul landet immer aus. Freigeben ist ein eigener Schritt mit eigener Rückfrage.
+  - Abgelehnt werden: Pfade mit `..`, `\`, `:` oder `/` am Anfang, Symlinks im Archiv, verschlüsselte Einträge, fremde Packverfahren, mehr als 64 Dateien oder mehr als 1 MB entpackt, doppelte Namen, nicht gelistete Dateien, falsche Prüfsummen, ein Dateiname, der nicht zu `id` und `version` passt, und der Publisher `trinity`. Liegt am Zielort keine normale Erweiterung (Junction, Datei), wird nichts installiert.
+  - Update: Die bisherige Version wandert nach `.previous/<id>-<zeit>/`. Zwei Vorversionen bleiben, ältere gehen in den Papierkorb. „Vorversion … wiederherstellen“ stellt die letzte zurück. War sie freigegeben, ist sie danach wieder freigegeben, sonst bleibt sie aus.
+  - Löschen: Das Modul geht in den Papierkorb, die Freigabe wird entzogen. „Löschen mit Daten …“ nennt vorher Zahl und Größe der Dateien in `module_data/<id>` (neu in `.gitignore`).
+  - Alle Rückfragen stellt jetzt der Server: Installieren, Aktivieren, „Stattdessen verwenden“, Vorversion und Löschen mit Daten. Die Nonce ist an Verbindung, Aktion und Ziel gebunden und gilt einmal. Token, Fingerabdruck und Vorversion merkt sich der Server. Was der Client zusätzlich mitschickt, zählt nicht. Damit ist die offene Annahme aus 4a zu `choose` erledigt.
+  - Not-Aus: Bei aktivem Not-Aus lehnt Trinity Installieren, Aktivieren und Wiederherstellen ab. Deaktivieren und Löschen gehen weiter.
+  - Das Audit-Protokoll bekommt `module.install`, `module.activate`, `module.deactivate`, `module.uninstall` und `module.rollback`. Die Freigabe mit Rechten steht in `extensions.grants`.
+  - Gefundener Fehler: `_is_link()` meldet einen fehlenden Pfad als Verknüpfung (fail closed). Darum lehnte `install_package` jede Erstinstallation ab. Jetzt fragt es vorher `os.path.lexists`.
+  - Tests: Backend 4262 bestanden, 1 übersprungen, Electron 783/783, Dateiscan 0 Funde, `settings.json` und `interactions.json` unverändert. Neu ist `test_module_lifecycle.py` mit 28 Tests: Installation landet aus, nur Pakete aus dem Eingang, manipulierte Quarantäne, 17 bösartige Pakete, Name, Publisher und Archiv, Update und Wiederherstellen, Downgrade, Aufräumen der Vorversionen, Löschen mit und ohne Daten, Nonce-Abläufe über WS, gefälschte Zusätze, Replay und Not-Aus.
+  - Annahmen:
+    - Die Vorversion ist eine Kopie in `.previous`, kein Abbild über `backup.py`. Sie enthält nur das Modul, keine Moduldaten.
+    - Der Resolver prüft die Freigabe mit Rechten nicht selbst. Der Fingerabdruck bindet die Rechte, ein geändertes Manifest ist „geändert“.
+    - `stop_all` hat noch keine Modulprozesse zu stoppen (die kommen mit Schritt 7). Der Not-Aus sperrt darum nur die Schritte, die etwas einschalten.
+    - Der Eingang ist die Paketquelle bis zum Katalog (Schritte 8 und 10). Installierte Pakete haben die Herkunft „local“.
+    - Ein Downgrade ist erlaubt und heißt in der Rückfrage „(Downgrade)“. Rollback-Schutz kommt mit dem signierten Katalog in Schritt 8.
+    - Auch `activation: on-install` landet aus. Selbst additive Beiträge schaltet der Nutzer ein.
+    - Wer `activate()` direkt aufruft (Selbstentwicklung, Einrichtung), schreibt die Freigabe mit Rechten ebenfalls.
+    - Nach dem Wiederherstellen bleibt die alte Freigabe stehen, bis das Modul neu aktiviert wird.
+    - Das Paket bleibt nach der Installation im Eingang liegen.
+    - „Löschen mit Daten …“ zeigt das Panel nur, wenn Moduldaten da sind.
+    - Merge nach `main` auf ausdrückliche Anweisung des Nutzers (2026-11-29): „bevor du das wöchentliche limit erreichst committest und mergst du alles nach main“. Weil das Limit vorher nicht sichtbar ist, geht ab jetzt jeder fertige Schritt nach seinem Commit auch nach `main` (ohne Force-Push). Das ersetzt im Plan „Kein Merge nach main“ und den Merge im Stopppunkt.
+- **Nächster Schritt:** Schritt 4c (gebündelte Module `modules/` mit signiertem `index.json`, Status defekt).
 
 ## Stand 2026-11-25, zwölfter Auftrag (Zieldatei 60, Deep Local als Prototyp 2.x)
 

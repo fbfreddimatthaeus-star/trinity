@@ -362,16 +362,20 @@ describe("Models/Connect/Skills — IPC und Inhalte", () => {
     assert.match(src, /line\("Datenzugriffe"/);
     assert.match(src, /line\("Netzwerk"/);
     assert.match(src, /text: item\.content\.join\("\\n"\)/);           // Inhalt vor dem Aktivieren sichtbar
-    assert.match(src, /text: displaces\.length \? "Stattdessen verwenden" : "Ja, aktivieren"/);
+    assert.match(src, /displaces\.length \? "Stattdessen verwenden …" : "Aktivieren …"/);
     // Marketplace 4a (ADR 0005): ruhende Module, Grund sichtbar, „Stattdessen verwenden“ erst nach der Vorschau
     assert.match(src, /blocked: \["ruht", "warn"\]/);
     assert.match(src, /needs_decision: \["bitte wählen", "warn"\]/);
     assert.match(src, /if \(item\.reason\) body\.push/);
-    assert.match(src, /Dann ruhen: \$\{displaces\.join\(", "\)\}/);
     assert.match(src, /choose: displaces\.length > 0/);
-    // Marketplace 3b: Löschen fragt das Backend (confirm_offer), das Panel schickt die Bitte direkt
-    assert.match(src, /text: "Löschen …", on: \{ click: \(\) => ctx\.send\(\{ type: "extension_delete", id: item\.id \}\) \}/);
-    assert.match(src, /type: "extension_activate", id: item\.id, fingerprint: item\.fingerprint/);
+    // Marketplace 3b/4b: jede Rückfrage stellt das Backend (confirm_offer mit Nonce), das Panel schickt die Bitte direkt
+    assert.doesNotMatch(src, /confirming/);
+    assert.match(src, /text: "Löschen …", on: \{ click: send\(\{ type: "extension_delete", id: item\.id \}\) \}/);
+    assert.match(src, /send\(\{ type: "extension_delete", id: item\.id, with_data: true \}\)/);
+    assert.match(src, /send\(\{ type: "extension_activate", id: item\.id, fingerprint: item\.fingerprint/);
+    assert.match(src, /send\(\{ type: "extension_rollback", id: item\.id \}\)/);
+    assert.match(src, /ctx\.send\(\{ type: "extension_install", file: name \}\)/);
+    assert.match(src, /String\(data\.action \|\| ""\)\.startsWith\("extension_"\)/);
     for (const action of ["extensions_get", "extension_deactivate", "extension_delete"]) assert.match(src, new RegExp(`type: "${action}"`));
     assert.match(src, /HEX_COLOR\.test\(value\)\) root\.style\.setProperty\(name, value\)/);
     // Live-Prüfung 2026-11-07: die Variablen stehen auf #panel — auf <html> gesetzt änderte sich nichts sichtbar

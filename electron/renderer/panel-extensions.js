@@ -7,8 +7,9 @@
 // - Belegt ein anderes Modul denselben Platz (Resolver, ADR 0005), heißt der Knopf „Stattdessen verwenden …“;
 //   die Rückfrage nennt, wer dann ruht (`displaces`), erst dann geht `choose: true` mit.
 // - Vor dem Aktivieren sieht der Nutzer Beschreibung, Rechte, Daten- und Netzwerkzugriffe und Abhängigkeiten
-//   (Regel ④); „Ja, aktivieren“ schickt den gezeigten Fingerabdruck mit — das Backend aktiviert nur genau diesen
-//   Stand (`extension_activate`). Dazu Deaktivieren und Löschen (Papierkorb).
+//   (Regel ④); „Aktivieren …“ schickt den gezeigten Fingerabdruck mit, die Rückfrage stellt der Server mit Nonce
+//   (Marketplace 4b) — das Backend aktiviert nur genau diesen Stand (`extension_activate`). Dazu Deaktivieren,
+//   Löschen (Papierkorb, auf Wunsch mit Daten), Vorversion wiederherstellen und Pakete aus extensions/.inbox installieren.
 // - Die Farben einer aktiven Aussehen-Erweiterung wendet dieses Skript an, auch wenn das Panel zu ist
 //   (`theme_vars`, nur erlaubte Variablen und Hex-Farben — das Backend prüft dasselbe).
 (() => {
@@ -32,7 +33,6 @@
 
   let refs = null;
   let last = null;
-  let confirming = null; // id der Erweiterung, deren Aktivierung gerade bestätigt wird
 
   function applyTheme(vars) {
     // die Farbvariablen hängen an #panel (index.html), nicht an :root — dort überschreiben
@@ -72,33 +72,35 @@
     if (item.reason) body.push(h("div", { class: "sp-status warn", text: item.reason }));
 
     const displaces = Array.isArray(item.displaces) ? item.displaces : [];
+    const send = (payload) => () => ctx.send(payload);
     const buttons = [];
-    if (confirming === item.id) {
-      const rest = displaces.length ? ` Dann ruhen: ${displaces.join(", ")} — sie bleiben freigegeben.` : "";
-      body.push(h("div", { class: "sp-status", text: `„${item.name}“ mit diesen Rechten aktivieren?${rest}` }));
-      buttons.push(h("button", {
-        class: "sp-btn primary", type: "button", text: displaces.length ? "Stattdessen verwenden" : "Ja, aktivieren",
-        on: { click: () => {
-          confirming = null;
-          // choose nur, wenn der Nutzer gerade gesehen hat, wer ruht
-          ctx.send({ type: "extension_activate", id: item.id, fingerprint: item.fingerprint, choose: displaces.length > 0 });
-        } },
-      }));
-      buttons.push(h("button", { class: "sp-btn", type: "button", text: "Abbrechen", on: { click: () => { confirming = null; render(ctx); } } }));
-    } else {
-      const live = LIVE.includes(item.status);
-      if (live || item.status === "blocked") {
-        buttons.push(h("button", { class: "sp-btn", type: "button", text: "Deaktivieren", on: { click: () => ctx.send({ type: "extension_deactivate", id: item.id }) } }));
-      }
-      if (item.status !== "invalid" && (!live || displaces.length)) {
-        const label = displaces.length ? "Stattdessen verwenden …" : "Aktivieren …";
-        buttons.push(h("button", { class: "sp-btn primary", type: "button", text: label, on: { click: () => { confirming = item.id; render(ctx); } } }));
-      }
-      // Marketplace Schritt 3b: die Rückfrage stellt der Server (confirm_offer), nicht das Panel
-      buttons.push(h("button", { class: "sp-btn danger", type: "button", text: "Löschen …", on: { click: () => ctx.send({ type: "extension_delete", id: item.id }) } }));
+    const live = LIVE.includes(item.status);
+    if (live || item.status === "blocked") {
+      buttons.push(h("button", { class: "sp-btn", type: "button", text: "Deaktivieren", on: { click: send({ type: "extension_deactivate", id: item.id }) } }));
+    }
+    // Marketplace Schritt 4b: jede Rückfrage (Rechte, wer ruht, Vorversion, Daten) stellt der Server mit Nonce
+    // (confirm_offer) — choose nur, wenn das Panel einen anderen Halter zeigt; der Server nennt ihn in der Rückfrage
+    if (item.status !== "invalid" && (!live || displaces.length)) {
+      const label = displaces.length ? "Stattdessen verwenden …" : "Aktivieren …";
+      buttons.push(h("button", { class: "sp-btn primary", type: "button", text: label,
+        on: { click: send({ type: "extension_activate", id: item.id, fingerprint: item.fingerprint, choose: displaces.length > 0 }) } }));
+    }
+    if (item.previous) {
+      buttons.push(h("button", { class: "sp-btn", type: "button", text: `Vorversion ${item.previous} wiederherstellen …`, on: { click: send({ type: "extension_rollback", id: item.id }) } }));
+    }
+    buttons.push(h("button", { class: "sp-btn danger", type: "button", text: "Löschen …", on: { click: send({ type: "extension_delete", id: item.id }) } }));
+    if (item.data && item.data.files) {
+      buttons.push(h("button", { class: "sp-btn danger", type: "button", text: "Löschen mit Daten …", on: { click: send({ type: "extension_delete", id: item.id, with_data: true }) } }));
     }
     body.push(h("div", { class: "sp-row" }, buttons));
     return h("div", { class: "sp-card" }, body);
+  }
+
+  function packageRow(name, ctx) {
+    return h("div", { class: "sp-row between" }, [
+      h("div", { class: "sp-grow sp-small", text: name }),
+      h("button", { class: "sp-btn primary", type: "button", text: "Prüfen und installieren …", on: { click: () => ctx.send({ type: "extension_install", file: name }) } }),
+    ]);
   }
 
   function render(ctx) {
@@ -112,7 +114,11 @@
       refs.list.appendChild(h("div", { class: "sp-empty", text: "Noch keine Erweiterungen." }));
     }
     for (const item of last.items) refs.list.appendChild(card(item, ctx));
-    refs.folder.textContent = `Ordner: ${last.folder} — je Erweiterung ein Unterordner mit manifest.json.`;
+    clear(refs.inbox);
+    refs.inbox.appendChild(last.packages.length
+      ? h("div", { class: "sp-list" }, last.packages.map((name) => packageRow(name, ctx)))
+      : h("div", { class: "sp-empty", text: "Keine Pakete im Eingang." }));
+    refs.folder.textContent = `Ordner: ${last.folder} — je Erweiterung ein Unterordner mit manifest.json; neue Pakete (<id>-<version>.zip) in den Unterordner .inbox legen.`;
   }
 
   P.register("extensions", {
@@ -123,8 +129,9 @@
       ctx.send({ type: "extensions_get" });
     },
     open(ctx) {
-      refs = { list: h("div", { class: "sp-list" }), status: h("div", { class: "sp-status" }), folder: h("div", { class: "sp-muted sp-small" }) };
+      refs = { list: h("div", { class: "sp-list" }), status: h("div", { class: "sp-status" }), folder: h("div", { class: "sp-muted sp-small" }), inbox: h("div") };
       ctx.body.appendChild(P.section("Installiert", [refs.status, refs.list]));
+      ctx.body.appendChild(P.section("Pakete im Eingang", [refs.inbox]));
       ctx.body.appendChild(P.section("Hinweis", [
         h("div", { class: "sp-muted sp-small", text: "Erweiterungen ändern nur Farben, einen Stil-Hinweis für lokale Antworten oder antworten auf Stichwörter. Eigener Code, Netz- und Datenzugriffe sind nicht möglich. Geänderte Erweiterungen sind aus, bis du sie neu freigibst." }),
         refs.folder,
@@ -133,17 +140,17 @@
     },
     close() {
       refs = null;
-      confirming = null;
     },
     onMessage(data, ctx) {
       if (data.type === "extensions_info") {
-        last = { enabled: !!data.enabled, items: Array.isArray(data.items) ? data.items : [], folder: String(data.folder || "") };
+        last = { enabled: !!data.enabled, items: Array.isArray(data.items) ? data.items : [], folder: String(data.folder || ""),
+          packages: Array.isArray(data.packages) ? data.packages.filter((n) => typeof n === "string") : [] };
         applyTheme(data.theme_vars || {});
         window.TrinityLayout?.apply(document, data.layout || {});    // D.6 Stufe 2: Layout an festen Stellen
         render(ctx);
       } else if (data.type === "extension_result" && refs) {
         P.status(refs.status, data.message || "", data.ok ? "ok" : "err");
-      } else if (data.type === "confirm_cancelled" && data.action === "extension_delete" && refs) {
+      } else if (data.type === "confirm_cancelled" && String(data.action || "").startsWith("extension_") && refs) {
         P.status(refs.status, "Abgebrochen.", "");
       }
     },

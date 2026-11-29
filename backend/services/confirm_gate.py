@@ -25,6 +25,10 @@ TIER = {
     "memory_change": "A",
     "area_merge": "A",
     "extension_delete": "A",
+    # Marketplace Schritt 4b (Lifecycle §7): Installation und Berechtigungen getrennt bestätigt
+    "extension_activate": "A",
+    "extension_install": "A",
+    "extension_rollback": "A",
     "backup_restore": "B",
     "update_install": "B",
 }
@@ -32,7 +36,10 @@ TIER = {
 TARGET_FIELDS = {
     "memory_change": ("action", "text", "path", "category", "status", "data_class", "valid_until", "use", "area"),
     "area_merge": ("source", "target"),
-    "extension_delete": ("id",),
+    "extension_delete": ("id", "with_data"),
+    "extension_activate": ("id", "fingerprint", "choose"),
+    "extension_install": ("file",),
+    "extension_rollback": ("id",),
     "backup_restore": ("name", "areas"),
     "update_install": ("target",),
 }
