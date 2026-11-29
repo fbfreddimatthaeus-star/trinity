@@ -194,7 +194,25 @@
     - Das Dashboard setzt `theme-color` nicht dynamisch. Der Service Worker liefert `/theme.css` nach einem Wechsel einmal veraltet aus (stale-while-revalidate), beim nächsten Laden stimmt es.
   - Angepasste Tests: `anhang-d-setup.test.js` (Titanium Standard), `setup-wizard.test.js`, `design-tokens.test.js` (Rückfall-Theme mitgeprüft), `panels.test.js` (Panel färbt nichts selbst), `hud-layout.test.js` (Dashboard neutral plus `/theme.css`), `test_bundled_themes.py` (Kommentar).
   - Tests: Backend 4296 bestanden, 1 übersprungen, Electron 789/789, Dateiscan 0 Funde, `settings.json` und `interactions.json` unverändert. Neu sind `theme-modules.test.js` (Module gleich `PRESETS`, Rückfall-Kontrast, Tokens nur für das passende Preset, `sanitize` filtert, v1-Vorrang, `buildPatch` ohne Theme) und zwei Tests in `test_dashboard_server.py` (`theme_css` mit Kontrast, eigenem Akzent, v1, kaputten und bösen Werten; Route ohne Anmeldung).
-- **Nächster Schritt:** Schritt 5b (Ausdrucksprofil `trinity.personality.standard` aus `STYLE_REMINDER` und den Einrichtungsparametern, `identity.md` und `get_context` unangetastet; Eigenwissen `user_messages.capabilities()` aus `capability.register`).
+- **Schritt 5b (Ausdrucksprofil als mitgeliefertes Modul, Fähigkeiten aus Modulen):** IMPLEMENTIERT (2026-11-29).
+  - Neues Modul `modules/trinity.personality.standard` (Manifest v2, Punkt `personality.expression.profile@1`, exklusiv). Die Nutzdaten `profile.json` sagen: du, locker, kurz. Ohne Wahl aus der Einrichtung ändert das Modul keinen Prompt, denn diese Werte stehen schon in `identity.md` und `STYLE_REMINDER`.
+  - Die Wahl aus der Einrichtung (`setup.behavior`: Anrede, Ton, Länge, Humor) ist jetzt Nutzerkonfiguration über dem Profil (ADR 0005, Rangfolge). Sie überschreibt die Parameter des wirksamen Hauptprofils, auch eines anderen Profils, das der Nutzer gewählt hat. Der Name geht nie in den Prompt. Er bleibt ein Fakt im Gedächtnis.
+  - `ExtensionManager.expression()` liefert das wirksame Profil: Modul, Parameter, Herkunft und Text. `profile_block()` setzt den Text unter „[PROFIL — Erweiterung „Standardprofil“, mitgeliefert]“. `main.py` liest Anrede und Stil nur noch über `expression()` (`_setup_behavior`, `_with_style`, damit auch `_style_reminder` und `_for_address`).
+  - Ist das Standardprofil abgeschaltet (`extensions.bundled_off`) oder sind Module aus, wirkt kein Profil. Dann duzt Trinity, wie ohne Einrichtung.
+  - `setup_profile.apply` legt keine eigene Erweiterung mehr an. Bei einer neuen Wahl schaltet es das Standardprofil ein, wenn kein Hauptprofil wirkt. Schaltet der Nutzer es danach ab, bleibt es aus.
+  - Profile prüfen jetzt auch `humor` (nur true oder false).
+  - `identity.md`, `memory_service.get_context` und `STYLE_REMINDER` sind unverändert. Das Budget von ~1.500 Tokens bleibt.
+  - **Migration (einmalig):** Die Erweiterung `einrichtung-verhalten` aus den Schritten bis 5a wandert nach `extensions/.trash` und ist von dort wiederherstellbar.
+    - War sie freigegeben, wirkt danach das Standardprofil mit derselben Wahl. Im Prompt ändert sich nur die Zeile mit dem Namen der Erweiterung. Das gilt auch für die echte Installation in `C:\Trinity` (du, locker, kurz, Humor an).
+    - War sie abgeschaltet, wird auch das Standardprofil abgeschaltet.
+    - Geprüft mit einem Vorher-nachher-Vergleich der Prompts für du, Sie, abgeschaltet und ohne Wahl (Wegwerf-Test, danach gelöscht).
+  - Eigenwissen: `user_messages.capabilities()` hängt die Fähigkeiten aktiver Module (`capability.register`, `ExtensionManager.capabilities()`) an die Übersicht an. Die vier eingebauten Einträge (Stimme, Builder, Dashboard, Vision) bleiben fest, bis Schritt 11 sie als Module registriert.
+  - Bekannte Folgen:
+    - Ein freigegebenes v1-Verhalten (Typ behavior) ruhte bisher hinter der Einrichtungs-Erweiterung, weil beide denselben Platz `legacy.behavior` belegten. Nach der Migration wirkt es wieder, als Ergänzung zum Standardprofil. Das sichert `test_a_resting_v1_behavior_comes_back_after_the_migration` ab.
+    - Rückweg: Ein älterer Build legt nach der Migration die Einrichtungs-Erweiterung nicht neu an, weil `behavior_applied` schon gesetzt ist. Dann duzt Trinity bis zur nächsten Wahl in der Einrichtung oder bis zur Wiederherstellung aus `.trash`.
+  - Angepasste Tests: `test_front_door.py` und `test_language.py` nutzen das echte Standardprofil statt einer Attrappe.
+  - Tests: Backend 4304 bestanden, 1 übersprungen, Electron 789/789, Dateiscan 0 Funde, `settings.json` und `interactions.json` unverändert. `test_setup_profile.py` ist neu geschrieben (13 Tests): Standardprofil gültig und ohne Wirkung ohne Wahl, Wahl übernommen ohne Namen, Name einmal notiert, Einschalten bei neuer Wahl und Abschalten bleibt, anderes Hauptprofil mit Vorrang der Einrichtung, Humor-Prüfung, beide Migrationen, ruhendes v1-Verhalten, Fähigkeiten in der Übersicht, Core liest nur das Profil.
+- **Nächster Schritt:** Schritt 6 (Marketplace Lab in `tools/beta_scenarios/marketplace_lab/`: isoliertes Profil mit tmp-Ordnern und Wegwerf-Schlüsseln, Startkatalog als Pakete, bösartige Pakete, Testmatrix §11.1–11.4 als pytest, Bericht `bericht.json`).
 
 ## Stand 2026-11-25, zwölfter Auftrag (Zieldatei 60, Deep Local als Prototyp 2.x)
 

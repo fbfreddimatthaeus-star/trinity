@@ -1,0 +1,28 @@
+{
+  "manifestVersion": 2,
+  "id": "trinity.personality.standard",
+  "publisher": "trinity",
+  "name": "Standardprofil",
+  "description": "Mitgeliefertes Ausdrucksprofil: Anrede, Ton, Länge und Humor; die Wahl aus der Einrichtung geht vor.",
+  "version": "1.0.0",
+  "kind": "declarative",
+  "extensionApi": "^1.0.0",
+  "contributes": [
+    {
+      "id": "trinity.personality.standard.profil",
+      "point": "personality.expression.profile@1",
+      "mode": "exclusive",
+      "payload": "profile.json"
+    }
+  ],
+  "permissions": [
+    {
+      "id": "prompt.profile",
+      "purpose": "Anrede, Ton und Länge der Antworten festlegen"
+    }
+  ],
+  "activation": "user-selected",
+  "files": {
+    "profile.json": "1fce185df7d935fa437c09c389e7d78c30e567e3c6ce8a399ef11762c45cc733"
+  }
+}

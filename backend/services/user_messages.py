@@ -182,10 +182,12 @@ def capabilities(
     vision_model: str,
     ollama_up: bool | None,
     installed_models: list[str],
+    registered: list[dict] | tuple = (),
 ) -> list[dict]:
     """Block 2.1 — die Übersicht "was ist aktiv, was nicht (und warum)" für den
     ersten Start. Jeder Eintrag: {id, label, active, detail}. Grauer Punkt =
     active False, mit Erklärung in `detail` (nie ein stiller Ausfall).
+    `registered`: Fähigkeiten aktiver Module (`capability.register`, Marketplace 5b) — wirkt das Modul, ist sie aktiv.
     Reine Funktion ohne Seiteneffekte -> testbar; TrinityCore liefert nur den Zustand."""
     from backend.services.local_llm_service import model_installed
 
@@ -223,7 +225,7 @@ def capabilities(
         {"id": "builder", "label": "Builder", **builder},
         {"id": "dashboard", "label": "Dashboard", **dashboard},
         {"id": "vision", "label": "Vision", **vision},
-    ]
+    ] + [{"id": c["id"], "label": c["label"], "active": True, "detail": c["description"]} for c in registered]
 
 
 # --- Modell-Label und Token-Zahl unter jeder Antwort (Block 3.2/3.3) ---

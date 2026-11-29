@@ -1,45 +1,37 @@
-"""Verhalten beim Einstieg (Zieldatei Anhang D.5, 2026-11-09).
+"""Verhalten beim Einstieg (Zieldatei Anhang D.5, 2026-11-09; Marketplace 5b, 2026-11-29).
 
 Das Setup speichert nur Auswahlwerte in `settings.json` (`setup.behavior`: Anrede, Ton, Länge, Humor, optional ein
-Name). Beim Start macht das Backend daraus eine Verhaltens-Erweiterung (`extensions/einrichtung-verhalten/`, Typ
-„behavior“) und aktiviert sie — Prüfung und Prompt-Sperre laufen wie bei jeder Erweiterung (extensions.load_extension).
-Der Name wird ein lokaler Gedächtnis-Fakt. Nachträglich änderbar im Add-ons-Panel bzw. per „Einrichtung öffnen“.
+Name). Seit Schritt 5b sind sie Parameter des mitgelieferten Ausdrucksprofils `trinity.personality.standard`
+(Nutzerkonfiguration, ADR 0005 Rangfolge 2): `ExtensionManager.expression()` liest sie, keine eigene Erweiterung mehr.
+Der Name wird ein lokaler Gedächtnis-Fakt und geht nie in ein Profil (Regel 11). Nachträglich änderbar per
+„Einrichtung öffnen“, das Standardprofil ist im Panel „Erweiterungen“ abschaltbar.
 
-Erneut angewendet wird nur, wenn sich die Auswahl geändert hat (`setup.behavior_applied` hält deren Prüfsumme) —
-schaltet der Nutzer die Erweiterung im Panel aus, bleibt sie aus.
+`apply()` beim Start:
+- Migration: die alte Erweiterung `extensions/einrichtung-verhalten/` (bis 5a) kommt in den Papierkorb. Wirkte sie
+  nicht (abgeschaltet oder ruhend), wird auch das Standardprofil abgeschaltet — die Antworten bleiben wie vorher.
+- Eine neue Wahl (Prüfsumme in `setup.behavior_applied` geändert) schaltet das Standardprofil ein, wenn gerade kein
+  Hauptprofil wirkt. Schaltet der Nutzer es danach aus, bleibt es aus.
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import logging
-import os
 import re
 from typing import Any
 
 from backend.services import config, extensions
+from backend.services import extension_points as points
 
 logger = logging.getLogger("trinity.setup_profile")
 
-EXT_ID = "einrichtung-verhalten"
-OPTIONS = {"address": ("du", "sie"), "tone": ("locker", "sachlich"), "length": ("kurz", "ausfuehrlich")}
+EXT_ID = "einrichtung-verhalten"            # alte Erweiterung bis Schritt 5a, nur noch für die Migration
+STANDARD_ID = extensions.STANDARD_PROFILE
+OPTIONS = points.PROFILE_OPTIONS
 NAME_RE = re.compile(r"^[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ' .-]{0,39}$")
 
-_TEXT = {
-    ("address", "du"): "Sprich den Nutzer mit „du“ an.",
-    ("address", "sie"): "Sprich den Nutzer mit „Sie“ an und bleib dabei, auch wenn er dich duzt.",
-    ("tone", "locker"): "Ton: locker und freundlich, wie ein guter Bekannter.",
-    ("tone", "sachlich"): "Ton: sachlich und ruhig, ohne Floskeln.",
-    ("length", "kurz"): "Antworte kurz: meist ein bis drei Sätze, außer der Nutzer will mehr.",
-    ("length", "ausfuehrlich"): "Antworte ausführlicher, in kurzen Absätzen, wenn es der Sache dient.",
-    ("humor", True): "Ein trockener, kurzer Witz ist erlaubt, wenn er passt.",
-    ("humor", False): "Keine Witze.",
-}
-
-
-def valid(choices: Any) -> bool:
-    return (isinstance(choices, dict) and all(choices.get(k) in v for k, v in OPTIONS.items())
-            and isinstance(choices.get("humor"), bool))
+valid = points.profile_choices_valid
+profile_text = points.profile_text
 
 
 def clean_name(choices: dict) -> str:
@@ -47,49 +39,37 @@ def clean_name(choices: dict) -> str:
     return name if NAME_RE.match(name) else ""
 
 
-def profile_text(choices: dict) -> str:
-    """Fester Text aus der Auswahl — keine Modellausgabe, kein Freitext des Nutzers (D.5)."""
-    return " ".join(_TEXT[(key, choices[key])] for key in ("address", "tone", "length", "humor"))
-
-
 def signature(choices: dict) -> str:
     data = {k: choices.get(k) for k in ("address", "tone", "length", "humor")} | {"name": clean_name(choices)}
     return hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
 
 
-def _write_extension(choices: dict) -> extensions.Extension:
-    folder = extensions.EXTENSIONS_DIR / EXT_ID
-    folder.mkdir(parents=True, exist_ok=True)
-    manifest = {
-        "id": EXT_ID, "name": "Verhalten aus der Einrichtung", "version": "1.0.0", "origin": "self", "type": "behavior",
-        "description": "Anrede, Ton, Länge und Humor, wie im Einrichtungsassistenten gewählt.",
-        "permissions": ["prompt.profile"], "data_access": [], "network": [], "depends": [],
-    }
-    for name, content in (("profile.md", profile_text(choices)),
-                          ("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))):
-        tmp = folder / f"{name}.tmp"
-        tmp.write_text(content, encoding="utf-8")
-        os.replace(tmp, folder / name)
-    return extensions.load_extension(folder)
+def _migrate(manager: extensions.ExtensionManager) -> str | None:
+    """Alte Einrichtungs-Erweiterung in den Papierkorb (wiederherstellbar, `.trash`)."""
+    if not (extensions.EXTENSIONS_DIR / EXT_ID).is_dir():
+        return None
+    was_live = any(e.id == EXT_ID for e in manager.active())
+    ok, message = manager.delete(EXT_ID)
+    if not ok:
+        logger.warning("Alte Einrichtungs-Erweiterung bleibt: %s", message)
+        return None
+    if not was_live:
+        manager.deactivate(STANDARD_ID)      # war aus: das Standardprofil bringt sie nicht zurück
+    return f"Einrichtung jetzt im Standardprofil ({message})"
 
 
 def apply(settings: dict, manager: extensions.ExtensionManager, memory=None) -> str | None:
-    """Wendet eine neue Auswahl an. Gibt eine kurze Meldung zurück (fürs Log) oder None, wenn nichts zu tun war."""
+    """Migration und neue Auswahl. Gibt eine kurze Meldung zurück (fürs Log) oder None, wenn nichts zu tun war."""
+    messages = [m for m in (_migrate(manager),) if m]
     setup = config.get(settings, "setup", {}) or {}
     choices = setup.get("behavior")
-    if not valid(choices):
-        return None
-    sig = signature(choices)
-    if setup.get("behavior_applied") == sig:
-        return None
-    ext = _write_extension(choices)
-    if not ext.valid:
-        logger.warning("Verhaltens-Erweiterung aus der Einrichtung abgelehnt: %s", "; ".join(ext.errors))
-        return None
-    ok, message = manager.activate(EXT_ID, ext.fingerprint, choose=True)   # die Einrichtung ist die Wahl des Nutzers
-    if not ok:
-        logger.warning("Verhaltens-Erweiterung konnte nicht aktiviert werden: %s", message)
-        return None
+    if not valid(choices) or setup.get("behavior_applied") == signature(choices):
+        return "; ".join(messages) or None
+    if manager.expression() is None:
+        std = next((e for e in manager.scan() if e.id == STANDARD_ID and e.valid), None)
+        ok, message = manager.activate(STANDARD_ID, std.fingerprint) if std else (False, "Standardprofil fehlt")
+        if not ok:
+            logger.warning("Standardprofil konnte nicht eingeschaltet werden: %s", message)
     name = clean_name(choices)
     previous = setup.get("behavior_name_noted") or ""
     if name and name != previous and memory is not None:
@@ -97,5 +77,8 @@ def apply(settings: dict, manager: extensions.ExtensionManager, memory=None) -> 
             memory.append_fact(f"Der Nutzer heißt {name}.", source="setup")
         except Exception as exc:  # noqa: BLE001 — Regel 4: ein fehlender Fakt ist kein Startfehler
             logger.warning("Name konnte nicht als Fakt gespeichert werden: %s", exc)
+    sig = signature(choices)
     config.update_settings({"setup": {"behavior_applied": sig, "behavior_name_noted": name}})
-    return message
+    if isinstance(settings.get("setup"), dict):
+        settings["setup"].update({"behavior_applied": sig, "behavior_name_noted": name})
+    return "; ".join(messages + ["Einrichtung übernommen"])

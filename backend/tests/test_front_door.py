@@ -101,9 +101,9 @@ def _wired_core(monkeypatch, chain_entries=None, behavior=None):
     if chain_entries is not None:
         core.settings["front_door"] = {"chains": {"wissen": chain_entries}}
     if behavior is not None:
-        from backend.services import setup_profile
+        from backend.tests.test_setup_profile import bundle_standard
         core.settings["setup"] = {"behavior": behavior}
-        core.extensions.active = MagicMock(return_value=[MagicMock(id=setup_profile.EXT_ID)])   # Einrichtungsprofil wirkt
+        bundle_standard()                          # Standardprofil wirkt, die Wahl sind seine Parameter (5b)
     return core
 
 

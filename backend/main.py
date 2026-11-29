@@ -2199,20 +2199,25 @@ class TrinityCore:
                 targets.append((entry["provider"], entry["model"]))
         return targets, decision.klass
 
-    def _setup_behavior(self) -> dict | None:
-        """Die Verhaltens-Wahl aus dem Setup, wenn ihre Erweiterung wirkt (nicht nur freigegeben, sondern auch nicht
-        ruhend, weil ein anderes Profil den Platz hält) — sonst None."""
-        behavior = cfg_get(self.settings, "setup.behavior", None)
-        if not setup_profile.valid(behavior) \
-                or not any(e.id == setup_profile.EXT_ID for e in self.extensions.active()):
+    def _expression(self) -> dict | None:
+        """Das wirksame Ausdrucksprofil (Marketplace 5b, ExtensionManager.expression); Fehler = keins (Regel 4)."""
+        try:
+            return self.extensions.expression()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Ausdrucksprofil nicht lesbar: %s", exc)
             return None
-        return behavior
+
+    def _setup_behavior(self) -> dict | None:
+        """Anrede, Ton, Länge (und Humor) des wirksamen Ausdrucksprofils — die Wahl aus der Einrichtung geht vor, der
+        Name ist nie dabei. None, wenn kein Hauptprofil wirkt (Erweiterungen aus, Standardprofil abgeschaltet)."""
+        expression = self._expression()
+        return dict(expression["params"]) if expression else None
 
     def _with_style(self, text: str) -> str:
-        """D.2 „Rückgabe“: die Stilvorgabe geht im Auftrag mit — nur die festen Sätze aus dem Setup (Anrede, Ton, Länge,
-        Humor), nie andere Verhaltens-Erweiterungen (die könnten Persönliches enthalten)."""
-        behavior = self._setup_behavior()
-        parts = [junior.prompt_block(self.settings), setup_profile.profile_text(behavior) if behavior else "", text]
+        """D.2 „Rückgabe“: die Stilvorgabe geht im Auftrag mit — nur die festen Sätze des Ausdrucksprofils (Anrede, Ton,
+        Länge, Humor), nie Stil-Zeilen von Erweiterungen (die könnten Persönliches enthalten)."""
+        expression = self._expression()
+        parts = [junior.prompt_block(self.settings), expression["text"] if expression else "", text]
         return "\n\n".join(part for part in parts if part)    # 8.4: die Schutzregeln gehen auch an den Spezialisten
 
     def _for_address(self, text: str) -> str:
@@ -3812,7 +3817,16 @@ class TrinityCore:
             vision_model=str(cfg_get(self.settings, "vision.model", "qwen3-vl:8b")),
             ollama_up=(health.get("ollama") if self.local.enabled else None),
             installed_models=list(health.get("models") or []),
+            registered=self._registered_capabilities(),
         )
+
+    def _registered_capabilities(self) -> list[dict]:
+        """v7.2 §4.2: was aktive Module über `capability.register` anmelden; Fehler = nichts (Regel 4)."""
+        try:
+            return self.extensions.capabilities()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Fähigkeiten der Module nicht lesbar: %s", exc)
+            return []
 
     def _microphone_recovered_if_needed(self) -> None:
         if self.stt.input_available is True and self.clear_notice("no_microphone"):

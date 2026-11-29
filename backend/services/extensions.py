@@ -71,6 +71,9 @@ BUNDLED_THEMES = {"titanium": "trinity.theme.titanium-copper", "nocturne": "trin
                   "graphit": "trinity.theme.graphit", "nacht": "trinity.theme.nacht", "glut": "trinity.theme.glut"}
 DEFAULT_PRESET = "titanium"              # Neuinstallationen; bestehende behalten ihr Aussehen (Startmigration)
 _THEME_IDS = frozenset(BUNDLED_THEMES.values())
+# Ausdrucksprofil (Schritt 5b): das mitgelieferte Hauptprofil; die Wahl aus der Einrichtung sind seine Parameter
+PROFILE_KEY = "personality.expression.profile"
+STANDARD_PROFILE = "trinity.personality.standard"
 QUARANTINE_TTL_SECONDS = 600
 # ADR 0008 §6: Grenzen eines Pakets (deklarativ); Code-Module (5 MB) kommen mit dem Extension Host (Schritt 7)
 MAX_ZIP_BYTES = 2_000_000
@@ -719,7 +722,8 @@ def _contribution_lines(c) -> list[str]:
     if name == "chat.skill":
         return _skill_lines(data)
     if name == "personality.expression.profile":
-        lines = ["Profil: " + ", ".join(f"{key} {data[key]}" for key in points.PROFILE_OPTIONS)]
+        lines = ["Profil: " + ", ".join(f"{key} {data[key]}" for key in points.PROFILE_OPTIONS)
+                 + ("" if "humor" not in data else f", humor {'ja' if data['humor'] else 'nein'}")]
         if "name" in data:
             lines.append(f"Name: {data['name']}")
         return lines + [f"Stil: {line}" for line in data.get("style_lines", [])]
@@ -1183,8 +1187,33 @@ class ExtensionManager:
         held = self._held(state or self._state(), "ui.layout.template")
         return dict(held[1].data) if held else {}
 
+    def expression(self, state=None) -> dict | None:
+        """Das wirksame Ausdrucksprofil (Schritt 5b) -> {module, params, from_user, text} oder None, wenn kein
+        Hauptprofil wirkt (Erweiterungen aus, Standardprofil abgeschaltet). params: Anrede, Ton, Länge und Humor des
+        Hauptprofils; eine gültige Wahl aus der Einrichtung geht vor (Nutzerkonfiguration vor Profil, ADR 0005 §6).
+        Nie der Name aus der Einrichtung (Regel 11: der Auftrag an Groq trägt diese Sätze). text: die festen Sätze
+        dazu, beim Standardprofil ohne Wahl leer — seine Werte (du, locker, kurz) stehen schon in identity.md und
+        STYLE_REMINDER, so bleibt der Prompt ohne Einrichtung wie vor 5b."""
+        held = self._held(state or self._state(), PROFILE_KEY)
+        if held is None:
+            return None
+        ext, c = held
+        choices = config.get(self.settings, "setup.behavior")
+        from_user = points.profile_choices_valid(choices)
+        source = choices if from_user else c.data
+        params = {key: source[key] for key in (*points.PROFILE_OPTIONS, "humor") if key in source}
+        text = points.profile_text(params) if from_user or ext.id != STANDARD_PROFILE else ""
+        return {"module": ext.id, "params": params, "from_user": from_user, "text": text}
+
+    def capabilities(self, state=None) -> list[dict]:
+        """Fähigkeiten der wirksamen Module (`capability.register`) für Trinitys Eigenwissen (v7.2 §4.2)."""
+        live, _plan = state or self._state()
+        return [{"id": c.id, "label": c.data["label"], "description": c.data["description"]}
+                for ext in live for c in ext.contributions if c.point_name == "capability.register"]
+
     def profile_block(self) -> str:
-        """Hauptprofil (exklusiv) zuerst, dann Stil-Ergänzungen in ID-Reihenfolge; der Schlusssatz nur einmal."""
+        """Hauptprofil (exklusiv) zuerst, dann Stil-Ergänzungen in ID-Reihenfolge; der Schlusssatz nur einmal.
+        Die festen Sätze aus `expression()` zählen nicht zum Stil-Budget des Resolvers (kein Freitext)."""
         state = self._state()
         live, plan = state
         holders = plan["holders"]
@@ -1194,9 +1223,11 @@ class ExtensionManager:
             who = "mitgeliefert" if ext.source == "bundled" else "vom Nutzer aktiviert"
             parts.append(f"[PROFIL — Erweiterung „{prompt_label(ext)}“, {who}]\n{text}")
 
-        main = self._held(state, "personality.expression.profile")
-        if main and main[1].data.get("style_lines"):
-            part(main[0], "\n".join(main[1].data["style_lines"]))
+        main = self._held(state, PROFILE_KEY)
+        if main:
+            lines = [t for t in (self.expression(state)["text"],) if t] + main[1].data.get("style_lines", [])
+            if lines:
+                part(main[0], "\n".join(lines))
         for ext in live:
             for c in ext.contributions:
                 if c.point_name != "personality.expression.overlay" or any(holders.get(k) != ext.id for k in c.keys):

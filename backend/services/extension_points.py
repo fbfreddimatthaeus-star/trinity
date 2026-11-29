@@ -48,6 +48,18 @@ VOICE_ENGINES = ("piper", "kokoro", "xtts", "pyttsx3")
 VOICE_LANGUAGES = ("de", "en")
 PROFILE_OPTIONS = {"address": ("du", "sie"), "tone": ("locker", "sachlich"), "length": ("kurz", "ausfuehrlich")}
 PROFILE_NAME_RE = re.compile(r"^[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ' .-]{0,39}$")
+# Feste Sätze eines Ausdrucksprofils (Zieldatei Anhang D.5, seit Marketplace 5b hier statt in setup_profile):
+# keine Modellausgabe, kein Freitext des Nutzers.
+PROFILE_TEXT = {
+    ("address", "du"): "Sprich den Nutzer mit „du“ an.",
+    ("address", "sie"): "Sprich den Nutzer mit „Sie“ an und bleib dabei, auch wenn er dich duzt.",
+    ("tone", "locker"): "Ton: locker und freundlich, wie ein guter Bekannter.",
+    ("tone", "sachlich"): "Ton: sachlich und ruhig, ohne Floskeln.",
+    ("length", "kurz"): "Antworte kurz: meist ein bis drei Sätze, außer der Nutzer will mehr.",
+    ("length", "ausfuehrlich"): "Antworte ausführlicher, in kurzen Absätzen, wenn es der Sache dient.",
+    ("humor", True): "Ein trockener, kurzer Witz ist erlaubt, wenn er passt.",
+    ("humor", False): "Keine Witze.",
+}
 STYLE_MAX_LINES = 6
 STYLE_MAX_CHARS = 600
 TRIGGER_KINDS = ("manual", "keyword", "schedule")
@@ -261,8 +273,19 @@ def _view(data, where, errors):
     return {"slot": slot, "title": title, "content": content}, {("ui.view", None)}, keys
 
 
+def profile_choices_valid(choices) -> bool:
+    """Eine vollständige Wahl wie aus der Einrichtung (`setup.behavior`): alle drei Optionen und Humor ja/nein."""
+    return (isinstance(choices, dict) and all(choices.get(k) in v for k, v in PROFILE_OPTIONS.items())
+            and isinstance(choices.get("humor"), bool))
+
+
+def profile_text(params: dict) -> str:
+    """Die festen Sätze zu Anrede, Ton, Länge und (falls angegeben) Humor."""
+    return " ".join(PROFILE_TEXT[(key, params[key])] for key in (*PROFILE_OPTIONS, "humor") if key in params)
+
+
 def _profile(data, where, errors):
-    if not _fields(data, where, tuple(PROFILE_OPTIONS), ("name", "style_lines"), errors):
+    if not _fields(data, where, tuple(PROFILE_OPTIONS), ("name", "style_lines", "humor"), errors):
         return None
     clean = {}
     for key, choices in PROFILE_OPTIONS.items():
@@ -270,6 +293,11 @@ def _profile(data, where, errors):
             errors.append(f"{where}: „{key}“ muss {' oder '.join(choices)} sein")
             return None
         clean[key] = data[key]
+    if "humor" in data:
+        if not isinstance(data["humor"], bool):
+            errors.append(f"{where}: „humor“ muss true oder false sein")
+            return None
+        clean["humor"] = data["humor"]
     if "name" in data:
         if not isinstance(data["name"], str) or not PROFILE_NAME_RE.match(data["name"]):
             errors.append(f"{where}: „name“ ist ungültig")
