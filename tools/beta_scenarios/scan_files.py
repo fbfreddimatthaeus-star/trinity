@@ -10,11 +10,14 @@ start-trinity.bat, die Edit-Werkzeuge schrieben mehrfach CRLF-Dateien als LF zur
 """
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
+# Marketplace §12 (Secret-Scan): ein privater Schlüssel darf in keiner Datei liegen, gleich welcher Endung
+PRIVATE_KEY_RE = re.compile(rb"-----BEGIN [A-Z ]*PRIVATE KEY-----")
 TEXT_SUFFIXES = {".py", ".js", ".html", ".css", ".json", ".md", ".bat", ".cmd", ".txt", ".toml", ".cfg", ".yml", ".yaml"}
 
 
@@ -33,10 +36,13 @@ def changed_files(root: Path = PROJECT_ROOT) -> list[Path]:
 
 
 def check(path: Path) -> list[str]:
-    if path.suffix.lower() not in TEXT_SUFFIXES:
+    try:
+        data = path.read_bytes()
+    except OSError:
         return []
-    data = path.read_bytes()
-    problems = []
+    problems = ["privater Schlüssel (PEM)"] if PRIVATE_KEY_RE.search(data) else []
+    if path.suffix.lower() not in TEXT_SUFFIXES:
+        return problems
     for index, byte in enumerate(data):
         if byte < 32 and byte not in (9, 10, 13):
             line = data[:index].count(b"\n") + 1

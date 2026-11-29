@@ -1,0 +1,57 @@
+{
+ "signatures": [
+  {
+   "keyid": "1727b3beaf3ffcdaa1505e125e6d0e8b05b1ece016d093d3f95a6fa8cbb9ab2f",
+   "sig": "xEy/9vN6j7vEVTwxCj22IXGQ/JrwimgmqKp7qhT/qJZEDjoF2BTj8oBxQG8U5AsBEd2CL90aiKegPR+AYhrLBw=="
+  }
+ ],
+ "signed": {
+  "_type": "root",
+  "expires": "2027-11-29T13:18:30Z",
+  "keys": {
+   "1727b3beaf3ffcdaa1505e125e6d0e8b05b1ece016d093d3f95a6fa8cbb9ab2f": {
+    "keytype": "ed25519",
+    "public": "V41+Yye9DRM1eWphqbE5BMcNon91uTUI4+573vsiBos="
+   },
+   "4778f63d122b62d0cd0f6b17d872a27be728009a6cc8e1ee5f94e22ca9da3969": {
+    "keytype": "ed25519",
+    "public": "lWDwYsqVXsV2jJTgQUGYwNjro45F5rICk0ZGzstmsdc="
+   },
+   "ab465adcd7a13791319e479e4297f4735485bc05168b806aaf85d9b89a434a92": {
+    "keytype": "ed25519",
+    "public": "Fu636sZyLKOSAFbd2t6jgELTgddOH/mMBqbfENVIox0="
+   },
+   "db9a530db50a709854cc1505241f3778ea989a28a25fa93c02353193ad6108cf": {
+    "keytype": "ed25519",
+    "public": "pJ1jIkOZSQ41CKmIyp3HXf7kjj7Ku1Mc6cjoQMZH8TY="
+   }
+  },
+  "roles": {
+   "root": {
+    "keyids": [
+     "1727b3beaf3ffcdaa1505e125e6d0e8b05b1ece016d093d3f95a6fa8cbb9ab2f"
+    ],
+    "threshold": 1
+   },
+   "snapshot": {
+    "keyids": [
+     "ab465adcd7a13791319e479e4297f4735485bc05168b806aaf85d9b89a434a92"
+    ],
+    "threshold": 1
+   },
+   "targets": {
+    "keyids": [
+     "db9a530db50a709854cc1505241f3778ea989a28a25fa93c02353193ad6108cf"
+    ],
+    "threshold": 1
+   },
+   "timestamp": {
+    "keyids": [
+     "4778f63d122b62d0cd0f6b17d872a27be728009a6cc8e1ee5f94e22ca9da3969"
+    ],
+    "threshold": 1
+   }
+  },
+  "version": 1
+ }
+}

@@ -252,7 +252,27 @@
     - Code-Module laufen nur im Kanal Internal und im Lab, bis Schritt 9 die offenen Befunde schließt oder die Freigabe begrenzt.
   - Bekannte Grenzen (shortcut): Host und Broker sind nicht in `main.py` und nicht am Not-Aus verdrahtet, der Host hat kein `stop()` von außen (Schritt 9). Die UI-Sperren des Jobs sind gesetzt und zurückgelesen, aber nicht einzeln negativ getestet.
   - Tests: Backend 4384 bestanden, 1 übersprungen, Electron 789/789, Dateiscan 0 Funde, `settings.json` und `interactions.json` unverändert.
-- **Nächster Schritt:** Schritt 8 (Signatur-, Repository- und Release-Pipeline, TUF-lite, `tools/make_modules.py`, Schlüssel nur unter `C:\Users\Frederik\trinity-build\marketplace\`).
+- **Schritt 8 (Signatur, Katalog, Paket-Pipeline):** PROTOTYP (2026-11-29).
+  - Katalog-Client `backend/services/catalog.py` nach TUF-lite (ADR 0008): Root-Kette mit alter und neuer Signatur, dann `timestamp`, `snapshot`, `targets` und Delegationen, je mit Signatur, Ablauf, steigender Version und Hash. Rollback und Freeze werden erkannt. Ein Paket gilt nur mit passender Länge, sha256, Kanal und der Delegation, deren Namespace zur Modul-ID passt.
+  - Anbindung in `extensions.py`: `catalog_refresh`, `catalog_entries`, `catalog_check` und dasselbe `install_package` wie beim Eingang. Ein Refresh hält gesperrte Versionen und Module gesperrter Publisher sofort an, ihre Daten bleiben. Eine ältere Katalogversion als die installierte wird abgelehnt, zurück geht es nur über die Vorversion. `verified.json` merkt sich, welche Stände über den Katalog kamen.
+  - Neue Einstellung `marketplace` (`channel`, Standard `stable`; `sources`, Standard leer) in `settings.example.json` (Regel 9). Ohne Quelle gibt es keinen Katalog, installierte Module laufen weiter.
+  - Pipeline `tools/make_modules.py`: `--init-keys`, `--check`, `--build`, `--promote`, `--revoke`, `--revoke-publisher`, `--unrevoke`, `--recommend`, `--rotate`, `--refresh`. Prüft Manifest, Pflichtangaben, Lizenz (feste SPDX-Liste), Dateiliste und Hashes, SBOM, Secret-Scan, Abhängigkeiten und eine Resolver-Probe. Pakete sind deterministisch und unveränderlich, neue landen in `internal`, befördert wird nur eine Stufe.
+  - **Echte Schlüssel angelegt:** fünf Ed25519-Schlüssel (root, targets, snapshot, timestamp, publisher-trinity) unter `C:\Users\Frederik\trinity-build\marketplace\`, Katalog in `…\marketplace\repo\`. Ausgegeben wurden nur die IDs. Im Repository liegt nur die öffentliche `tools/setup/marketplace_root.json`. `update-signing-key.pem` ist unverändert (Hash vorher und nachher gleich).
+  - ADR 0008 ist PROTOTYP und hat einen Abschnitt „So gebaut“ mit allen Abweichungen vom Plan.
+  - Lab-Matrix: alle sieben Zeilen von §11.4 abgedeckt, dazu Sperrliste, Rollback und Dependency Confusion über Katalogquellen. 31 Zeilen abgedeckt, 4 folgen (Schritte 9 bis 12). Lauf: 104 Tests bestanden, 0 fehlgeschlagen.
+  - **Befund 1 (behoben):** `scan_files.py` prüfte nur Textendungen. Ein privater Schlüssel als `.pem`, `.key` oder `.bin` wäre durchgerutscht. Jetzt findet der Scan einen privaten PEM-Schlüssel in jeder Datei.
+  - **Befund 2 (behoben):** Der Secret-Scan der Pipeline kannte nur die Dateiregeln. Er nutzt jetzt zusätzlich die Schlüsselmuster der Datenschleuse.
+  - Annahmen:
+    - Quellen sind nur lokale Ordner. Eine HTTP-Quelle mit `Range` kommt erst mit der Öffnung nach außen (Stopppunkt). Unterbrochene Downloads gehen über eine `.part`-Datei weiter.
+    - Ein gesperrter Publisher hält auch installierte Module an (strenger als der Plan).
+    - Ein abgelehnter Refresh sperrt Installation und Update, bis ein gültiger Refresh kommt.
+    - Der Root-Schlüssel liegt nicht offline. Das ist eine ehrliche Grenze in ADR 0008 und offen für die Öffnung nach außen.
+    - Die öffentliche Root kommt über `git archive` mit jedem Setup an denselben Pfad. Den Katalog selbst (`repo\`) bündelt das Setup noch nicht. Das folgt mit dem Setup-Bau in Schritt 12.
+    - Die SBOM liefert der Autor mit, die Pipeline prüft nur ihre Form (ADR 0008 „So gebaut“).
+    - Der echte `timestamp` läuft am 2026-12-06 ab. Vor dem ersten Bau in Schritt 9 läuft `tools/make_modules.py --refresh`.
+  - Bekannte Grenzen (shortcut): `kind: functional` lehnt die Pipeline bis Schritt 9 ab. Der Katalog ist noch nicht über den WebSocket und nicht im Panel (Schritt 10).
+  - Tests: `test_catalog.py` 12, `test_make_modules.py` 13. Alle Schlüssel in den Tests sind Wegwerf-Schlüssel in tmp. Backend 4409 bestanden, 1 übersprungen, Electron 789/789, Dateiscan 0 Funde, `settings.json` und `interactions.json` unverändert.
+- **Nächster Schritt:** Schritt 9 (erstes isoliertes Code-Modul über die Pipeline, Kanal Internal und dann Preview; Host und Broker in `main.py` und am Not-Aus; No-Read-Up für Geheimnisse; Restricted Token; Pipeline nimmt `functional` mit Prüfung der gepinnten Abhängigkeiten).
 
 ## Stand 2026-11-25, zwölfter Auftrag (Zieldatei 60, Deep Local als Prototyp 2.x)
 

@@ -2,9 +2,9 @@
   "datum": "2026-11-29",
   "grundlage": "Marketplace-Plan v1.1 §11, docs/marketplace/teststrategie.md",
   "zusammenfassung": {
-    "zeilen_abgedeckt": 24,
-    "zeilen_folgen": 11,
-    "tests_bestanden": 92,
+    "zeilen_abgedeckt": 31,
+    "zeilen_folgen": 4,
+    "tests_bestanden": 104,
     "tests_fehlgeschlagen": 0
   },
   "matrix": {
@@ -267,25 +267,26 @@
       {
         "fall": "falsche Signatur, gesperrter Publisher, Downgrade",
         "status": "abgedeckt",
-        "rest": "Schritt 8",
-        "hinweis": "Sperrliste und Rollback-Schutz des Katalogs kommen mit der Pipeline",
         "tests": {
           "backend/tests/test_bundled_modules.py::test_damaged_bundle_is_broken_and_never_loaded": "bestanden",
           "backend/tests/test_bundled_modules.py::test_setup_install_without_signature_is_broken": "bestanden",
-          "backend/tests/test_module_lifecycle.py::test_downgrade_is_named_and_previous_versions_are_pruned": "bestanden"
+          "backend/tests/test_module_lifecycle.py::test_downgrade_is_named_and_previous_versions_are_pruned": "bestanden",
+          "backend/tests/test_catalog.py::test_gesperrte_version_wird_angehalten_und_bleibt_aus": "bestanden",
+          "backend/tests/test_catalog.py::test_abgelaufene_metadaten_rollback_und_freeze": "bestanden",
+          "backend/tests/test_catalog.py::test_rueckkehr_zur_letzten_guten_version": "bestanden"
         }
       },
       {
         "fall": "Dependency Confusion, Publisher-Imitation",
         "status": "abgedeckt",
-        "rest": "Schritt 8",
-        "hinweis": "Dependency Confusion über Katalogquellen prüft die Pipeline",
         "tests": {
           "backend/tests/test_module_manager.py::test_reserved_publishers_are_rejected": "bestanden",
           "backend/tests/test_bundled_modules.py::test_local_module_cannot_claim_trinity_publisher": "bestanden",
           "backend/tests/test_marketplace_lab.py::test_malicious_lab_package_is_rejected_before_anything_lands[Homoglyph-Publisher]": "bestanden",
           "backend/tests/test_marketplace_lab.py::test_malicious_lab_package_is_rejected_before_anything_lands[Publisher-Imitation]": "bestanden",
-          "backend/tests/test_marketplace_lab.py::test_malicious_lab_package_is_rejected_before_anything_lands[Publisher-Imitation mit Ziffer]": "bestanden"
+          "backend/tests/test_marketplace_lab.py::test_malicious_lab_package_is_rejected_before_anything_lands[Publisher-Imitation mit Ziffer]": "bestanden",
+          "backend/tests/test_catalog.py::test_delegation_cannot_publish_into_a_foreign_namespace": "bestanden",
+          "backend/tests/test_make_modules.py::test_check_rejects": "bestanden"
         }
       },
       {
@@ -297,38 +298,52 @@
     "11.4": [
       {
         "fall": "veraltete oder fremde Metadaten",
-        "status": "folgt",
-        "schritt": "Schritt 8"
+        "status": "abgedeckt",
+        "tests": {
+          "backend/tests/test_catalog.py::test_veraltete_oder_fremde_metadaten_werden_abgelehnt": "bestanden"
+        }
       },
       {
         "fall": "Download unterbrochen, Quelle weg",
-        "status": "folgt",
-        "schritt": "Schritt 8"
+        "status": "abgedeckt",
+        "tests": {
+          "backend/tests/test_catalog.py::test_download_unterbrochen_quelle_weg_geht_weiter": "bestanden"
+        }
       },
       {
         "fall": "abgelaufene Metadaten, Rollback, Freeze",
-        "status": "folgt",
-        "schritt": "Schritt 8"
+        "status": "abgedeckt",
+        "tests": {
+          "backend/tests/test_catalog.py::test_abgelaufene_metadaten_rollback_und_freeze": "bestanden"
+        }
       },
       {
         "fall": "Rotation und Widerruf eines Schlüssels",
-        "status": "folgt",
-        "schritt": "Schritt 8"
+        "status": "abgedeckt",
+        "tests": {
+          "backend/tests/test_catalog.py::test_rotation_und_widerruf_eines_schluessels": "bestanden"
+        }
       },
       {
         "fall": "gesperrte Version",
-        "status": "folgt",
-        "schritt": "Schritt 8"
+        "status": "abgedeckt",
+        "tests": {
+          "backend/tests/test_catalog.py::test_gesperrte_version_wird_angehalten_und_bleibt_aus": "bestanden"
+        }
       },
       {
         "fall": "Katalog nicht erreichbar",
-        "status": "folgt",
-        "schritt": "Schritt 8"
+        "status": "abgedeckt",
+        "tests": {
+          "backend/tests/test_catalog.py::test_katalog_nicht_erreichbar_installierte_laufen_weiter": "bestanden"
+        }
       },
       {
         "fall": "Rückkehr zur letzten guten Version",
-        "status": "folgt",
-        "schritt": "Schritt 8"
+        "status": "abgedeckt",
+        "tests": {
+          "backend/tests/test_catalog.py::test_rueckkehr_zur_letzten_guten_version": "bestanden"
+        }
       }
     ]
   },

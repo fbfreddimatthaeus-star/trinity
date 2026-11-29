@@ -387,6 +387,10 @@
     "enabled": true,
     "active": []
   },
+  "marketplace": {
+    "channel": "stable",
+    "sources": []
+  },
   "junior": {
     "enabled": false
   },

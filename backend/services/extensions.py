@@ -44,6 +44,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
+from backend.services import catalog as catalog_client
 from backend.services import config, module_resolver, policy_engine, prompt_guard
 from backend.services import extension_points as points
 
@@ -62,6 +63,9 @@ PREVIOUS_KEEP = 2
 # Update eines freigegebenen Moduls (Marketplace §11.1): wartet in .pending/<id>/, die alte Version läuft weiter,
 # bis der Nutzer die neue aktiviert und ihre Rechte bestätigt
 PENDING_DIRNAME = ".pending"
+CATALOG_DIRNAME = ".catalog"                         # geprüfter Katalog-Stand, Downloads, verified.json (ADR 0008)
+VERIFIED_NAME = "verified.json"                      # {id: [Fingerprints]}: Stände, die über den Katalog kamen
+MAX_VERIFIED = 20
 APPROVAL_MARK = "freigabe.json"   # in .previous/<id>-<zeit>/: diese Vorversion war beim Update freigegeben
 # Gebündelte First-Party-Module (ADR 0005 §9, Schritt 4c): kommen nur mit Setup oder Update, gelten nur mit dem
 # signierten Index (gleicher Schlüssel wie latest.json); was nicht passt, ist „broken“ und wird nie geladen
@@ -566,9 +570,11 @@ def _load_v2(ext: Extension, folder: Path, manifest: dict) -> Extension:
         errors.append("„publisher“ muss das erste Segment der ID sein")
     elif publisher == "local":
         errors.append("Publisher „local“ ist für selbst erstellte Erweiterungen im alten Format reserviert")
-    elif publisher == "trinity" and ext.source != "bundled":
-        # ADR 0005 §2: ein trinity-Paket außerhalb von modules/ gilt erst mit geprüfter Signatur (ADR 0008)
-        errors.append("Publisher „trinity“ ist nur für mitgelieferte, signierte Module erlaubt")
+    elif publisher == "trinity" and ext.source not in ("bundled", "catalog"):
+        # ADR 0005 §2, ADR 0008 §3: außerhalb von modules/ gilt ein trinity-Paket nur, wenn genau dieser Stand
+        # über den signierten Katalog kam (Delegation trinity) — das Präfix der ID allein beweist nichts
+        errors.append("Publisher „trinity“ ist nur für mitgelieferte, signierte Module erlaubt "
+                      "(mit dem Setup oder über den geprüften Katalog)")
     elif publisher != "trinity" and _imitates_trinity(publisher):
         # Marketplace §11.3 (Publisher-Imitation): tr1nity, trlnity, trinity-labs sehen aus wie First-Party
         errors.append(f"Publisher „{publisher}“ ähnelt „trinity“ (Imitation) und ist nicht erlaubt")
@@ -964,6 +970,41 @@ PROFILE_TAIL = ("Diese Stilvorgaben gelten nur, soweit sie identity.md, den Fakt
 NO_PLAN = {"modules": {}, "holders": {}}
 
 
+def _catalog_dir() -> Path:
+    return EXTENSIONS_DIR / CATALOG_DIRNAME
+
+
+def _verified() -> dict:
+    try:
+        data = json.loads((_catalog_dir() / VERIFIED_NAME).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _remember_verified(ext_id: str, fingerprint: str) -> None:
+    """Merkt sich einen Stand, der über den signierten Katalog geprüft wurde (Länge, sha256, Delegation)."""
+    data = _verified()
+    known = [f for f in data.get(ext_id, []) if isinstance(f, str) and f != fingerprint]
+    data[ext_id] = (known + [fingerprint])[-MAX_VERIFIED:]
+    folder = _catalog_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    tmp = folder / (VERIFIED_NAME + ".tmp")
+    tmp.write_text(json.dumps(data, sort_keys=True), encoding="utf-8")
+    os.replace(tmp, folder / VERIFIED_NAME)
+
+
+def _load_installed(folder: Path, verified: dict | None = None) -> Extension:
+    """Installiertes, wartendes oder früheres Modul: Herkunft „catalog“ nur, wenn genau dieser Stand (Fingerprint
+    über Manifest samt Datei-Hashes) über den Katalog kam. Jeder andere Stand gilt als lokal."""
+    known = (verified if verified is not None else _verified()).get(folder.name)
+    if isinstance(known, list) and known:
+        ext = load_extension(folder, "catalog")
+        if ext.fingerprint in known:
+            return ext
+    return load_extension(folder)
+
+
 def _bundled_index() -> tuple[str, str, dict]:
     """Liest den signierten Index der gebündelten Module -> (Zustand, Grund, Index).
     Zustand: signed | unsigned (Entwicklung, ohne .sig) | broken | none (kein modules/)."""
@@ -1069,7 +1110,8 @@ class ExtensionManager:
             folders = sorted(p for p in EXTENSIONS_DIR.iterdir() if p.is_dir() and not p.name.startswith("."))
         except OSError:
             folders = []
-        return [load_extension(folder) for folder in folders] + scan_bundled()[0]
+        verified = _verified()
+        return [_load_installed(folder, verified) for folder in folders] + scan_bundled()[0]
 
     def bundled_report(self) -> dict:
         """Prüfstand der gebündelten Module für Health: state signed | unsigned | broken | none."""
@@ -1426,6 +1468,11 @@ class ExtensionManager:
             return "Diese Erweiterung gibt es nicht.", {}
         update = self._pending(ext.id) if ext.source != "bundled" else None
         replaced = None
+        target_ext = update if update is not None and fingerprint == update.fingerprint else ext
+        revoked = self._revocation(target_ext)
+        if revoked:
+            return f"„{ext.name}“ {target_ext.version} ist gesperrt ({revoked}). Es lässt sich erst wieder " \
+                   "einschalten, wenn die Sperre aufgehoben ist.", {}
         if update is not None and fingerprint == update.fingerprint and fingerprint != ext.fingerprint:
             # wartendes Update: geplant wird mit der neuen Version, die alte läuft bis zur Ausführung weiter
             replaced, ext = ext, update
@@ -1565,14 +1612,22 @@ class ExtensionManager:
             return "Erweiterungen sind abgeschaltet (extensions.enabled)."
         if not isinstance(file_name, str) or file_name not in self.packages():
             return "Dieses Paket liegt nicht im Eingang."
+        return self._check_file(EXTENSIONS_DIR / INBOX_DIRNAME / file_name, file_name)
+
+    def _check_file(self, path: Path, file_name: str, entry: dict | None = None) -> str | tuple[str, dict]:
+        """Gemeinsamer Teil für Eingang und Katalog. `entry`: der geprüfte Katalogeintrag (Länge und sha256 hat
+        `catalog.fetch` schon geprüft) — dann müssen ID, Version und Publisher genau dazu passen."""
         quarantine = EXTENSIONS_DIR / QUARANTINE_DIRNAME
         _clean_stale(quarantine)
         _clean_stale(EXTENSIONS_DIR / STAGING_DIRNAME)
         errors: list[str] = []
-        package = read_package(EXTENSIONS_DIR / INBOX_DIRNAME / file_name, errors)
+        package = read_package(path, errors)
         if package is None:
             return f"Paket abgelehnt: {'; '.join(errors)}"
         manifest, data = package
+        if entry is not None and (manifest.get("id"), manifest.get("version"), manifest.get("publisher")) != \
+                (entry.get("id"), entry.get("version"), entry.get("publisher")):
+            return "Paket abgelehnt: Inhalt passt nicht zum signierten Katalogeintrag."
         token = secrets.token_hex(16)
         holder = quarantine / token
         try:
@@ -1581,12 +1636,23 @@ class ExtensionManager:
             _remove_tree(holder)
             logger.warning("Paket %s: Quarantäne fehlgeschlagen: %s", _safe(file_name), exc)
             return "Das Paket konnte nicht in die Quarantäne entpackt werden."
-        ext = load_extension(holder / manifest["id"])
+        ext = (load_extension(holder / manifest["id"], "catalog") if entry is not None
+               else _load_installed(holder / manifest["id"]))
         if not ext.valid:
             _remove_tree(holder)
             return f"Paket abgelehnt: {'; '.join(ext.errors)}"
+        revoked = self._revocation(ext)
+        if revoked:
+            _remove_tree(holder)
+            return f"Paket abgelehnt: {revoked}."
         extensions = self.scan()
         current = next((e for e in extensions if e.id == ext.id), None)
+        if (entry is not None and current is not None
+                and module_resolver.parse_version(ext.version) < module_resolver.parse_version(current.version)):
+            # Rollback-Schutz: ältere Katalogversionen nur über „Vorversion wiederherstellen“
+            _remove_tree(holder)
+            return (f"Version {ext.version} ist älter als die installierte {current.version}. Ein Downgrade über "
+                    "den Katalog ist gesperrt — nutze „Vorversion wiederherstellen“.")
         if current is not None and current.fingerprint == ext.fingerprint:
             _remove_tree(holder)
             return "Genau dieser Stand ist schon installiert."
@@ -1612,7 +1678,69 @@ class ExtensionManager:
             text += f" Belegt einen Platz von {', '.join(displaced)} — beim Aktivieren entscheidest du."
         text += (" Die Rechte bestätigst du beim Aktivieren einzeln." if waits
                  else " Es bleibt aus, bis du es aktivierst; die Rechte bestätigst du dann einzeln.")
+        if entry is not None:
+            _remember_verified(ext.id, ext.fingerprint)
         return text, {"token": token, "fingerprint": ext.fingerprint}
+
+    # ---- Katalog (ADR 0008)
+    def catalog(self) -> catalog_client.Catalog:
+        """Quellen aus `marketplace.sources` (lokale Ordner, Spiegel der Reihe nach). Stand liegt in `.catalog/`."""
+        raw = self.settings.get("marketplace") if isinstance(self.settings.get("marketplace"), dict) else {}
+        sources = [s for s in raw.get("sources", []) if isinstance(s, str) and s.strip()] \
+            if isinstance(raw.get("sources"), list) else []
+        return catalog_client.Catalog(_catalog_dir(), sources[:catalog_client.MAX_SOURCES])
+
+    def channel(self) -> str:
+        raw = self.settings.get("marketplace") if isinstance(self.settings.get("marketplace"), dict) else {}
+        return raw.get("channel") if raw.get("channel") in CHANNELS else "stable"
+
+    def _revocation(self, ext: Extension) -> str:
+        """Sperre aus dem zuletzt geprüften Katalog. Mitgelieferte Module kommen mit dem Setup (eigene Signatur)."""
+        if ext.source == "bundled":
+            return ""
+        return catalog_client.revocation(self.catalog().state(), ext.id, ext.version, ext.publisher)
+
+    def catalog_refresh(self, now: datetime | None = None) -> dict:
+        """Katalog neu prüfen und gesperrte installierte Module sofort anhalten (Marketplace §7, ADR 0008 §5)."""
+        if not self.enabled:
+            return {"status": "off", "text": "Erweiterungen sind abgeschaltet (extensions.enabled)."}
+        result = self.catalog().refresh(now)
+        if result["status"] == "ok":
+            stopped = self._apply_revocations()
+            if stopped:
+                result["stopped"] = stopped
+                result["text"] += (f" Gesperrt und angehalten: {', '.join(stopped)}. Ihre Daten bleiben erhalten; "
+                                   "einschalten geht erst wieder, wenn die Sperre aufgehoben ist.")
+        return result
+
+    def _apply_revocations(self) -> list[str]:
+        approved = self._approved()
+        stopped = []
+        for ext in self.scan():
+            reason = self._revocation(ext) if ext.id in approved else ""
+            if reason and self.deactivate(ext.id)[0]:
+                _audit("module.revoked", ext.id, f"{ext.version} {reason}"[:200])
+                stopped.append(ext.name)
+        return stopped
+
+    def catalog_entries(self) -> list[dict]:
+        """Pakete des geprüften Stands für den eingestellten Kanal (ohne gesperrte)."""
+        return self.catalog().entries(self.channel()) if self.enabled else []
+
+    def catalog_check(self, name: str, now: datetime | None = None) -> str | tuple[str, dict]:
+        """Installation aus dem Katalog, Teil 1: Paket laden (fortsetzbar, sha256), dann wie aus dem Eingang prüfen.
+        Teil 2 ist dasselbe install_package wie beim Eingang."""
+        if not self.enabled:
+            return "Erweiterungen sind abgeschaltet (extensions.enabled)."
+        client = self.catalog()
+        entry = next((e for e in client.entries(self.channel()) if e.get("name") == name), None)
+        if entry is None:
+            return "Dieses Paket steht nicht im geprüften Katalog (oder nicht in deinem Kanal)."
+        try:
+            path = client.fetch(entry, now)
+        except catalog_client.CatalogError as exc:
+            return exc.text
+        return self._check_file(path, name, entry)
 
     def install_package(self, token: str, fingerprint: str) -> tuple[bool, str]:
         """Installation, Teil 2 (bestätigt): Staging, Smoke-Test, Registrierung. Die bisherige Version wird
@@ -1630,10 +1758,13 @@ class ExtensionManager:
         if len(inner) != 1 or _is_link(inner[0]) or not inner[0].is_dir() or not valid_id(inner[0].name):
             _remove_tree(holder)
             return False, expired
-        ext = load_extension(inner[0])
+        ext = _load_installed(inner[0])
         if not ext.valid or ext.fingerprint != fingerprint:
             _remove_tree(holder)
             return False, "Das Paket hat sich seit der Prüfung geändert — bitte noch einmal prüfen."
+        if self._revocation(ext):
+            _remove_tree(holder)
+            return False, f"Paket abgelehnt: {self._revocation(ext)}."
         staging = EXTENSIONS_DIR / STAGING_DIRNAME / token
         staged = staging / ext.id
         try:
@@ -1646,7 +1777,7 @@ class ExtensionManager:
             return False, "Konnte das Paket nicht bereitstellen."
         _remove_tree(holder)
         # Smoke-Test: am neuen Ort gleicher Stand, und der Resolver kann das Modul neben den anderen einordnen
-        check = load_extension(staged)
+        check = _load_installed(staged)
         others = [e for e in self.scan() if e.id != ext.id]
         status = self.plan(others + [check])["modules"].get(check.id, {}).get("status")
         if not check.valid or check.fingerprint != fingerprint or status in (None, "invalid"):
@@ -1657,7 +1788,7 @@ class ExtensionManager:
         if os.path.lexists(target) and (_is_link(target) or not target.is_dir()):
             _remove_tree(staging)
             return False, "Am Zielort liegt keine normale Erweiterung — nichts wurde installiert."
-        old = load_extension(target) if target.exists() else None
+        old = _load_installed(target) if target.exists() else None
         if old is not None and self._approved().get(old.id) == old.fingerprint:
             # freigegeben: die alte Version läuft weiter, die neue wartet auf die Zustimmung (Marketplace §11.1)
             self._discard_pending(ext.id)
@@ -1718,7 +1849,7 @@ class ExtensionManager:
     def _previous_version(self, ext_id: str) -> str:
         """Version der neuesten gültigen Vorversion oder "" — das Panel bietet dann den Rollback an."""
         versions = self._previous_versions(ext_id)
-        prev = load_extension(versions[0] / ext_id) if versions else None
+        prev = _load_installed(versions[0] / ext_id) if versions else None
         return prev.version if prev is not None and prev.valid else ""
 
     def _prune_previous(self, ext_id: str) -> None:
@@ -1735,7 +1866,7 @@ class ExtensionManager:
         folder = base / ext_id
         if not valid_id(ext_id) or not folder.is_dir() or _is_link(base) or _is_link(folder):
             return None
-        ext = load_extension(folder)
+        ext = _load_installed(folder)
         return ext if ext.valid else None
 
     @staticmethod
@@ -1789,7 +1920,7 @@ class ExtensionManager:
         versions = self._previous_versions(ext_id)
         if not versions:
             return f"„{current.name}“ hat keine Vorversion."
-        prev = load_extension(versions[0] / ext_id)
+        prev = _load_installed(versions[0] / ext_id)
         if not prev.valid:
             return f"Die Vorversion von „{current.name}“ ist ungültig: {'; '.join(prev.errors)}"
         text = (f"„{current.name}“ auf Version {prev.version} zurücksetzen? Version {current.version} kommt in den "
@@ -1807,13 +1938,13 @@ class ExtensionManager:
         if not versions or versions[0].name != previous_name:
             return False, changed
         holder = versions[0]
-        prev = load_extension(holder / ext_id)
+        prev = _load_installed(holder / ext_id)
         if not prev.valid or prev.fingerprint != fingerprint:
             return False, changed
         target = EXTENSIONS_DIR / ext_id
         if _is_link(target) or not target.is_dir():
             return False, "Diese Erweiterung gibt es nicht."
-        current = load_extension(target)
+        current = _load_installed(target)
         current_version = current.version
         earlier = self._earlier_grant(holder, current, prev)
         trash = _stamped(EXTENSIONS_DIR / TRASH_DIRNAME, ext_id)
