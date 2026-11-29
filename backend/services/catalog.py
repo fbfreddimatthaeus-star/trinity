@@ -15,6 +15,7 @@ import base64
 import binascii
 import hashlib
 import json
+import logging
 import os
 import re
 from datetime import datetime, timedelta, timezone
@@ -32,6 +33,7 @@ CHANNELS = ("internal", "preview", "beta", "stable")      # gleich extensions.CH
 MAX_META_BYTES = 1_000_000
 MAX_PACKAGE_BYTES = 5_000_000                             # ADR 0008 §6: funktional höchstens 5 MB
 MAX_ROOT_STEPS = 32
+logger = logging.getLogger(__name__)
 MAX_SOURCES = 5
 CHUNK = 64 * 1024
 STATE_NAME = "state.json"
@@ -112,7 +114,8 @@ def dump(envelope: dict) -> bytes:
 def _json(data: bytes, what: str) -> dict:
     try:
         value = json.loads(data.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError):
+        canonical(value)  # einzelne Surrogate (\ud800) ließen sich später nicht signaturgleich kodieren
+    except (UnicodeError, ValueError, RecursionError):
         raise CatalogError("meta.format", f"{what}: kein gültiges JSON") from None
     if not isinstance(value, dict):
         raise CatalogError("meta.format", f"{what}: kein JSON-Objekt")
@@ -132,7 +135,7 @@ def verify(envelope: dict, kind: str, keys: dict, keyids, threshold) -> dict:
     good: set[str] = set()
     for entry in signatures[:16]:
         kid = entry.get("keyid") if isinstance(entry, dict) else None
-        if kid in good or kid not in keyids or not isinstance(keys.get(kid), dict):
+        if not isinstance(kid, str) or kid in good or kid not in keyids or not isinstance(keys.get(kid), dict):
             continue
         try:
             public = Ed25519PublicKey.from_public_bytes(base64.b64decode(keys[kid]["public"], validate=True))
@@ -350,6 +353,10 @@ class Catalog:
                 new_state = self._verify(source, state, ts_bytes, now)
             except CatalogError as exc:
                 errors.append(exc)
+                continue
+            except Exception as exc:  # Vertrauensgrenze: ein kaputter Spiegel darf den Refresh nicht abbrechen
+                logger.warning("Katalogquelle %s: %s", source, type(exc).__name__)
+                errors.append(CatalogError("meta.format", f"Quelle fehlerhaft ({type(exc).__name__})"))
                 continue
             self._save(new_state)
             return {"status": "ok", "verified_at": new_state["verified_at"], "packages": len(new_state["packages"]),

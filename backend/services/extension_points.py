@@ -497,7 +497,7 @@ def check_contribution(module_id: str, entry, read_payload: Callable, errors: li
         return None
     try:
         data = json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
         errors.append(f"{cid}: {payload} ist kein gültiges JSON")
         return None
     if isinstance(data, dict) and "id" in data and data["id"] != cid:

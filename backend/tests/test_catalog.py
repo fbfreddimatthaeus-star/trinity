@@ -316,3 +316,38 @@ def test_rueckkehr_zur_letzten_guten_version(lab, repo):
     assert ok, message
     entry = item(mgr)
     assert (entry["version"], entry["status"], entry["source"]) == ("1.0.0", "active", "catalog")
+
+
+def test_gesperrte_vorversion_wird_nicht_zurueckgeholt(lab, repo):
+    mgr = installed_active(lab, repo)
+    publish(repo, files(version="1.1.0", title="Blick neu"))
+    assert mgr.catalog_refresh(NOW)["status"] == "ok"
+    offer = install(mgr, name_of("acme.blick", "1.1.0"))
+    assert mgr.activate("acme.blick", offer["fingerprint"])[0] is True
+    _, extra = mgr.rollback_offer("acme.blick")
+    repo.revoke("acme.blick", "1.0.0", "Lücke", NOW)
+    assert mgr.catalog_refresh(NOW)["status"] == "ok"
+    assert "gesperrt" in mgr.rollback_offer("acme.blick")
+    ok, message = mgr.rollback("acme.blick", extra["previous"], extra["fingerprint"])
+    assert not ok and "Lücke" in message
+    assert (item(mgr)["version"], item(mgr)["status"]) == ("1.1.0", "active")
+
+
+@pytest.mark.parametrize("kaputt", ["keyid", "surrogat", "tief"])
+def test_kaputte_metadaten_sperren_und_der_naechste_spiegel_zaehlt(lab, repo, tmp_path, kaputt):
+    publish(repo, files())
+    mirror = tmp_path / "spiegel"
+    shutil.copytree(repo.dir, mirror)
+    ts = mirror / "timestamp.json"
+    if kaputt == "keyid":
+        env = json.loads(ts.read_bytes())
+        env["signatures"][0]["keyid"] = ["nicht", "hashbar"]
+        ts.write_text(json.dumps(env), encoding="utf-8")
+    elif kaputt == "surrogat":
+        ts.write_bytes(b'{"signed": {"_type": "timestamp", "x": "\ud800"}, "signatures": []}')
+    else:
+        ts.write_bytes(b"[" * 100_000)
+    result = manager([mirror]).catalog_refresh(NOW)
+    assert result["status"] == "blocked"
+    assert result["code"] == ("meta.signature" if kaputt == "keyid" else "meta.format")
+    assert manager([mirror, repo.dir]).catalog_refresh(NOW)["status"] == "ok"

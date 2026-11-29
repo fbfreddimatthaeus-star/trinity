@@ -262,6 +262,10 @@
   - Lab-Matrix: alle sieben Zeilen von §11.4 abgedeckt, dazu Sperrliste, Rollback und Dependency Confusion über Katalogquellen. 31 Zeilen abgedeckt, 4 folgen (Schritte 9 bis 12). Lauf: 104 Tests bestanden, 0 fehlgeschlagen.
   - **Befund 1 (behoben):** `scan_files.py` prüfte nur Textendungen. Ein privater Schlüssel als `.pem`, `.key` oder `.bin` wäre durchgerutscht. Jetzt findet der Scan einen privaten PEM-Schlüssel in jeder Datei.
   - **Befund 2 (behoben):** Der Secret-Scan der Pipeline kannte nur die Dateiregeln. Er nutzt jetzt zusätzlich die Schlüsselmuster der Datenschleuse.
+  - **Nachtrag Sicherheitsreview (2026-11-29, behoben):** Ein automatischer Review des Schritt-8-Codes fand drei Lücken, alle mit Test geschlossen.
+    - **Befund 3:** „Vorversion wiederherstellen“ holte auch eine gesperrte Vorversion zurück. Angebot und Rollback prüfen jetzt die Sperrliste (`test_gesperrte_vorversion_wird_nicht_zurueckgeholt`).
+    - **Befund 4:** Eine Signatur mit `keyid` als Liste oder Objekt brach die Prüfung mit `TypeError` ab. Jetzt zählt sie nicht, der Refresh wird sauber mit `meta.signature` abgelehnt.
+    - **Befund 5:** Ein einzelnes Surrogat (`\ud800`) oder tief verschachteltes JSON in den Metadaten brach Prüfung und Refresh ab. Jetzt gilt das als `meta.format`, und der nächste Spiegel wird versucht (`test_kaputte_metadaten_sperren_und_der_naechste_spiegel_zaehlt`). Der Refresh fängt zusätzlich jeden unerwarteten Fehler einer Quelle ab. Dieselbe `RecursionError`-Lücke in Manifest, Paket, SBOM und Payloads ist mit geschlossen (`test_deeply_nested_json_is_rejected_not_crashing`).
   - Annahmen:
     - Quellen sind nur lokale Ordner. Eine HTTP-Quelle mit `Range` kommt erst mit der Öffnung nach außen (Stopppunkt). Unterbrochene Downloads gehen über eine `.part`-Datei weiter.
     - Ein gesperrter Publisher hält auch installierte Module an (strenger als der Plan).

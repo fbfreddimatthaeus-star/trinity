@@ -114,6 +114,7 @@ Die Ausgabe liegt in `trinity-build\marketplace\repo\`. Ein Upload findet nicht 
 - Ein abgelehnter Refresh (Signatur, Rollback, Freeze, Ablauf, fremde Delegation) speichert einen Sperrgrund im Stand. Installation und Update sind dann gesperrt, installierte Module laufen weiter. Der nächste gültige Refresh hebt die Sperre auf.
 - Ohne erreichbare Quelle bleibt der letzte geprüfte Stand unverändert. Ist er abgelaufen, sind Installation und Update gesperrt, installierte Module laufen weiter.
 - Die Versionen jeder Rolle zählen über eine Rotation hinweg weiter und fangen nie wieder bei 1 an. So greift der Rollback-Schutz auch nach einer Rotation. Metadaten, die mit einem zurückgezogenen Schlüssel signiert sind, lehnt der Client ab (`meta.signature`).
+- Kaputte Metadaten (Schlüssel-ID kein Text, einzelne Surrogate, zu tiefe Verschachtelung) lehnt der Client als `meta.signature` bzw. `meta.format` ab, statt abzustürzen. Ein unerwarteter Fehler einer Quelle bricht den Refresh nicht ab, die nächste Quelle wird versucht. Eine gesperrte Vorversion wird nie wiederhergestellt (Sicherheitsreview 2026-11-29).
 
 **Sperrliste und Herkunft**
 - Ein gesperrter Publisher hält auch seine schon installierten Module an, nicht nur neue Installationen (strenger als Punkt 5). Ihre Daten bleiben.

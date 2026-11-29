@@ -258,7 +258,7 @@ _needed_permissions = needed_permissions   # alter Name, self_optimize nutzt ihn
 def _check_theme(raw: bytes, errors: list[str]):
     try:
         data = json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
         errors.append("theme.json ist kein gültiges JSON")
         return None
     variables = data.get("vars") if isinstance(data, dict) else None
@@ -276,7 +276,7 @@ def _check_theme(raw: bytes, errors: list[str]):
 def _check_layout(raw: bytes, errors: list[str]):
     try:
         data = json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
         errors.append("layout.json ist kein gültiges JSON")
         return None
     return check_layout_data(data, errors)
@@ -328,7 +328,7 @@ def _check_profile(raw: bytes, errors: list[str]):
 def _check_skill(raw: bytes, errors: list[str]):
     try:
         data = json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
         errors.append("skill.json ist kein gültiges JSON")
         return None
     return check_skill_data(data, errors)
@@ -405,7 +405,7 @@ def load_extension(folder: Path, source: str = "local") -> Extension:
         return ext
     try:
         manifest = json.loads(manifest_raw.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
         errors.append("manifest.json ist kein gültiges JSON")
         return ext
     if not isinstance(manifest, dict):
@@ -868,7 +868,7 @@ def read_package(zip_path: Path, errors: list[str]) -> tuple[dict, dict[str, byt
 
     try:
         manifest = json.loads(data["manifest.json"].decode("utf-8"))
-    except (KeyError, UnicodeDecodeError, json.JSONDecodeError):
+    except (KeyError, UnicodeDecodeError, json.JSONDecodeError, RecursionError):
         errors.append("manifest.json fehlt im Paket oder ist kein JSON")
         return None
     if not isinstance(manifest, dict) or manifest.get("manifestVersion") != 2:
@@ -884,7 +884,7 @@ def read_package(zip_path: Path, errors: list[str]) -> tuple[dict, dict[str, byt
         return None
     try:
         sbom = json.loads(data["sbom.json"].decode("utf-8"))
-    except (KeyError, UnicodeDecodeError, json.JSONDecodeError):
+    except (KeyError, UnicodeDecodeError, json.JSONDecodeError, RecursionError):
         sbom = None
     if not isinstance(sbom, dict) or sbom.get("bomFormat") != "CycloneDX":
         errors.append("sbom.json (CycloneDX) fehlt im Paket")
@@ -1923,6 +1923,9 @@ class ExtensionManager:
         prev = _load_installed(versions[0] / ext_id)
         if not prev.valid:
             return f"Die Vorversion von „{current.name}“ ist ungültig: {'; '.join(prev.errors)}"
+        revoked = self._revocation(prev)
+        if revoked:
+            return f"Die Vorversion von „{current.name}“ ist gesperrt: {revoked}."
         text = (f"„{current.name}“ auf Version {prev.version} zurücksetzen? Version {current.version} kommt in den "
                 "Papierkorb.")
         text += (" Die Vorversion war freigegeben und ist dann wieder freigegeben."
@@ -1941,6 +1944,9 @@ class ExtensionManager:
         prev = _load_installed(holder / ext_id)
         if not prev.valid or prev.fingerprint != fingerprint:
             return False, changed
+        revoked = self._revocation(prev)
+        if revoked:
+            return False, f"Die Vorversion ist gesperrt: {revoked}."
         target = EXTENSIONS_DIR / ext_id
         if _is_link(target) or not target.is_dir():
             return False, "Diese Erweiterung gibt es nicht."

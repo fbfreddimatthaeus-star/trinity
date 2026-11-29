@@ -230,3 +230,17 @@ def test_missing_dependency_names_the_range_and_delete_protects_dependents(ext_d
     assert ok and "Ohne sie ruhen auch: Kurz" in message
     items = {i["id"]: i for i in mgr.info()["items"]}
     assert items["acme.stil.a"]["status"] == "missing_dependency"
+
+
+@pytest.mark.parametrize("target", ["manifest.json", "data.json"])
+def test_deeply_nested_json_is_rejected_not_crashing(ext_dir, target):
+    """Sicherheitsreview Schritt 8: tief verschachteltes JSON darf die Prüfung nicht abbrechen (RecursionError)."""
+    folder = write_theme(ext_dir)
+    deep = b"[" * 19_000  # unter MAX_FILE_BYTES, damit wirklich der Parser läuft
+    (folder / target).write_bytes(deep)
+    if target == "data.json":  # Prüfsumme passend, damit die Payload-Prüfung wirklich läuft
+        manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+        manifest["files"]["data.json"] = hashlib.sha256(deep).hexdigest()
+        (folder / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    ext = load_extension(folder)
+    assert not ext.valid and "kein gültiges JSON" in " | ".join(ext.errors)
