@@ -372,6 +372,12 @@ describe("Models/Connect/Skills — IPC und Inhalte", () => {
     assert.doesNotMatch(src, /confirming/);
     assert.match(src, /text: "Löschen …", on: \{ click: send\(\{ type: "extension_delete", id: item\.id \}\) \}/);
     assert.match(src, /send\(\{ type: "extension_delete", id: item\.id, with_data: true \}\)/);
+    // Marketplace 4c: mitgelieferte Module nur abschalten, nie löschen; „defekt“ ohne Aktivieren; Hinweis unsigniert
+    assert.match(src, /broken: \["defekt", "err"\]/);
+    assert.match(src, /if \(!UNUSABLE\.includes\(item\.status\) && \(!live \|\| displaces\.length\)\)/);
+    assert.match(src, /if \(!item\.bundled\) \{\s+buttons\.push\(h\("button", \{ class: "sp-btn danger", type: "button", text: "Löschen …"/);
+    assert.match(src, /if \(!item\.bundled && item\.data && item\.data\.files\)/);
+    assert.match(src, /if \(item\.unsigned\) body\.push\(h\("div", \{ class: "sp-status warn", text: "unsigniert \(Entwicklung\)" \}\)\)/);
     assert.match(src, /send\(\{ type: "extension_activate", id: item\.id, fingerprint: item\.fingerprint/);
     assert.match(src, /send\(\{ type: "extension_rollback", id: item\.id \}\)/);
     assert.match(src, /ctx\.send\(\{ type: "extension_install", file: name \}\)/);

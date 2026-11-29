@@ -137,6 +137,22 @@ def verify_signature(manifest: dict, public_key: Path = PUBLIC_KEY, field: str =
         raise UpdateError("Die latest.json ist nicht gültig signiert — nichts geladen.") from exc
 
 
+def verify_bytes(data: bytes, signature_b64: str, public_key: Path = PUBLIC_KEY) -> bool:
+    """Ed25519-Signatur über rohe Bytes, gleicher Schlüssel wie die latest.json (ADR 0005 §9: Index der
+    gebündelten Module, make_setup.write_module_index signiert genau diese Bytes)."""
+    import base64
+
+    from cryptography.exceptions import InvalidSignature
+    from cryptography.hazmat.primitives.serialization import load_pem_public_key
+
+    try:
+        load_pem_public_key(public_key.read_bytes()).verify(base64.b64decode(signature_b64.strip(), validate=True),
+                                                           data)
+    except (OSError, ValueError, TypeError, AttributeError, InvalidSignature):
+        return False
+    return True
+
+
 def fetch_manifest(url: str, get=requests.get, public_key: Path = PUBLIC_KEY) -> dict:
     if not _allowed_url(url):
         raise UpdateError("Die Update-Adresse muss mit https:// beginnen.")

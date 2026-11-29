@@ -3,7 +3,9 @@
 // Erweiterungen-Panel (2026-11-07, Zieldatei v5.2 Abschnitt 5, 1.0-Kriterium 1).
 //
 // - Liste aller Erweiterungen aus extensions/<id>/ (WS `extensions_get` -> `extensions_info`):
-//   Name, Typ, Version, Herkunft, Status (aktiv / aus / geändert / ruht / bitte wählen / ungültig) mit Grund.
+//   Name, Typ, Version, Herkunft, Status (aktiv / aus / geändert / ruht / bitte wählen / ungültig / defekt) mit Grund.
+// - Mitgelieferte Module (modules/, Schritt 4c) lassen sich nur abschalten, nie löschen; „defekt“ heißt: passt nicht
+//   zum signierten Index und wird nie geladen. Im Entwicklungsstand ohne Signatur steht „unsigniert (Entwicklung)“.
 // - Belegt ein anderes Modul denselben Platz (Resolver, ADR 0005), heißt der Knopf „Stattdessen verwenden …“;
 //   die Rückfrage nennt, wer dann ruht (`displaces`), erst dann geht `choose: true` mit.
 // - Vor dem Aktivieren sieht der Nutzer Beschreibung, Rechte, Daten- und Netzwerkzugriffe und Abhängigkeiten
@@ -27,7 +29,9 @@
     blocked: ["ruht", "warn"],
     needs_decision: ["bitte wählen", "warn"],
     invalid: ["ungültig", "err"],
+    broken: ["defekt", "err"],
   };
+  const UNUSABLE = ["invalid", "broken"];
   // Marketplace Schritt 4a (ADR 0005): der Resolver schaltet nie still ab — wer wirkt, entscheidet der Nutzer
   const LIVE = ["active", "needs_decision"];
 
@@ -70,6 +74,7 @@
       body.push(h("ul", { class: "sp-list sp-small" }, item.errors.map((e) => h("li", { class: "sp-status err", text: `• ${e}` }))));
     }
     if (item.reason) body.push(h("div", { class: "sp-status warn", text: item.reason }));
+    if (item.unsigned) body.push(h("div", { class: "sp-status warn", text: "unsigniert (Entwicklung)" }));
 
     const displaces = Array.isArray(item.displaces) ? item.displaces : [];
     const send = (payload) => () => ctx.send(payload);
@@ -80,7 +85,7 @@
     }
     // Marketplace Schritt 4b: jede Rückfrage (Rechte, wer ruht, Vorversion, Daten) stellt der Server mit Nonce
     // (confirm_offer) — choose nur, wenn das Panel einen anderen Halter zeigt; der Server nennt ihn in der Rückfrage
-    if (item.status !== "invalid" && (!live || displaces.length)) {
+    if (!UNUSABLE.includes(item.status) && (!live || displaces.length)) {
       const label = displaces.length ? "Stattdessen verwenden …" : "Aktivieren …";
       buttons.push(h("button", { class: "sp-btn primary", type: "button", text: label,
         on: { click: send({ type: "extension_activate", id: item.id, fingerprint: item.fingerprint, choose: displaces.length > 0 }) } }));
@@ -88,8 +93,10 @@
     if (item.previous) {
       buttons.push(h("button", { class: "sp-btn", type: "button", text: `Vorversion ${item.previous} wiederherstellen …`, on: { click: send({ type: "extension_rollback", id: item.id }) } }));
     }
-    buttons.push(h("button", { class: "sp-btn danger", type: "button", text: "Löschen …", on: { click: send({ type: "extension_delete", id: item.id }) } }));
-    if (item.data && item.data.files) {
+    if (!item.bundled) {
+      buttons.push(h("button", { class: "sp-btn danger", type: "button", text: "Löschen …", on: { click: send({ type: "extension_delete", id: item.id }) } }));
+    }
+    if (!item.bundled && item.data && item.data.files) {
       buttons.push(h("button", { class: "sp-btn danger", type: "button", text: "Löschen mit Daten …", on: { click: send({ type: "extension_delete", id: item.id, with_data: true }) } }));
     }
     body.push(h("div", { class: "sp-row" }, buttons));

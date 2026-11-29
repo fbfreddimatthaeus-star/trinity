@@ -8,3 +8,6 @@
 # Mitgelieferte Display-Bibliotheken (Zieldatei 5.6): Bytes muessen dem SRI-Hash in
 # projection-view.js entsprechen, deshalb nie Zeilenenden umwandeln.
 electron/renderer/vendor/** binary
+
+# Marketplace 4c: mitgelieferte Module sind signiert (modules/index.json), git darf die Bytes nie umschreiben
+modules/** -text

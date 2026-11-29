@@ -179,9 +179,11 @@ Alles steht weiter unter `extensions.*` in `settings.json`:
 
 Ein Hash im Manifest des Moduls selbst schützt nicht. Wer das Modul ändert, ändert auch das Manifest. Deshalb:
 
-- `tools/make_setup.py` schreibt beim Bau `modules/index.json` mit `{modul-id: {version, manifest_sha256}}` und signiert die Datei mit dem vorhandenen Update-Schlüssel (`modules/index.json.sig`, gleiches Verfahren wie `updater.verify_signature`).
-- Beim Start prüft der Module Manager Signatur, Index und jedes Manifest. Eine Abweichung setzt das Modul auf `broken` und meldet es in Health.
-- In einem Entwickler-Checkout ohne `index.json.sig` laden gebündelte Module mit dem Hinweis „unsigniert (Entwicklung)“. Ein Setup ohne Signatur gibt es nicht.
+- `tools/make_setup.py` schreibt beim Bau `modules/index.json` mit `{modul-id: {version, manifest_sha256}}` und signiert die Datei mit dem vorhandenen Update-Schlüssel (`modules/index.json.sig`: Ed25519 über die rohen Bytes, base64; geprüft mit `updater.verify_bytes`). Ein Modul, das die Prüfung beim Laden nicht besteht, bricht den Bau ab.
+- Beim Start prüft der Module Manager Signatur, Index und jedes Manifest. Das Manifest schützt über `files` die Nutzdaten. Eine Abweichung setzt das Modul auf `broken` und meldet es in Health. Ein Modul im Index ohne Ordner und ein Ordner ohne Indexeintrag sind ebenfalls `broken`.
+- Gebündelte Module brauchen Manifest v2 und den Publisher `trinity`. Sie wirken ohne Freigabe. Der Nutzer kann sie abschalten (`extensions.bundled_off`), aber nicht löschen.
+- In einem Entwickler-Checkout ohne `index.json.sig` laden gebündelte Module mit dem Hinweis „unsigniert (Entwicklung)“. Ein Setup ohne Signatur gibt es nicht: Fehlt die Signatur in einer Setup-Installation, sind alle gebündelten Module `broken`.
+- `.gitattributes` setzt `modules/** -text`, damit git die geprüften Bytes nie umschreibt.
 - Grenze: Ein Angreifer mit Schreibrechten als derselbe Windows-Nutzer kann auch den Code ändern. Die Prüfung schützt gegen Fehler, Selbstentwicklung und beschädigte Dateien, nicht gegen einen Angreifer mit vollen Nutzerrechten.
 
 ## Folgen

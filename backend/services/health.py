@@ -231,6 +231,24 @@ def connections(ws_token_active: bool, dashboard_local_reason: str, now: datetim
     return item("connections", label, OK, _iso(now), "Alle Verbindungen brauchen einen Schlüssel")
 
 
+def modules(bundled: dict, now: datetime) -> dict:
+    """Schritt 4c (ADR 0005 §9): Prüfstand der mitgelieferten Module (`ExtensionManager.bundled_report`)."""
+    label = "Module"
+    state, count = bundled.get("state"), int(bundled.get("count") or 0)
+    if state == "broken":
+        names = ", ".join(bundled.get("broken") or []) or "alle mitgelieferten Module"
+        cause = f"{names}: {bundled.get('reason')}" if bundled.get("reason") else names
+        return item("modules", label, WARNING, _iso(now), f"{len(bundled.get('broken') or []) or 'Alle'} "
+                    "mitgelieferte Module defekt", cause, "Diese Module sind aus; Trinity läuft ohne sie weiter.",
+                    "Trinity mit dem Setup neu installieren oder das nächste Update einspielen.")
+    if state == "unsigned":
+        return item("modules", label, INFO, _iso(now), f"{count} mitgelieferte Module · unsigniert (Entwicklung)",
+                    "Im Entwicklungsstand fehlt die Signatur (modules/index.json.sig); ein Setup ist immer signiert.")
+    if state == "signed":
+        return item("modules", label, OK, _iso(now), f"{count} mitgelieferte Module · signiert")
+    return item("modules", label, OK, _iso(now), "Keine mitgelieferten Module")
+
+
 def report(items: list[dict], now: datetime) -> dict:
     ordered = sorted(items, key=lambda i: ORDER.index(i["level"]))
     counts = {level: sum(1 for i in ordered if i["level"] == level) for level in ORDER}

@@ -250,6 +250,42 @@ def write_manifest(setup: Path, version: str, built: str, commit: str, channel: 
     return manifest
 
 
+def write_module_index(modules_dir: Path, key_path: Path = SIGNING_KEY, public_key: Path | None = None) -> Path:
+    """Marketplace 4c (ADR 0005 §9): modules/index.json mit Version und sha256 jedes mitgelieferten Manifests,
+    dazu index.json.sig (Ed25519 über die rohen Bytes, Schlüssel der Updates). Ein Modul, das die Prüfung beim
+    Laden nicht besteht, bricht den Bau ab — ein Setup liefert nie ein Modul aus, das beim Start „defekt“ wäre."""
+    import base64
+    import hashlib
+
+    from cryptography.hazmat.primitives.serialization import load_pem_private_key
+
+    from backend.services import extensions, updater
+
+    modules_dir.mkdir(parents=True, exist_ok=True)
+    index = {}
+    for folder in sorted(modules_dir.iterdir()):
+        if not folder.is_dir() or folder.name.startswith("."):
+            continue
+        ext = extensions.load_extension(folder, "bundled")
+        problems = list(ext.errors)
+        if ext.valid and ext.manifest_version != 2:
+            problems.append("braucht Manifest v2")
+        if ext.valid and ext.publisher != "trinity":
+            problems.append("Publisher muss „trinity“ sein")
+        if problems:
+            raise SystemExit(f"Mitgeliefertes Modul {folder.name}: {'; '.join(problems)}")
+        raw = (folder / "manifest.json").read_bytes()
+        index[ext.id] = {"version": ext.version, "manifest_sha256": hashlib.sha256(raw).hexdigest()}
+    data = json.dumps(index, sort_keys=True, indent=2, ensure_ascii=False).encode("utf-8") + b"\n"
+    key = load_pem_private_key(key_path.read_bytes(), password=None)
+    sig = base64.b64encode(key.sign(data)).decode("ascii")
+    if not updater.verify_bytes(data, sig, public_key or updater.PUBLIC_KEY):
+        raise SystemExit("Signatur der mitgelieferten Module passt nicht zum öffentlichen Schlüssel im Programm.")
+    (modules_dir / extensions.MODULE_INDEX).write_bytes(data)
+    (modules_dir / extensions.MODULE_INDEX_SIG).write_text(sig + "\n", encoding="ascii")
+    return modules_dir / extensions.MODULE_INDEX
+
+
 def find_iscc(explicit: Path | None) -> Path:
     for candidate in ([explicit] if explicit else []) + list(ISCC_CANDIDATES):
         if candidate and candidate.exists():
@@ -268,6 +304,7 @@ def build(stage: Path, out: Path, iscc: Path, log=print, github: bool = False, c
     app = stage / "app"
     log("1/8 Programm (nur Dateien aus Git) ...")
     _git_archive(app)
+    write_module_index(app / "modules")
     log(f"2/8 Python {sys.version.split()[0]} ...")
     shutil.copytree(sys.base_prefix, _long(app / "python"), ignore=PYTHON_SKIP)
     log("3/8 Kern-Pakete (getestete Versionen) ...")

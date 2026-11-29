@@ -12,6 +12,8 @@ Eingabe: geladene Module (`extensions.Extension`), Freigaben `{id: fingerprint}`
     missing_dependency  braucht ein Modul, das nicht wirkt oder die falsche Version hat
     off / changed       nicht freigegeben / seit der Freigabe verändert
     invalid             Prüfung beim Laden fehlgeschlagen oder doppelte ID
+    broken              gebündeltes Modul: Datei fehlt, Prüfsumme oder Signatur falsch, Schema ungültig — wird nie
+                        geladen, der Start läuft weiter (ADR 0005 §9)
 
 Rangfolge (ADR 0005 §6): Core > Nutzerkonfiguration > Basis-Theme/Hauptprofil > additiv/composable. Einen exklusiven
 Schlüssel hält das Modul, das der Nutzer in `extensions.slots` gewählt hat. Hat er nicht gewählt, kollidieren alle
@@ -253,7 +255,7 @@ def resolve(modules, approved: dict, slots: dict, bundled_off=frozenset(), core_
         if counts[m.id] > 1:
             result[m.id] = _entry("invalid", "doppelte ID — zwei Module heißen gleich")
         elif not m.valid:
-            result[m.id] = _entry("invalid", "; ".join(m.errors))
+            result[m.id] = _entry("broken" if m.source == "bundled" else "invalid", "; ".join(m.errors))
         else:
             by_id[m.id] = m
 

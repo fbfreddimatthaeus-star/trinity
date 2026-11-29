@@ -150,7 +150,22 @@
     - Das Paket bleibt nach der Installation im Eingang liegen.
     - „Löschen mit Daten …“ zeigt das Panel nur, wenn Moduldaten da sind.
     - Merge nach `main` auf ausdrückliche Anweisung des Nutzers (2026-11-29): „bevor du das wöchentliche limit erreichst committest und mergst du alles nach main“. Weil das Limit vorher nicht sichtbar ist, geht ab jetzt jeder fertige Schritt nach seinem Commit auch nach `main` (ohne Force-Push). Das ersetzt im Plan „Kein Merge nach main“ und den Merge im Stopppunkt.
-- **Nächster Schritt:** Schritt 4c (gebündelte Module `modules/` mit signiertem `index.json`, Status defekt).
+- **Schritt 4c (gebündelte Module mit signiertem Index, ADR 0005 §9):** IMPLEMENTIERT (2026-11-29).
+  - Neuer Ordner `modules/` für First-Party-Module. Der Module Manager liest ihn neben `extensions/`. Gebündelte Module brauchen Manifest v2 und den Publisher `trinity`. Sie wirken ohne Freigabe.
+  - `tools/make_setup.py` schreibt beim Bau nach dem Git-Export `modules/index.json` (Version und sha256 jedes Manifests) und `modules/index.json.sig` (Ed25519 über die rohen Bytes, Update-Schlüssel). Ein Modul, das die Prüfung nicht besteht, bricht den Bau ab. Neu ist `updater.verify_bytes`.
+  - Beim Start prüft der Module Manager Signatur, Index, Manifest und über `files` die Nutzdaten. Passt etwas nicht, ist das Modul „defekt“ (`broken`) und wird nie geladen. Der Start läuft weiter. Defekt sind auch: ein Indexeintrag ohne Ordner, ein Ordner ohne Indexeintrag, ein v1-Manifest, ein fremder Publisher und eine Setup-Installation ohne Signatur.
+  - Im Entwickler-Checkout ohne Signatur laden gebündelte Module mit dem Hinweis „unsigniert (Entwicklung)“.
+  - Abschalten schreibt `extensions.bundled_off`, Einschalten entfernt den Eintrag. Eine Freigabe wie bei lokalen Modulen entsteht nie. Löschen lehnt Trinity ab: „Mitgelieferte Module lassen sich nur abschalten.“
+  - Health hat die neue Zeile „Module“: signiert, unsigniert (Entwicklung), defekt (Warnung mit Namen und Grund) oder keine.
+  - Panel „Erweiterungen“: Status „defekt“ ohne Aktivieren-Knopf, kein Löschen bei Mitgelieferten, Hinweis „unsigniert (Entwicklung)“.
+  - `.gitattributes` setzt `modules/** -text`, damit git die geprüften Bytes nie umschreibt.
+  - Tests: Backend 4279 bestanden, 1 übersprungen, Electron 783/783, Dateiscan 0 Funde, `settings.json` und `interactions.json` unverändert. Neu ist `test_bundled_modules.py` mit 17 Tests: unsigniert, signiert ohne Freigabe, sechs Arten Schaden (Signatur, Manifest, Version, Nutzdaten, Ordner fehlt, Index ungültig), Ordner ohne Indexeintrag neben einem gesunden Modul, Setup ohne Signatur, v1 und fremder Publisher (auch der Bau bricht ab), lokales Modul mit Publisher `trinity`, Ab- und Einschalten, Löschen abgelehnt, Health, Selbstentwicklung darf `modules/` nicht schreiben. Alle Signaturen in den Tests nutzen Wegwerf-Schlüssel in tmp.
+  - Annahmen:
+    - `modules/` bleibt in 4c leer. Die ersten Module (Themes) kommen mit Schritt 5.
+    - Die Signatur nutzt den vorhandenen Update-Schlüssel (ADR 0005 §9). Die rollengetrennten Marketplace-Schlüssel aus Schritt 8 gelten nur für den Katalog.
+    - Die Prüfung schützt gegen Fehler, Selbstentwicklung und beschädigte Dateien. Gegen einen Angreifer mit den Rechten desselben Windows-Nutzers schützt sie nicht, der kann auch den Code ändern (ADR 0005 §9, Grenze).
+    - Ein lokaler Ordner mit derselben ID wie ein gebündeltes Modul macht beide „doppelt“. Installieren lehnt den Publisher `trinity` schon ab, so ein Ordner entsteht nur von Hand. Die genaue Regel folgt im Lab (Schritt 6, Namespace-Imitation).
+- **Nächster Schritt:** Schritt 5 (Theme- und Personality-Engine: Token-Schema v2, Themes Titanium Copper und Nocturne als gebündelte Module, Titanium Copper Standard für Neuinstallationen, Ausdrucksprofil `trinity.personality.standard`, Eigenwissen aus `capability.register`).
 
 ## Stand 2026-11-25, zwölfter Auftrag (Zieldatei 60, Deep Local als Prototyp 2.x)
 

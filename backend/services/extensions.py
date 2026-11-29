@@ -59,6 +59,11 @@ QUARANTINE_DIRNAME = ".quarantine"                   # entpackt und geprüft, no
 STAGING_DIRNAME = ".staging"                         # bestätigt, Smoke-Test läuft
 PREVIOUS_DIRNAME = ".previous"                       # Vorversionen für den Rollback: <id>-<zeit>/<id>/
 PREVIOUS_KEEP = 2
+# Gebündelte First-Party-Module (ADR 0005 §9, Schritt 4c): kommen nur mit Setup oder Update, gelten nur mit dem
+# signierten Index (gleicher Schlüssel wie latest.json); was nicht passt, ist „broken“ und wird nie geladen
+BUNDLED_DIR = PROJECT_ROOT / "modules"
+MODULE_INDEX = "index.json"              # {modul-id: {"version": ..., "manifest_sha256": ...}}
+MODULE_INDEX_SIG = "index.json.sig"      # Ed25519 über die rohen Bytes von index.json, base64
 QUARANTINE_TTL_SECONDS = 600
 # ADR 0008 §6: Grenzen eines Pakets (deklarativ); Code-Module (5 MB) kommen mit dem Extension Host (Schritt 7)
 MAX_ZIP_BYTES = 2_000_000
@@ -146,6 +151,7 @@ class Extension:
     fingerprint: str = ""
     source: str = "local"             # local | bundled | catalog — vom Ort bestimmt, nie vom Manifest
     contributions: list = field(default_factory=list)   # extension_points.Contribution
+    trust: str = ""                   # gebündelt: signed | unsigned (Entwicklung) — setzt nur scan_bundled()
 
     @property
     def manifest_version(self) -> int:
@@ -931,6 +937,80 @@ PROFILE_TAIL = ("Diese Stilvorgaben gelten nur, soweit sie identity.md, den Fakt
 NO_PLAN = {"modules": {}, "holders": {}}
 
 
+def _bundled_index() -> tuple[str, str, dict]:
+    """Liest den signierten Index der gebündelten Module -> (Zustand, Grund, Index).
+    Zustand: signed | unsigned (Entwicklung, ohne .sig) | broken | none (kein modules/)."""
+    from backend.services import git_tools, updater
+    try:
+        raw = (BUNDLED_DIR / MODULE_INDEX).read_bytes()
+    except OSError:
+        raw = None
+    try:
+        sig = (BUNDLED_DIR / MODULE_INDEX_SIG).read_text(encoding="ascii")
+    except (OSError, ValueError):
+        sig = None
+    if sig is None:
+        if raw is None and not BUNDLED_DIR.is_dir():
+            return "none", "", {}
+        if git_tools.is_setup_install():
+            return "broken", "Signatur der mitgelieferten Module fehlt (index.json.sig)", {}   # Setup ist immer signiert
+        return "unsigned", "unsigniert (Entwicklung)", {}
+    if raw is None:
+        return "broken", "index.json der mitgelieferten Module fehlt", {}
+    if not updater.verify_bytes(raw, sig, updater.PUBLIC_KEY):
+        return "broken", "Signatur der mitgelieferten Module ist ungültig", {}
+    try:
+        index = json.loads(raw.decode("utf-8"))
+    except ValueError:
+        index = None
+    if not isinstance(index, dict) or not all(
+            valid_id(k) and isinstance(v, dict) and isinstance(v.get("version"), str)
+            and isinstance(v.get("manifest_sha256"), str) and SHA256_RE.match(v["manifest_sha256"])
+            for k, v in index.items()):
+        return "broken", "index.json der mitgelieferten Module ist ungültig", {}
+    return "signed", "", index
+
+
+def scan_bundled() -> tuple[list[Extension], str, str]:
+    """Gebündelte Module aus `modules/` (ADR 0005 §9) -> (Module, Zustand, Grund). Passt etwas nicht zum signierten
+    Index, bekommt das Modul einen Fehler und der Resolver führt es als „broken“: nie geladen, Start läuft weiter."""
+    try:
+        folders = sorted(p for p in BUNDLED_DIR.iterdir() if p.is_dir() and not p.name.startswith("."))
+    except OSError:
+        folders = []
+    mods = [load_extension(folder, "bundled") for folder in folders]
+    state, reason, index = _bundled_index()
+    for m in mods:
+        if m.valid and m.manifest_version != 2:
+            m.errors.append("Mitgelieferte Module brauchen Manifest v2")
+        elif m.valid and m.publisher != "trinity":
+            m.errors.append("Mitgelieferte Module kommen nur vom Publisher „trinity“")
+        if state == "broken":
+            m.errors.append(reason)
+        elif state == "unsigned":
+            m.trust = "unsigned"
+        elif state == "signed":
+            entry = index.get(m.id)
+            try:
+                digest = _sha256((m.path / "manifest.json").read_bytes())
+            except OSError:
+                digest = ""
+            if entry is None:
+                m.errors.append("steht nicht im signierten Index")
+            elif entry["version"] != m.manifest.get("version"):
+                m.errors.append(f"Version passt nicht zum signierten Index ({entry['version']})")
+            elif digest != entry["manifest_sha256"]:
+                m.errors.append("Prüfsumme passt nicht zum signierten Index")
+            else:
+                m.trust = "signed"
+    if state == "signed":
+        present = {m.id for m in mods}
+        mods += [Extension(id=mid, path=BUNDLED_DIR / mid, source="bundled",
+                           errors=["Modulordner fehlt (steht im signierten Index)"])
+                 for mid in sorted(set(index) - present)]
+    return mods, state, reason
+
+
 class ExtensionManager:
     """Liest `EXTENSIONS_DIR` bei jedem Aufruf neu; Freigaben stehen in settings.json (`extensions.active`), die
     Wahl bei belegten Plätzen in `extensions.slots` ({schlüssel: modul-id}). Wer wirkt, entscheidet der Resolver
@@ -952,17 +1032,31 @@ class ExtensionManager:
             return {}
         return {k: v for k, v in slots.items() if isinstance(k, str) and isinstance(v, str)}
 
+    def _bundled_off(self) -> frozenset[str]:
+        """`extensions.bundled_off`: gebündelte Module, die der Nutzer abgeschaltet hat (sonst wirken sie)."""
+        off = config.get(self.settings, "extensions.bundled_off", [])
+        return frozenset(x for x in off if isinstance(x, str)) if isinstance(off, list) else frozenset()
+
     def scan(self) -> list[Extension]:
         try:
             folders = sorted(p for p in EXTENSIONS_DIR.iterdir() if p.is_dir() and not p.name.startswith("."))
         except OSError:
-            return []
-        return [load_extension(folder) for folder in folders]
+            folders = []
+        return [load_extension(folder) for folder in folders] + scan_bundled()[0]
 
-    def plan(self, extensions=None, approved=None, slots=None) -> dict:
+    def bundled_report(self) -> dict:
+        """Prüfstand der gebündelten Module für Health: state signed | unsigned | broken | none."""
+        mods, state, reason = scan_bundled()
+        broken = [m for m in mods if not m.valid]
+        reason = reason or "; ".join(sorted({e for m in broken for e in m.errors}))
+        return {"state": "broken" if broken else state, "reason": reason,
+                "broken": sorted(m.name for m in broken), "count": len(mods)}
+
+    def plan(self, extensions=None, approved=None, slots=None, bundled_off=None) -> dict:
         return module_resolver.resolve(self.scan() if extensions is None else extensions,
                                        self._approved() if approved is None else approved,
-                                       self._slots() if slots is None else slots)
+                                       self._slots() if slots is None else slots,
+                                       self._bundled_off() if bundled_off is None else bundled_off)
 
     @staticmethod
     def _live_ids(plan: dict) -> set[str]:
@@ -1069,14 +1163,20 @@ class ExtensionManager:
         grants = config.get(self.settings, "extensions.grants", {})
         return {k: v for k, v in grants.items() if isinstance(v, dict)} if isinstance(grants, dict) else {}
 
-    def _save_active(self, approved: dict[str, str], slots: dict | None = None, grants: dict | None = None) -> bool:
-        """Freigaben, Platzwahl und Rechte in EINEM Schreibvorgang; None im Platz/Recht löscht den Eintrag."""
+    def _save_active(self, approved: dict[str, str], slots: dict | None = None, grants: dict | None = None,
+                     bundled_off=None) -> bool:
+        """Freigaben, Platzwahl, Rechte und abgeschaltete gebündelte Module in EINEM Schreibvorgang; None im
+        Platz/Recht löscht den Eintrag, `bundled_off=None` lässt die Liste stehen."""
         entries = [{"id": k, "fingerprint": v} for k, v in sorted(approved.items())]
         patch = {"active": entries, **({"slots": slots} if slots else {}), **({"grants": grants} if grants else {})}
+        if bundled_off is not None:
+            patch["bundled_off"] = sorted(bundled_off)
         if not config.update_settings({"extensions": patch}):
             return False
         ext_settings = self.settings.setdefault("extensions", {})
         ext_settings["active"] = entries
+        if bundled_off is not None:
+            ext_settings["bundled_off"] = patch["bundled_off"]
         for key, value in (("slots", slots), ("grants", grants)):
             if value:
                 if not isinstance(ext_settings.get(key), dict):
@@ -1088,16 +1188,19 @@ class ExtensionManager:
         """Vorschau: Namen der wirksamen Module, die ruhen würden, wenn `ext` (auch noch nicht installiert) mit
         „Stattdessen verwenden“ aktiviert wird."""
         extensions = [e for e in (self.scan() if extensions is None else extensions) if e.id != ext.id] + [ext]
-        approved, slots = self._approved(), self._slots()
-        before = self._live_ids(self.plan(extensions, approved, slots))
-        approved[ext.id] = ext.fingerprint
-        chosen = {key: ext.id for key in self.plan(extensions, approved, slots)["modules"][ext.id]["collisions"]}
-        after = self._live_ids(self.plan(extensions, approved, {**slots, **chosen}))
+        approved, slots, off = self._approved(), self._slots(), self._bundled_off()
+        before = self._live_ids(self.plan(extensions, approved, slots, off))
+        approved[ext.id] = ext.fingerprint       # gebündelt zählt statt der Freigabe nur bundled_off
+        off = off - {ext.id}
+        chosen = {key: ext.id for key in self.plan(extensions, approved, slots, off)["modules"][ext.id]["collisions"]}
+        after = self._live_ids(self.plan(extensions, approved, {**slots, **chosen}, off))
         names = {e.id: e.name for e in extensions}
         return sorted(names[mid] for mid in before - after - {ext.id})
 
     def _dependents(self, extensions, approved: dict, ext_id: str) -> list[str]:
-        return [e.name for e in extensions if e.id in approved and any(d == ext_id for d, _ in e.requires)]
+        off = self._bundled_off()
+        return [e.name for e in extensions if (e.id not in off if e.source == "bundled" else e.id in approved)
+                and any(d == ext_id for d, _ in e.requires)]
 
     def activate(self, ext_id: str, fingerprint: str, choose: bool = False,
                  expect_paused: list[str] | None = None) -> tuple[bool, str]:
@@ -1112,7 +1215,8 @@ class ExtensionManager:
             return False, "Die Lage hat sich geändert — bitte noch einmal aktivieren."
         grant = {"version": ext.version, "permissions": _grant_permissions(ext),
                  "granted_at": datetime.now().isoformat(timespec="seconds")}
-        if not self._save_active(plan["approved"], plan["chosen"] or None, {ext.id: grant}):
+        if not self._save_active(plan["approved"], plan["chosen"] or None, {ext.id: grant},
+                                 plan["bundled_off"] if ext.source == "bundled" else None):
             return False, "Konnte die Freigabe nicht speichern (settings.json)."
         _audit("module.activate", ext.id, f"{ext.version}; Rechte: {', '.join(grant['permissions']) or 'keine'}")
         message = f"„{ext.name}“ ist aktiv."
@@ -1128,7 +1232,8 @@ class ExtensionManager:
         if error:
             return error
         ext, paused = plan["ext"], plan["paused"]
-        if plan["was_live"] and self._approved().get(ext.id) == ext.fingerprint and not plan["chosen"]:
+        if plan["was_live"] and not plan["chosen"] and (ext.source == "bundled"
+                                                        or self._approved().get(ext.id) == ext.fingerprint):
             return f"„{ext.name}“ ist schon aktiv."
         rights = "; ".join(p["name"] + (f" ({p['scope']})" if p.get("scope") else "")
                            + (f": {p['purpose']}" if p.get("purpose") else "")
@@ -1157,10 +1262,13 @@ class ExtensionManager:
         if fingerprint != ext.fingerprint:
             # freigegeben wird genau der Stand, den der Nutzer gesehen hat
             return f"„{ext.name}“ hat sich seit der Anzeige geändert — bitte die Details neu ansehen.", {}
-        approved, slots = self._approved(), self._slots()
-        before = self._live_ids(self.plan(extensions, approved, slots))
-        approved[ext.id] = ext.fingerprint
-        plan = self.plan(extensions, approved, slots)
+        approved, slots, off = self._approved(), self._slots(), self._bundled_off()
+        before = self._live_ids(self.plan(extensions, approved, slots, off))
+        if ext.source == "bundled":
+            off = off - {ext.id}                 # gebündelt: wirkt, solange es nicht abgeschaltet ist
+        else:
+            approved[ext.id] = ext.fingerprint
+        plan = self.plan(extensions, approved, slots, off)
         entry = plan["modules"][ext.id]
         if entry["status"] == "missing_dependency":
             dep = entry.get("dependency", "")
@@ -1172,7 +1280,7 @@ class ExtensionManager:
             if not choose:
                 return f"„{ext.name}“: {entry['reason']}. Mit „Stattdessen verwenden“ übernimmt sie den Platz.", {}
             chosen = {key: ext.id for key in entry["collisions"]}
-            plan = self.plan(extensions, approved, {**slots, **chosen})
+            plan = self.plan(extensions, approved, {**slots, **chosen}, off)
             entry = plan["modules"][ext.id]
         if entry["status"] != "active":
             return f"„{ext.name}“ kann nicht wirken: {entry['reason'] or entry['status']}.", {}
@@ -1182,19 +1290,24 @@ class ExtensionManager:
             return (f"„{ext.name}“ würde {', '.join(n for _, n in paused)} pausieren. Mit „Stattdessen verwenden“ "
                     "bestätigen."), {}
         return None, {"ext": ext, "approved": approved, "chosen": chosen, "paused": paused,
-                      "was_live": ext.id in before}
+                      "was_live": ext.id in before, "bundled_off": off}
 
     def deactivate(self, ext_id: str) -> tuple[bool, str]:
-        approved = self._approved()
-        if ext_id not in approved:
-            return True, "Die Erweiterung war schon aus."
         extensions = self.scan()
+        bundled = any(e.id == ext_id and e.source == "bundled" for e in extensions)
+        approved, off = self._approved(), self._bundled_off()
+        if (ext_id in off) if bundled else (ext_id not in approved):
+            return True, "Die Erweiterung war schon aus."
         slots = self._slots()
-        before = self._live_ids(self.plan(extensions, approved, slots))
+        before = self._live_ids(self.plan(extensions, approved, slots, off))
         dependents = self._dependents(extensions, approved, ext_id)
-        approved.pop(ext_id)
+        if bundled:
+            off = off | {ext_id}                 # gebündelt: abschalten statt Freigabe entziehen
+        else:
+            approved.pop(ext_id)
         cleared = {k: None for k, v in slots.items() if v == ext_id}
-        if not self._save_active(approved, cleared or None, {ext_id: None}):   # Rechte widerrufen
+        if not self._save_active(approved, cleared or None, {ext_id: None},   # Rechte widerrufen
+                                 off if bundled else None):
             return False, "Konnte die Änderung nicht speichern (settings.json)."
         _audit("module.deactivate", ext_id)
         note = f" Ohne sie ruhen auch: {', '.join(dependents)}." if dependents else ""
@@ -1210,6 +1323,8 @@ class ExtensionManager:
         if not valid_id(ext_id):
             return False, "Diese Erweiterung gibt es nicht."
         folder = EXTENSIONS_DIR / ext_id
+        if not folder.is_dir() and (BUNDLED_DIR / ext_id).is_dir():
+            return False, "Mitgelieferte Module lassen sich nur abschalten."
         if not folder.is_dir() or _is_link(folder):
             return False, "Diese Erweiterung gibt es nicht."
         approved = self._approved()
@@ -1496,6 +1611,7 @@ class ExtensionManager:
                 "type": ext.type, "type_label": TYPE_LABELS.get(ext.type, ext.type or "?"),
                 "origin": origin, "source": ext.source, "publisher": ext.publisher,
                 "manifest_version": ext.manifest_version,
+                "bundled": ext.source == "bundled", "unsigned": ext.trust == "unsigned",
                 "description": str(m.get("description") or ""),
                 "permissions": self._permission_items(ext),
                 "data_access": [], "network": [],

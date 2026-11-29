@@ -6492,6 +6492,7 @@ class TrinityCore:
             health_view.backup(self.backup.enabled, self.backup.list(), getattr(self, "_backup_last_check", None), now),
             health_view.version(updater.installed(), getattr(self, "_update_last", None), now),
             health_view.connections(self.ws_token_active, self.dashboard_local_reason, now),
+            health_view.modules(self.extensions.bundled_report(), now),
         ]
         return health_view.report(items, now)
 
