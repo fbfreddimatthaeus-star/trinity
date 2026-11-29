@@ -6,7 +6,8 @@ JSON-Zeilen über stdin/stdout; jedes Werkzeug geht über den Tool Broker. Was d
 lange oder kaputte Zeilen, unbekannte Nachrichten, zu viele Aufrufe oder Zeitüberschreitung beenden ihn.
 Ohne Windows-Isolation läuft nichts — es gibt keinen ungeschützten Rückfall.
 
-Noch nicht verdrahtet (Schritt 9): main.py, Not-Aus, Modul-Datenordner, Netzsperre (ADR 0007: Netzwerk ist offen).
+Not-Aus: `stop()` (aus jedem Thread) beendet den Modulprozess sofort. Der Datenordner ist für das Modul beschreibbar und
+überschneidet sich deshalb nie mit Paket- oder Modulordnern. Noch offen: Netzsperre (ADR 0007: Netzwerk ist offen).
 """
 from __future__ import annotations
 
@@ -61,11 +62,26 @@ class ModuleHost:
         self.start_timeout, self.run_timeout, self.max_calls = start_timeout, run_timeout, max_calls
         self.context_id, self.low_integrity = context_id, low_integrity
         self.python = python or getattr(sys, "_base_executable", sys.executable)   # nie der venv-Starter
+        self._stop = threading.Event()
+        self._proc = None
+
+    def stop(self) -> None:
+        """Not-Aus: kein neuer Start; ein laufender Modulprozess wird sofort beendet."""
+        self._stop.set()
+        proc = self._proc
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.kill()
+            except OSError:
+                pass
 
     def run(self) -> dict:
         out = {"ok": False, "herkunft": f"module:{self.module_id}", "vertrauen": "untrusted", "calls": 0}
         job = proc = None
         try:
+            if self._stop.is_set():
+                raise HostError("gestoppt (Not-Aus)")
+            self._check_separation()
             try:
                 job = ws.create_job(self.memory_mb * 1024 * 1024, self.cpu_seconds, self.active_processes)
                 out["limits"] = ws.query_limits(job)
@@ -79,6 +95,9 @@ class ModuleHost:
                 proc = subprocess.Popen([self.python, "-I", "-B", str(BOOTSTRAP)], stdin=subprocess.PIPE,
                                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=self.data_dir,
                                         env=env, creationflags=_CREATE_NO_WINDOW)
+                self._proc = proc
+                if self._stop.is_set():              # stop() kam zwischen Prüfung und Start
+                    raise HostError("gestoppt (Not-Aus)")
                 lines: queue.Queue = queue.Queue()
                 threading.Thread(target=_read, args=(proc.stdout, lines), daemon=True).start()
                 if self._next(lines, time.monotonic() + self.start_timeout).get("t") != "hello":
@@ -86,7 +105,8 @@ class ModuleHost:
                 ws.assign(job, proc.pid)           # erst im Job, dann go — vorher läuft kein Modulcode
             except OSError as exc:
                 raise HostError(f"Isolation nicht verfügbar: {exc}") from exc
-            self._send(proc, {"t": "go", "entry": str(self.entry), "low": self.low_integrity})
+            scopes = self.broker.scopes_for(self.module_id) if self.broker is not None else []
+            self._send(proc, {"t": "go", "entry": str(self.entry), "low": self.low_integrity, "scopes": scopes})
             deadline = time.monotonic() + self.run_timeout
             ready = self._next(lines, deadline)
             if ready.get("t") != "ready":
@@ -111,7 +131,7 @@ class ModuleHost:
                 else:
                     raise HostError("Protokollverletzung: unbekannte Nachricht")
         except HostError as exc:
-            out["error"] = str(exc)
+            out["error"] = "gestoppt (Not-Aus)" if self._stop.is_set() else str(exc)
         finally:
             if job is not None:
                 ws.close(job)                      # beendet alles im Job
@@ -136,6 +156,16 @@ class ModuleHost:
         return self.broker.call(self.module_id, tool if isinstance(tool, str) else None, message.get("args"),
                                 context_id=self.context_id)
 
+    def _check_separation(self) -> None:
+        """Der Modulprozess darf in seinen Datenordner schreiben — also nie in einen Paket- oder Modulordner."""
+        from backend.services import extensions          # spät: vermeidet einen Importzyklus über den Broker
+        data = self.data_dir.resolve()
+        for name, other in (("Paketordner", self.entry.parent), ("Modulordner", extensions.EXTENSIONS_DIR),
+                            ("Ordner der mitgelieferten Module", extensions.BUNDLED_DIR)):
+            other = Path(other).resolve()
+            if data == other or other in data.parents or data in other.parents:
+                raise HostError(f"Datenordner überschneidet den {name}")
+
     @staticmethod
     def _next(lines: queue.Queue, deadline: float) -> dict:
         try:
@@ -148,7 +178,7 @@ class ModuleHost:
             raise HostError("Protokollverletzung: Zeile zu lang")
         try:
             message = json.loads(item.decode("utf-8"))
-        except ValueError:
+        except (ValueError, RecursionError):
             raise HostError("Protokollverletzung: keine JSON-Zeile") from None
         if not isinstance(message, dict):
             raise HostError("Protokollverletzung: keine Nachricht")

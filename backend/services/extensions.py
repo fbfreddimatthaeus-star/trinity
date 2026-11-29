@@ -549,7 +549,9 @@ def _imitates_trinity(publisher: str) -> bool:
 
 
 def _load_v2(ext: Extension, folder: Path, manifest: dict) -> Extension:
-    """Manifest v2 (ADR 0005 §3). Nur deklarative Module; jede Datei steht mit Prüfsumme im Manifest."""
+    """Manifest v2 (ADR 0005 §3). Jede Datei steht mit Prüfsumme im Manifest. Code-Module (kind functional) nur aus dem
+    signierten Katalog, mit genau einer Python-Datei als „entry“ und mindestens einer Fähigkeit; sie laufen nur im
+    Extension Host (backend/module_host/), nie im Backend-Prozess."""
     errors = ext.errors
     unknown = sorted(set(manifest) - set(V2_REQUIRED) - set(V2_OPTIONAL))
     if unknown:
@@ -586,11 +588,15 @@ def _load_v2(ext: Extension, folder: Path, manifest: dict) -> Extension:
         _text_field(manifest, key, errors, True)
     for key in V2_TEXT_FIELDS:
         _text_field(manifest, key, errors, ext.source == "catalog" and key in CATALOG_REQUIRED)
-    if manifest["kind"] == "functional":
-        errors.append("Code-Module (kind functional) laufen erst im Extension Host (Schritt 9)")
-    elif manifest["kind"] != "declarative":
+    kind = manifest["kind"]
+    if kind == "functional":
+        # ADR 0005 §6, Marketplace §3.3: Code läuft nie im Backend-Prozess — nur aus dem signierten Katalog, nur im Host
+        if ext.source != "catalog":
+            errors.append("Code-Module (kind functional) kommen nur aus dem signierten Katalog und laufen im "
+                          "Extension Host")
+    elif kind != "declarative":
         errors.append("„kind“ muss declarative oder functional sein")
-    if "entry" in manifest:
+    elif "entry" in manifest:
         errors.append("„entry“ gibt es nur bei Code-Modulen")
     api = manifest["extensionApi"]
     if not isinstance(api, str) or not module_resolver.valid_range(api):
@@ -649,6 +655,15 @@ def _load_v2(ext: Extension, folder: Path, manifest: dict) -> Extension:
             errors.append(f"Prüfsumme von {rel} passt nicht zum Manifest — Datei wurde verändert")
         else:
             checked[rel] = data
+    if kind == "functional":
+        entry = manifest.get("entry")
+        if not isinstance(entry, str) or "/" in entry or not entry.endswith(".py") or entry not in files:
+            errors.append("„entry“ muss die .py-Datei auf oberster Ebene sein, mit der der Extension Host das Modul "
+                          "startet, und in „files“ stehen")
+        elif sorted(k for k in files if k.lower().endswith((".py", ".pyc", ".pyd", ".pyw"))) != [entry]:
+            # shortcut: genau eine Python-Datei je Code-Modul (der Host lädt nur den entry); mehrere Dateien erst,
+            # wenn ein Modul sie braucht
+            errors.append("ein Code-Modul hat genau eine Python-Datei (den „entry“)")
 
     def read_payload(rel: str):
         if rel not in checked:
@@ -670,6 +685,8 @@ def _load_v2(ext: Extension, folder: Path, manifest: dict) -> Extension:
     ids = [c.id for c in ext.contributions]
     if len(ids) != len(set(ids)):
         errors.append("Beitrags-IDs müssen eindeutig sein")
+    if kind == "functional" and not any(c.point_name == "capability.register" for c in ext.contributions):
+        errors.append("ein Code-Modul braucht mindestens eine Fähigkeit (capability.register)")
     capability_perms = {p for c in ext.contributions if c.point_name == "capability.register"
                         for p in c.data["permissions"]}
     declared: set = set()

@@ -127,8 +127,9 @@ def receive():
 class Api:
     """Einzige Verbindung des Moduls nach draußen: Werkzeuge über den Tool Broker des Hosts."""
 
-    def __init__(self):
+    def __init__(self, scopes=()):
         self._last = 0
+        self.scopes = list(scopes)        # freigegebene Lese-Bereiche, nur als Hinweis: der Broker prüft jeden Aufruf
 
     def call(self, tool, args):
         self._last += 1
@@ -152,7 +153,7 @@ def main():
         spec = importlib.util.spec_from_file_location("trinity_module", go["entry"])
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        send({"t": "done", "result": module.run(Api())})
+        send({"t": "done", "result": module.run(Api(go.get("scopes") or []))})
     except BaseException as exc:          # auch SystemExit/MemoryError eines Moduls: als Fehler melden
         send({"t": "error", "error": f"{type(exc).__name__}: {exc}"[:300]})
 

@@ -16,6 +16,7 @@ Aufruf: venv\\Scripts\\python.exe tools\\make_modules.py BEFEHL
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import os
 import re
@@ -353,6 +354,58 @@ def _read_folder(folder: Path) -> dict[str, bytes]:
     return files
 
 
+# Code-Module (Schritt 9): Vorprüfung des Quelltexts. Sie ist KEINE Sicherheitsgrenze — die sind Extension Host (Job
+# Object, Integritätsstufe Low) und Tool Broker; sie fängt offensichtliche Fehler und Absichten vor dem Signieren ab.
+# shortcut: die Sperrliste ist umgehbar (Objekt-Graph ohne __-Namen, Stringtricks), und Netzwerk bleibt laut ADR 0007
+# offen, bis der Host eine Netzsperre belegt — dann bleibt die Liste nur noch Lint.
+CODE_DENIED_IMPORTS = frozenset({
+    "socket", "ssl", "select", "selectors", "asyncio", "http", "urllib", "ftplib", "smtplib", "poplib", "imaplib",
+    "nntplib", "telnetlib", "xmlrpc", "socketserver", "webbrowser",                       # Netzwerk
+    "os", "subprocess", "multiprocessing", "concurrent", "signal", "pty", "_winapi", "winreg", "msvcrt", "nt",
+    "posix", "ctypes", "_ctypes", "mmap",                                                  # Prozesse, System
+    "io", "pathlib", "shutil", "glob", "tempfile", "fileinput",                            # Dateien nur über den Broker
+    "sysconfig", "importlib", "runpy", "code", "codeop", "zipimport", "pickle", "marshal", "builtins", "sys", "gc",
+    "inspect",                                                                             # Code nachladen, Interna
+})
+CODE_DENIED_NAMES = frozenset({"exec", "eval", "compile", "breakpoint", "globals", "locals", "vars", "getattr",
+                               "setattr", "delattr", "open"})
+
+
+def _check_code(manifest: dict, files: dict[str, bytes]) -> None:
+    entry = manifest["entry"]
+    try:
+        tree = ast.parse(files[entry].decode("utf-8"), filename=entry)
+    except (SyntaxError, ValueError, RecursionError, MemoryError) as exc:     # ValueError: auch UnicodeDecodeError
+        raise PipelineError(f"{entry}: Python-Code nicht lesbar ({type(exc).__name__})") from None
+    if not any(isinstance(node, ast.FunctionDef) and node.name == "run" for node in tree.body):
+        raise PipelineError(f"{entry}: braucht eine Funktion run(api) auf oberster Ebene")
+    for node in ast.walk(tree):
+        names = []
+        if isinstance(node, ast.Import):
+            names = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            if node.level or not node.module:
+                raise PipelineError(f"{entry}: relativer Import (Zeile {node.lineno})")
+            names = [node.module]
+        for name in names:
+            top = name.split(".", 1)[0]
+            if top not in sys.stdlib_module_names:
+                raise PipelineError(f"{entry}: Import „{top}“ — Code-Module nutzen nur die Standardbibliothek")
+            if top in CODE_DENIED_IMPORTS:
+                raise PipelineError(f"{entry}: Import „{top}“ ist für Code-Module gesperrt (Zeile {node.lineno})")
+        if isinstance(node, ast.Name) and (node.id in CODE_DENIED_NAMES or node.id.startswith("__")):
+            raise PipelineError(f"{entry}: „{node.id}“ ist für Code-Module gesperrt (Zeile {node.lineno})")
+        if isinstance(node, ast.Attribute) and node.attr.startswith("__"):
+            raise PipelineError(f"{entry}: Attribut „{node.attr}“ ist für Code-Module gesperrt (Zeile {node.lineno})")
+    try:
+        components = json.loads(files["sbom.json"].decode("utf-8")).get("components")
+    except (KeyError, ValueError, AttributeError, RecursionError):
+        components = None
+    if components != []:
+        # shortcut: Fremdabhängigkeiten bräuchten gepinnte, mitsignierte Wheels im Host — erst, wenn ein Modul sie braucht
+        raise PipelineError("SBOM: Code-Module haben noch keine Fremdabhängigkeiten („components“ muss leer sein)")
+
+
 def check(folder: Path, repo: Repo | None = None, bundled=None) -> tuple[dict, bytes]:
     """Pipeline-Schritte 1–8 für einen Modulordner. -> (Manifest, Paket-Bytes). Wirft PipelineError mit Grund."""
     files = _read_folder(Path(folder))
@@ -367,10 +420,6 @@ def check(folder: Path, repo: Repo | None = None, bundled=None) -> tuple[dict, b
     zip_name = f"{manifest['id']}-{manifest['version']}.zip"
     if manifest.get("publisher") == "local" or manifest.get("source") not in (None, "catalog"):
         raise PipelineError("Katalogpakete haben nie publisher „local“ oder source „bundled“/„local“")
-    if manifest.get("kind") == "functional":
-        # shortcut: Code-Module kommen mit Schritt 9 (Extension Host, gepinnte Abhängigkeiten aus dem gebündelten
-        # Python); bis dahin nimmt die Pipeline nur deklarative Pakete
-        raise PipelineError("kind functional geht erst mit dem Extension Host (Schritt 9)")
     license_id = manifest.get("license")
     if license_id not in LICENSES:
         raise PipelineError(f"Lizenz „{str(license_id)[:40]}“ ist keine erlaubte SPDX-ID ({', '.join(sorted(LICENSES))})")
@@ -389,6 +438,8 @@ def check(folder: Path, repo: Repo | None = None, bundled=None) -> tuple[dict, b
         ext = extensions.load_extension(folder_out, "catalog")
         if not ext.valid:
             raise PipelineError("; ".join(ext.errors))
+        if manifest["kind"] == "functional":
+            _check_code(manifest, read[1])
         # Schritt 4: Secret-Scan auf jeder Datei (Dateiregeln aus scan_files, Schlüsselmuster der Datenschleuse)
         for rel, data in read[1].items():
             found = scan_files.check(folder_out / rel)

@@ -9,6 +9,7 @@ import socket
 import subprocess
 import sys
 import textwrap
+import threading
 import time
 
 import pytest
@@ -116,6 +117,7 @@ def test_a_hanging_module_is_stopped(tmp_path):
     ('b"x" * 70000 + b"\\n"', "Protokollverletzung: Zeile zu lang"),
     ('b"kein json\\n"', "Protokollverletzung: keine JSON-Zeile"),
     ('b"[1, 2]\\n"', "Protokollverletzung: keine Nachricht"),
+    ('b"[" * 60000 + b"\\n"', "Protokollverletzung: keine JSON-Zeile"),          # RecursionError im Parser
     ('b\'{"t": "hallo"}\\n\'', "Protokollverletzung: unbekannte Nachricht"),
 ])
 def test_a_broken_protocol_stops_the_module(tmp_path, payload, error):
@@ -219,3 +221,67 @@ def test_without_windows_isolation_nothing_runs(tmp_path, monkeypatch):
     marker = tmp_path / "gelaufen.txt"
     result = run(tmp_path, f"def run(api):\n    open({str(marker)!r}, 'w').close()\n")
     assert not result["ok"] and result["error"].startswith("Isolation nicht verfügbar") and not marker.exists()
+
+
+# --- Schritt 9a: Not-Aus, Datenordner, Lese-Bereiche als Hinweis -----------------------------------------------------
+
+def host_for(tmp_path, body, data=None, name="mod", **kw):
+    folder = tmp_path / name
+    folder.mkdir(exist_ok=True)
+    entry = folder / "main.py"
+    entry.write_text(textwrap.dedent(body), encoding="utf-8")
+    return ModuleHost(MOD, entry, data if data is not None else tmp_path / f"data-{name}", **kw)
+
+
+SLEEPER = """
+import time
+def run(api):
+    with open("gestartet", "w") as handle:
+        handle.write("x")
+    time.sleep(60)
+"""
+
+
+def test_stop_ends_a_running_module_at_once(tmp_path):
+    host = host_for(tmp_path, SLEEPER, run_timeout=50)
+    out = {}
+    worker = threading.Thread(target=lambda: out.update(host.run()), daemon=True)
+    worker.start()
+    deadline = time.monotonic() + 30
+    while not (tmp_path / "data-mod" / "gestartet").exists():
+        assert worker.is_alive() and time.monotonic() < deadline, out
+        time.sleep(0.05)
+    stopped = time.monotonic()
+    host.stop()
+    worker.join(10)
+    assert not worker.is_alive() and time.monotonic() - stopped < 5
+    assert (out["ok"], out["error"]) == (False, "gestoppt (Not-Aus)") and out["exit_code"] is not None
+
+
+def test_after_stop_no_module_starts(tmp_path):
+    host = host_for(tmp_path, "def run(api):\n    return 1\n")
+    host.stop()
+    result = host.run()
+    assert (result["ok"], result["error"]) == (False, "gestoppt (Not-Aus)")
+    assert not (tmp_path / "data-mod").exists()                             # nichts angelegt, nichts gestartet
+
+
+def test_the_module_sees_its_read_scopes_as_a_hint(tmp_path):
+    scope = tmp_path / "scope"
+    scope.mkdir()
+    body = "def run(api):\n    return api.scopes\n"
+    assert run(tmp_path, body, broker=_broker(scope))["result"] == [str(scope.resolve())]
+    assert run(tmp_path, body, name="ohne")["result"] == []
+
+
+def test_the_data_folder_never_overlaps_package_or_module_folders(tmp_path, monkeypatch):
+    from backend.services import extensions
+    modules = tmp_path / "extensions"
+    monkeypatch.setattr(extensions, "EXTENSIONS_DIR", modules)
+    body = "def run(api):\n    return 1\n"
+    for data, where in ((tmp_path / "mod" / "daten", "Paketordner"), (tmp_path / "mod", "Paketordner"),
+                        (tmp_path, "Paketordner"), (modules / "acme.lab.probe", "Modulordner")):
+        result = host_for(tmp_path, body, data=data).run()
+        assert result["ok"] is False and result["error"] == f"Datenordner überschneidet den {where}", result
+    assert not (tmp_path / "mod" / "daten").exists() and not modules.exists()
+    assert host_for(tmp_path, body).run()["result"] == 1                    # Gegenprobe: eigener Ordner daneben

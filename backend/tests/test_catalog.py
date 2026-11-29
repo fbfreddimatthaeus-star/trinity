@@ -344,7 +344,7 @@ def test_kaputte_metadaten_sperren_und_der_naechste_spiegel_zaehlt(lab, repo, tm
         env["signatures"][0]["keyid"] = ["nicht", "hashbar"]
         ts.write_text(json.dumps(env), encoding="utf-8")
     elif kaputt == "surrogat":
-        ts.write_bytes(b'{"signed": {"_type": "timestamp", "x": "\ud800"}, "signatures": []}')
+        ts.write_bytes(b'{"signed": {"_type": "timestamp", "x": "\\ud800"}, "signatures": []}')
     else:
         ts.write_bytes(b"[" * 100_000)
     result = manager([mirror]).catalog_refresh(NOW)

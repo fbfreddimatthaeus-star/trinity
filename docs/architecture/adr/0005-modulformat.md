@@ -59,7 +59,7 @@ Datei `manifest.json` im Modulordner. Pflichtfelder sind fett.
 | `network` | Liste erlaubter Hosts. Nur wirksam mit Berechtigung `net.fetch`. |
 | `resources` | Budgets: `ram_mb`, `cpu_percent`, `disk_mb` |
 | **`activation`** | `user-selected` (Standard) oder `on-install` (nur additive Beiträge ohne Berechtigung) |
-| `entry` | nur bei `functional`: Einstiegspunkt für den Extension Host |
+| `entry` | nur bei `functional`: Einstiegspunkt für den Extension Host. Seit Schritt 9a genau eine `.py`-Datei auf oberster Ebene, in `files`, und die einzige Python-Datei des Pakets. Ein Code-Modul kommt nur aus dem signierten Katalog und braucht mindestens eine Fähigkeit |
 | `source` | `bundled` oder `catalog` oder `local`. Wird vom Module Manager aus dem Ort gesetzt. Ein Katalogpaket mit `bundled` wird abgelehnt. |
 | `license`, `homepage`, `support`, `security_contact` | Pflicht für Katalogpakete |
 | `migrations`, `uninstall` | Datenmigration je Version, Umgang mit `module_data` bei Deinstallation |

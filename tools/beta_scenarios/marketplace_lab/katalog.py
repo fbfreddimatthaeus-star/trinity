@@ -33,11 +33,14 @@ def perm(pid: str, purpose: str, scope: str | None = None) -> dict:
     return {"id": pid, "purpose": purpose, **({"scope": scope} if scope else {})}
 
 
-def package(mod_id: str, parts: list, permissions: list, version: str = "1.0.0", **manifest) -> dict[str, bytes]:
+def package(mod_id: str, parts: list, permissions: list, version: str = "1.0.0", extra: dict[str, bytes] | None = None,
+            **manifest) -> dict[str, bytes]:
     """Dateien eines v2-Pakets. parts: [(Name, Punkt, Nutzdaten)] — Beitrag `<mod_id>.<Name>`, Datei `<Name>.json`.
-    `manifest` überschreibt Felder (für die bösartigen Varianten)."""
+    `extra` fügt Dateien hinzu oder ersetzt sie (Code, andere SBOM); `manifest` überschreibt Felder (für die bösartigen
+    Varianten)."""
     blobs = {f"{name}.json": json.dumps(payload, ensure_ascii=False).encode("utf-8") for name, _point, payload in parts}
     blobs["sbom.json"] = json.dumps(SBOM).encode("utf-8")
+    blobs.update(extra or {})
     data = {"manifestVersion": 2, "id": mod_id, "publisher": mod_id.split(".")[0], "name": f"Lab {mod_id}",
             "description": "Testpaket des Marketplace Lab", "version": version, "kind": "declarative",
             "extensionApi": "^1.0.0",
@@ -47,6 +50,17 @@ def package(mod_id: str, parts: list, permissions: list, version: str = "1.0.0",
             "files": {name: hashlib.sha256(blob).hexdigest() for name, blob in sorted(blobs.items())}}
     data.update(manifest)
     return {"manifest.json": json.dumps(data, ensure_ascii=False).encode("utf-8"), **blobs}
+
+
+def code_module(mod_id: str, source: str, scope: str = SCOPE, extra: dict[str, bytes] | None = None,
+                **manifest) -> dict[str, bytes]:
+    """Code-Modul (§14 Punkt 7): eine Datei main.py mit run(api); liest im Scope und meldet ein Ergebnis."""
+    capability = {"label": "Notizen zählen", "description": "Zählt die Notizen im freigegebenen Ordner.",
+                  "permissions": ["fs.read", "notify.user"]}
+    return package(mod_id, [("lesen", "capability.register@1", capability)],
+                   [perm("fs.read", "Notizen lesen", scope), perm("notify.user", "Ergebnis melden")],
+                   extra={"main.py": source.encode("utf-8"), **(extra or {})},
+                   **{"kind": "functional", "entry": "main.py", **manifest})
 
 
 def zip_name(files: dict[str, bytes]) -> str:
@@ -79,7 +93,8 @@ def hotkey(mod_id: str, keys: str) -> dict[str, bytes]:
                    [])
 
 
-# Startkatalog §14 Punkte 1 bis 6 (Punkt 7, das Code-Modul, kommt in Schritt 9; Punkt 8 steht unten in BOESARTIG).
+# Startkatalog §14 Punkte 1 bis 6 (Punkt 7, das Code-Modul: `code_module` oben und tools/module_src/; Punkt 8 steht
+# unten in BOESARTIG).
 # Zu Punkt 2 gehört das mitgelieferte Standardprofil `trinity.personality.standard` aus modules/.
 STARTKATALOG = {
     1: [theme("acme.theme.blau", "Lab Blau", "#5B9BD5"), theme("acme.theme.gruen", "Lab Grün", "#5BD58C")],

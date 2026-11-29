@@ -217,3 +217,38 @@ def test_module_permissions_come_only_from_the_approved_state(tmp_path, monkeypa
     data = json.loads(manifest.read_text(encoding="utf-8"))
     manifest.write_text(json.dumps({**data, "description": "anders"}), encoding="utf-8")
     assert mgr.module_permissions(MOD) is None
+
+
+# --- Schritt 9a: Handle-Prüfung gegen Tausch zwischen Prüfung und Zugriff, Moduldaten gesperrt -----------------------
+
+@pytest.mark.skipif(os.name != "nt", reason="Handle-Prüfung nur unter Windows")
+def test_a_path_swapped_between_check_and_open_is_denied(area, monkeypatch):
+    scope, outside = area
+    broker = make(scope)
+    assert broker.call(MOD, "fs.read_text", {"path": str(scope / "notiz.txt")})["ok"]    # echter Handle passt
+    assert broker.call(MOD, "fs.list", {"path": str(scope)})["ok"]
+    monkeypatch.setattr(tb, "_final_path", lambda handle: str(outside / "geheim.txt"))   # Handle zeigt woandershin
+    assert rule(broker.call(MOD, "fs.read_text", {"path": str(scope / "notiz.txt")})) == "broker.race"
+    assert rule(broker.call(MOD, "fs.list", {"path": str(scope)})) == "broker.race"
+
+
+def test_module_data_is_never_opened(area):
+    scope, _ = area
+    (scope / "sub" / "zustand.txt").write_text("Daten eines Moduls", encoding="utf-8")
+    args = {"path": str(scope / "sub" / "zustand.txt")}
+    assert rule(make(scope, module_data=scope / "sub").call(MOD, "fs.read_text", args)) == "broker.module_data"
+    assert rule(make(scope, module_data=scope / "sub").call(MOD, "fs.list", {"path": str(scope / "sub")})) == \
+        "broker.module_data"
+    assert make(scope, module_data=scope.parent / "anderswo").call(MOD, "fs.read_text", args)["ok"]    # Gegenprobe
+
+
+def test_module_data_defaults_to_the_module_data_folder(area):
+    scope, _ = area
+    assert make(scope).module_data == extensions.MODULE_DATA_DIR.resolve()
+
+
+def test_scopes_for_is_only_the_granted_read_scope(area):
+    scope, _ = area
+    assert make(scope).scopes_for(MOD) == [str(scope.resolve())]
+    assert make(scope).scopes_for("acme.lab.fremd") == []
+    assert make(scope, grant=grant_for(scope, "notify.user")).scopes_for(MOD) == []

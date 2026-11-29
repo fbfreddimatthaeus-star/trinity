@@ -276,7 +276,19 @@
     - Der echte `timestamp` läuft am 2026-12-06 ab. Vor dem ersten Bau in Schritt 9 läuft `tools/make_modules.py --refresh`.
   - Bekannte Grenzen (shortcut): `kind: functional` lehnt die Pipeline bis Schritt 9 ab. Der Katalog ist noch nicht über den WebSocket und nicht im Panel (Schritt 10).
   - Tests: `test_catalog.py` 12, `test_make_modules.py` 13. Alle Schlüssel in den Tests sind Wegwerf-Schlüssel in tmp. Backend 4409 bestanden, 1 übersprungen, Electron 789/789, Dateiscan 0 Funde, `settings.json` und `interactions.json` unverändert.
-- **Nächster Schritt:** Schritt 9 (erstes isoliertes Code-Modul über die Pipeline, Kanal Internal und dann Preview; Host und Broker in `main.py` und am Not-Aus; No-Read-Up für Geheimnisse; Restricted Token; Pipeline nimmt `functional` mit Prüfung der gepinnten Abhängigkeiten).
+- **Schritt 9a (Code-Module in Pipeline, Loader, Host und Broker):** PROTOTYP (2026-11-29).
+  - Loader (`extensions.py`): `kind: functional` gilt nur mit Herkunft `catalog`. Lokal oder mitgeliefert wird ein Code-Modul abgelehnt. Ein Code-Modul hat genau eine Python-Datei, den `entry`, auf oberster Ebene und in `files`, und mindestens eine Fähigkeit (`capability.register`). `entry` bei einem deklarativen Modul wird abgelehnt.
+  - Pipeline (`tools/make_modules.py`): nimmt `functional` an und prüft den Code vorab über `ast`. Verlangt `run(api)` auf oberster Ebene. Lehnt relative Importe, Fremdpakete, gesperrte Module (`os`, `socket`, `subprocess`, `ctypes` und weitere), gesperrte Namen (`open`, `eval`, `exec`, `getattr`, `__import__` und alles mit `__`) und Dunder-Attribute ab. Code-Module dürfen noch keine Fremdabhängigkeiten haben, die SBOM muss leer sein. Diese Prüfung ist keine Sicherheitsgrenze, die Grenze bleibt der Host (Kommentar `shortcut:` im Code).
+  - Extension Host: `stop()` aus jedem Thread beendet den Modulprozess sofort, danach startet kein Lauf mehr („gestoppt (Not-Aus)“). Der Datenordner darf sich nie mit Paketordner, Modulordner oder dem Ordner der mitgelieferten Module überschneiden. Das Modul bekommt seine freigegebenen Lese-Bereiche als Hinweis (`api.scopes`), geprüft wird weiter bei jedem Aufruf. Tief verschachteltes JSON vom Modul gilt als Protokollverletzung statt Absturz.
+  - Tool Broker: Nach dem Öffnen prüft er den echten Pfad des Handles (`GetFinalPathNameByHandleW`) gegen das geprüfte Ziel. Ein Tausch zwischen Prüfung und Zugriff endet als `broker.race`. Lesen prüft zusätzlich über `fstat`, dass es eine normale Datei ist. Der Ordner `module_data` ist für den Broker immer gesperrt (`broker.module_data`).
+  - ADR 0007 und ADR 0005 nachgezogen.
+  - **Befund 1 (behoben):** Eine Zeile `"\ud800"` in `test_catalog.py` (Schritt 8) erzeugte 11 DeprecationWarnings. Der Backslash ist jetzt maskiert, die Bytes sind gleich.
+  - Annahmen:
+    - Ein Code-Modul ist genau eine Datei. Mehrere Dateien oder Fremdpakete brauchen gepinnte, geprüfte Abhängigkeiten. Das ist zurückgestellt, bis ein Modul es braucht.
+    - Die Code-Prüfung der Pipeline ist Hygiene für First-Party-Code, keine Sandbox.
+  - Bekannte Grenzen (shortcut): Host und Broker sind noch nicht in `main.py` und nicht an `stop_all` (Schritt 9b). Netz, No-Read-Up für Geheimnisse und Restricted Token bleiben offen (Schritte 9b und 9c).
+  - Tests: `test_make_modules.py` 38, `test_module_host.py` 22, `test_tool_broker.py` 33. Backend 4449 bestanden, 1 übersprungen, Electron 789/789, Dateiscan 0 Funde, `settings.json` und `interactions.json` unverändert.
+- **Nächster Schritt:** Schritt 9b (`module_run` über den WebSocket hinter einer Einstellung, Standard aus; `stop_all` ruft `host.stop`; Datenordner unter `module_data/<id>`; No-Read-Up-Werkzeug auf Ködern in tmp). Danach 9c (erstes Modul über die Pipeline in Internal und Preview, Restricted Token, Matrix und Bericht).
 
 ## Stand 2026-11-25, zwölfter Auftrag (Zieldatei 60, Deep Local als Prototyp 2.x)
 

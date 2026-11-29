@@ -124,3 +124,103 @@ def test_built_package_installs_through_the_manager(repo, tmp_path, monkeypatch)
     item = next(i for i in mgr.info()["items"] if i["id"] == "acme.blick")
     assert item["source"] == "catalog" and item["status"] != "active"      # Rechte sind eine eigene Zustimmung
     assert json.loads((lab / "acme.blick" / "manifest.json").read_text(encoding="utf-8"))["license"] == "MIT"
+
+
+# --- Code-Module (Schritt 9): Pipeline-Vorprüfung und Loader ---------------------------------------------------------
+
+CODE = "def run(api):\n    return len(api.call('fs.list', {'path': api.scopes[0]})['data']['entries'])\n"
+
+
+def write_folder(out, files):
+    out.mkdir(parents=True)
+    for rel, data in files.items():
+        (out / rel).parent.mkdir(parents=True, exist_ok=True)
+        (out / rel).write_bytes(data)
+    return out
+
+
+def code_folder(tmp_path, source=CODE, name="code", **manifest):
+    return write_folder(tmp_path / name, katalog.code_module("acme.zaehler", source, **{**META, **manifest}))
+
+
+def test_a_code_module_passes_the_pipeline_and_installs_from_the_catalog(repo, tmp_path, monkeypatch):
+    lab = tmp_path / "extensions"
+    lab.mkdir()
+    monkeypatch.setattr(extensions, "EXTENSIONS_DIR", lab)
+    entry = make_modules.build(code_folder(tmp_path), repo, NOW, bundled=[])
+    assert (entry["id"], entry["channel"]) == ("acme.zaehler", "internal")
+    mgr = ExtensionManager({"extensions": {"enabled": True, "active": []},
+                            "marketplace": {"channel": "internal", "sources": [str(repo.dir)]}})
+    assert mgr.catalog_refresh(NOW)["status"] == "ok"
+    offer = mgr.catalog_check("acme.zaehler-1.0.0.zip", NOW)
+    assert isinstance(offer, tuple), offer
+    assert mgr.install_package(offer[1]["token"], offer[1]["fingerprint"])[0] is True
+    installed = extensions.load_extension(lab / "acme.zaehler", "catalog")
+    assert installed.valid and installed.manifest["kind"] == "functional", installed.errors
+    assert (lab / "acme.zaehler" / "main.py").read_text(encoding="utf-8") == CODE
+
+
+@pytest.mark.parametrize("source, expected", [
+    ("import socket\ndef run(api):\n    return 1\n", "„socket“ ist für Code-Module gesperrt"),
+    ("from os import path\ndef run(api):\n    return 1\n", "„os“ ist für Code-Module gesperrt"),
+    ("import json.decoder\nimport ctypes.wintypes\ndef run(api):\n    return 1\n", "„ctypes“ ist für"),
+    ("import requests\ndef run(api):\n    return 1\n", "nur die Standardbibliothek"),
+    ("from . import helfer\ndef run(api):\n    return 1\n", "relativer Import"),
+    ("def run(api):\n    return __import__('os')\n", "„__import__“ ist für Code-Module gesperrt"),
+    ("def run(api):\n    return open('x').read()\n", "„open“ ist für Code-Module gesperrt"),
+    ("def run(api):\n    return getattr(api, 'call')\n", "„getattr“ ist für Code-Module gesperrt"),
+    ("def run(api):\n    return ().__class__.__base__\n", "Attribut „__base__“|Attribut „__class__“"),
+    ("def run(api)\n    return 1\n", "nicht lesbar \\(SyntaxError\\)"),
+    ("x = " + "(" * 1000 + ")" * 1000 + "\ndef run(api):\n    return 1\n", "nicht lesbar"),
+    ("def start(api):\n    return 1\n", "Funktion run\\(api\\)"),
+    ("class Modul:\n    def run(self, api):\n        return 1\n", "Funktion run\\(api\\)"),
+])
+def test_the_pipeline_rejects_code(tmp_path, repo, source, expected):
+    with pytest.raises(make_modules.PipelineError, match=expected):
+        make_modules.check(code_folder(tmp_path, source), repo, bundled=[])
+
+
+def test_allowed_code_passes_the_check(tmp_path, repo):
+    source = "import json\nimport re\nfrom collections import Counter\n\n\ndef run(api):\n" \
+             "    names = [e['name'] for e in api.call('fs.list', {'path': api.scopes[0]})['data']['entries']]\n" \
+             "    return json.dumps(Counter(re.sub(r'\\d', '', n) for n in names))\n"
+    manifest, _ = make_modules.check(code_folder(tmp_path, source), repo, bundled=[])
+    assert (manifest["kind"], manifest["entry"]) == ("functional", "main.py")
+
+
+@pytest.mark.parametrize("extra, expected", [
+    ({"main.py": b"\xff\xfe def run(api): pass\n"}, "nicht lesbar \\(UnicodeDecodeError\\)"),
+    ({"sbom.json": json.dumps({"bomFormat": "CycloneDX", "specVersion": "1.5",
+                               "components": [{"type": "library", "name": "requests", "version": "2.32.3"}]}).encode()},
+     "Fremdabhängigkeiten"),
+])
+def test_the_pipeline_rejects_unreadable_code_and_third_party_components(tmp_path, repo, extra, expected):
+    with pytest.raises(make_modules.PipelineError, match=expected):
+        make_modules.check(code_folder(tmp_path, extra=extra), repo, bundled=[])
+
+
+@pytest.mark.parametrize("source, files, manifest, expected", [
+    ("local", None, {}, "nur aus dem signierten Katalog"),
+    ("bundled", None, {}, "nur aus dem signierten Katalog"),
+    ("catalog", None, {"entry": "fehlt.py"}, "„entry“ muss die .py-Datei"),
+    ("catalog", {"sub/main.py": CODE.encode()}, {"entry": "sub/main.py"}, "„entry“ muss die .py-Datei"),
+    ("catalog", None, {"entry": None}, "„entry“ muss die .py-Datei"),
+    ("catalog", {"helfer.py": b"X = 1\n"}, {}, "genau eine Python-Datei"),
+    ("catalog", {"helfer.pyc": b"\x00"}, {}, "genau eine Python-Datei"),
+])
+def test_the_loader_takes_code_only_from_the_catalog_with_one_entry(tmp_path, source, files, manifest, expected):
+    folder = write_folder(tmp_path / "x" / "acme.zaehler",
+                          katalog.code_module("acme.zaehler", CODE, extra=files, **{**META, **manifest}))
+    ext = extensions.load_extension(folder, source)
+    assert not ext.valid and any(expected in e for e in ext.errors), ext.errors
+    good = write_folder(tmp_path / "gut" / "acme.zaehler", katalog.code_module("acme.zaehler", CODE, **META))
+    assert extensions.load_extension(good, "catalog").valid                     # Gegenprobe
+
+
+def test_a_code_module_needs_a_capability(tmp_path):
+    files = katalog.package("acme.zaehler", [("ansicht", "ui.view.contribute@1",
+                                              {"slot": "home.hero", "title": "Blick", "content": "Text"})],
+                            [katalog.perm("ui.view", "Startansicht zeigen")], extra={"main.py": CODE.encode()},
+                            kind="functional", entry="main.py", **META)
+    ext = extensions.load_extension(write_folder(tmp_path / "acme.zaehler", files), "catalog")
+    assert not ext.valid and any("mindestens eine Fähigkeit" in e for e in ext.errors), ext.errors
