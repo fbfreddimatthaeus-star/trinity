@@ -90,6 +90,10 @@ PERMISSIONS = {
     "notify.user": "zeigt dir Hinweise",
 }
 SCOPED_PERMISSIONS = frozenset({"fs.read", "fs.write", "memory.read", "memory.write", "knowledge.read"})
+# Deklarativ, ohne Policy-Abfrage (ADR 0005 §7): ihre Freigabe ist Stufe A. Jedes andere Recht braucht Stufe B
+# (ADR 0006 Punkt 3.3), auch ein unbekanntes.
+DISPLAY_PERMISSIONS = frozenset({"ui.theme", "ui.layout", "ui.navigation", "ui.view", "prompt.profile",
+                                 "intent.keywords"})
 NEVER_PERMISSIONS = frozenset({"process.spawn", "provider.paid"})   # im ersten Marketplace immer abgelehnt
 
 

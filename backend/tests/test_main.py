@@ -2644,9 +2644,11 @@ def test_an_update_whose_build_changed_after_the_confirmation_is_not_installed(m
 
 def test_an_update_never_starts_without_the_countersignature(monkeypatch, tmp_path):
     from backend.services import updater
+    from backend.services.confirm_gate import ConfirmGate
     from backend.tests.test_main_panels import ask_hud, hud_ws
 
     core = make_spy_core()                      # Stufe B ohne Schlüssel (config/confirm_key fehlt): gesperrt
+    core.confirm_gate = ConfirmGate(None)
     monkeypatch.setattr(updater, "check", lambda settings: UPDATE_INFO)
     monkeypatch.setattr(updater, "download", MagicMock())
     [refused] = ask_hud(core, {"type": "update_install", "confirm": True}, hud_ws())

@@ -1472,7 +1472,11 @@ class ExtensionManager:
                 text += f" Neu gegenüber der letzten Freigabe ({grant.get('version', '?')}): {', '.join(new)}."
         if paused:
             text += f" Dann ruhen: {', '.join(n for _, n in paused)} — sie bleiben freigegeben."
-        return text, {"paused": [mid for mid, _ in paused]}
+        extra = {"paused": [mid for mid, _ in paused]}
+        if ext.manifest.get("kind") == "functional" or any(
+                p["name"] not in points.DISPLAY_PERMISSIONS for p in self._permission_items(ext)):
+            extra["tier"] = "B"         # Rechte erteilen oder erweitern: Gegenzeichnung (ADR 0006 Punkt 3.3)
+        return text, extra
 
     def _activation_plan(self, ext_id: str, fingerprint: str, choose: bool) -> tuple[str | None, dict]:
         """Gemeinsame Prüfung für Angebot und Ausführung: (Fehlertext, {}) oder (None, Plan)."""
@@ -2025,6 +2029,10 @@ class ExtensionManager:
     def runnable(self, ext_id: str) -> Extension | str:
         """Schritt 9b: das Code-Modul, das der Extension Host starten darf — wirksam, aus dem Katalog und genau dieser
         Stand freigegeben. Sonst der Grund für den Nutzer."""
+        if self.channel() != "internal":
+            # shortcut: Low liest ungeschützte Dateien (Schlüssel, Token, Vault) und das Netz ist offen. Erst wenn
+            # Restricted Token und No-Read-Up im Setup belegt sind (Schritt 9c/12), auch andere Kanäle (ADR 0007).
+            return "Code-Module laufen bis zum Nachweis der Isolation nur im Kanal Internal (ADR 0007)."
         found = next((e for e in self.active() if e.id == ext_id), None) if valid_id(ext_id) else None
         if found is None:
             return "Dieses Modul ist nicht eingeschaltet."

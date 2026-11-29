@@ -96,6 +96,17 @@ def test_never_during_the_kill_switch_and_never_two_at_once(lab):
     assert run(core)["ok"] is True
 
 
+def test_code_modules_run_only_in_the_internal_channel(lab):
+    """ADR 0007: bis Restricted Token und No-Read-Up belegt sind, nur im Kanal Internal (fail closed)."""
+    core = installed_core(lab)
+    for channel in ("preview", "beta", "stable"):
+        core.settings["marketplace"]["channel"] = channel
+        assert run(core)["message"] == "Code-Module laufen bis zum Nachweis der Isolation nur im Kanal Internal (ADR 0007)."
+    del core.settings["marketplace"]["channel"]                    # fehlt: Standard „stable“
+    assert "nur im Kanal Internal" in run(core)["message"]
+    assert not (extensions.MODULE_DATA_DIR / MOD).exists()
+
+
 def test_only_active_code_modules_from_the_catalog(lab, monkeypatch):
     core = installed_core(lab)
     assert run(core, "acme.fehlt")["message"] == "Dieses Modul ist nicht eingeschaltet."

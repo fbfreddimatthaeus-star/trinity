@@ -4197,7 +4197,8 @@ class TrinityCore:
     async def _critical(self, ws, action: str, data: dict, describe) -> tuple[bool, dict | str | None]:
         """(True, extra): gültige Bestätigung — ausführen NUR mit confirm_gate.target(action, data).
         (False, Text): abgelehnt, der Handler meldet den Text in seinem Antworttyp. (False, None): Angebot verschickt.
-        describe() läuft im Executor und gibt (Text, extra) oder einen Fehlertext. Ein `confirm` vom Client zählt nie."""
+        describe() läuft im Executor und gibt (Text, extra) oder einen Fehlertext. Ein `confirm` vom Client zählt nie.
+        `extra["tier"] == "B"` stuft genau dieses Angebot auf Stufe B (ADR 0006 Punkt 3); es kommt nur vom Server."""
         reason = self.confirm_gate.refusal(action) or (
             None if self._is_hud(ws) else "Kritische Aktionen gehen nur aus dem HUD.")
         if reason:
@@ -4208,7 +4209,12 @@ class TrinityCore:
             if isinstance(described, str):
                 return False, described
             text, extra = described
-            offer = self.confirm_gate.offer(id(ws), action, fields, text, extra)
+            extra = dict(extra or {})
+            tier = "B" if extra.pop("tier", None) == "B" else None
+            reason = self.confirm_gate.refusal(action, tier)
+            if reason:
+                return False, reason
+            offer = self.confirm_gate.offer(id(ws), action, fields, text, extra, tier)
             await self._reply(ws, {**offer, "request": {"type": action, **fields}})
             return False, None
         error, extra = self.confirm_gate.redeem(id(ws), action, fields, data.get("nonce"), data.get("sig"))
@@ -6005,7 +6011,7 @@ class TrinityCore:
 
     async def _extension_confirmed(self, ws, action: str, data: dict, describe, run) -> None:
         """Marketplace 4b (Lifecycle §7): Aktivieren (= Zustimmung zu den Rechten), Installieren, Rollback und
-        Löschen nur mit Server-Nonce (Stufe A). describe(fields) und run(fields, extra) laufen im Executor; `extra`
+        Löschen nur mit Server-Nonce (Stufe A; Rechte über die Darstellung hinaus und Löschen mit Daten: Stufe B). describe(fields) und run(fields, extra) laufen im Executor; `extra`
         kommt aus dem Angebot (Server-Seite), der Client kann Token und Fingerabdruck nicht tauschen."""
         fields = confirm_gate.target(f"extension_{action}", data)
         key = fields.get("file") if action == "install" else fields.get("id")
@@ -6065,7 +6071,7 @@ class TrinityCore:
                 usage = extensions_module.data_usage(ext_id)
                 text += (f" Mit seinen Daten: {usage['files']} Dateien, {(usage['bytes'] + 1023) // 1024} KB."
                          if usage else " Es hat keine gespeicherten Daten.")
-            return text, {}
+            return text, ({"tier": "B"} if f.get("with_data") is True else {})   # ADR 0006 Punkt 3.4
 
         await self._extension_confirmed(
             ws, "delete", data, describe,

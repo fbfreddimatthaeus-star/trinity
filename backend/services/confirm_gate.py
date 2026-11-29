@@ -5,11 +5,13 @@ Ein `confirm: true` vom Client zählt nicht mehr. Der Ablauf:
 1. Der Client schickt die Aktion ohne Nonce. Der Server antwortet mit `confirm_offer`: Text, Nonce
    (128 Bit, einmalig, 120 s gültig), gebunden an Aktion, Ziel (sha256 der kanonischen Felder) und Verbindung.
 2. Stufe A: das HUD fragt den Nutzer und schickt die Aktion mit derselben Nonce noch einmal.
-3. Stufe B (Restore, Update): zusätzlich prüft Electron Main `mac_b` mit dem Schlüssel K aus `config/confirm_key`,
+3. Stufe B (Restore, Update, Modul mit Rechten aktivieren, Modul mit Daten löschen): zusätzlich prüft Electron Main `mac_b` mit dem Schlüssel K aus `config/confirm_key`,
    zeigt einen eigenen modalen Dialog und gibt bei Zustimmung `sig` zurück. K geht nie über IPC oder WebSocket.
    Ein kompromittierter Renderer kann Stufe A selbst bestätigen, Stufe B nicht.
 
 Ohne Verbindungs-Token (websocket.require_token aus) ist jede kritische Aktion gesperrt, ohne K jede der Stufe B.
+Die Stufe steht in TIER; ein Angebot kann sie je Ziel nur hochstufen (offer(tier="B")), nie herab. Sie gilt
+für genau diese Nonce.
 """
 from __future__ import annotations
 
@@ -71,24 +73,25 @@ class ConfirmGate:
         self._now = now
         self._pending: dict[str, dict] = {}
 
-    def refusal(self, action: str) -> str | None:
+    def refusal(self, action: str, tier: str | None = None) -> str | None:
         if not self.enabled:
             return ("Gesperrt: Ohne Verbindungs-Token (websocket.require_token) nimmt Trinity keine kritischen "
                     "Aktionen an.")
-        if TIER.get(action) == "B" and not self._key:
+        if (tier or TIER.get(action)) == "B" and not self._key:
             return "Gesperrt: Die Gegenzeichnung fehlt (config/confirm_key). Bitte Trinity neu starten."
         return None
 
-    def offer(self, conn: int, action: str, fields: dict, text: str, extra: dict | None = None) -> dict:
+    def offer(self, conn: int, action: str, fields: dict, text: str, extra: dict | None = None,
+              tier: str | None = None) -> dict:
         now = self._now()
         for nonce in [n for n, e in self._pending.items() if e["expires"] < now]:
             del self._pending[nonce]
         while len(self._pending) >= MAX_PENDING:
             del self._pending[next(iter(self._pending))]
         nonce = secrets.token_hex(16)
-        tier = TIER[action]
+        tier = "B" if tier == "B" else TIER[action]          # nur hochstufen
         self._pending[nonce] = {"conn": conn, "action": action, "digest": digest(action, fields),
-                                "expires": now + TTL_SECONDS, "extra": dict(extra or {})}
+                                "expires": now + TTL_SECONDS, "extra": dict(extra or {}), "tier": tier}
         offer = {"type": "confirm_offer", "action": action, "nonce": nonce, "text": text, "tier": tier,
                  "expires_in": TTL_SECONDS}
         if tier == "B":
@@ -106,7 +109,7 @@ class ConfirmGate:
                 or not hmac.compare_digest(entry["digest"], digest(action, fields)):
             return "Bestätigung passt nicht zu dieser Aktion.", {}
         # compare_digest wirft bei Nicht-ASCII-str einen TypeError statt False
-        if TIER[action] == "B" and not (self._key and isinstance(sig, str) and sig.isascii()
+        if entry["tier"] == "B" and not (self._key and isinstance(sig, str) and sig.isascii()
                                         and hmac.compare_digest(sig, mac(self._key, "ok", nonce))):
             return "Gegenzeichnung fehlt oder ist falsch.", {}
         return None, entry["extra"]

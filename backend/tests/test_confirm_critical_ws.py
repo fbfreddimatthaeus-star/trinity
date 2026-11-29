@@ -128,3 +128,52 @@ def test_a_restore_needs_the_countersignature_of_electron_main(tmp_path):
     confirmed(core, payload, key=KEY, ws=ws)
     core.backup.restore.assert_called_once()
     assert core.backup.restore.call_args.args[:2] == ("trinity-backup-x.zip", ["vault"])
+
+
+def _refused_without_countersignature(core, request, ws):
+    """Stufe B: ohne `sig` und mit einer `sig` aus fremdem Schlüssel abgelehnt, jedes Mal mit neuer Nonce."""
+    for forge in (None, lambda nonce: confirm_gate.mac(bytes(32), "ok", nonce)):
+        offer = _offer(core, request, ws)
+        assert offer["tier"] == "B" and offer["mac_b"] == confirm_gate.mac(KEY, "req", offer["nonce"], offer["text"])
+        reply = {**offer["request"], "nonce": offer["nonce"]}
+        if forge:
+            reply["sig"] = forge(offer["nonce"])
+        [refused] = ask_hud(core, reply, ws)
+        assert refused["ok"] is False and refused["message"] == "Gegenzeichnung fehlt oder ist falsch."
+
+
+def test_deleting_a_module_with_its_data_needs_the_countersignature(ext_dir):
+    """ADR 0006 Punkt 3.4. Ohne Daten bleibt das Löschen Stufe A; ein `tier` vom Client zählt nicht."""
+    data = extensions.MODULE_DATA_DIR / "blau"
+    data.mkdir(parents=True)
+    (data / "notiz.txt").write_text("Synthetische Notiz.", encoding="utf-8")
+    core, ws = make_core(), hud_ws()
+    plain = _offer(core, {"type": "extension_delete", "id": "rot", "tier": "B"}, ws)
+    assert plain["tier"] == "A" and "mac_b" not in plain
+    request = {"type": "extension_delete", "id": "blau", "with_data": True, "tier": "A"}
+    _refused_without_countersignature(core, request, ws)
+    assert (ext_dir / "blau").is_dir() and (data / "notiz.txt").is_file()
+    assert confirmed(core, request, ws=ws)[-1]["ok"] is True
+    assert not (ext_dir / "blau").exists() and not data.exists()
+
+
+def test_activating_a_module_with_rights_needs_the_countersignature_a_theme_does_not(ext_dir):
+    """ADR 0006 Punkt 3.3: Rechte über die Darstellung hinaus erteilen. Ohne K ist das gesperrt, ein Theme nicht."""
+    write_ext(ext_dir, "wetter", "skill", {"keywords": ["schirmfrage"], "action": "weather", "query": "Wetter: {text}"},
+              permissions=["intent.keywords", "service.weather"])
+    core, ws = make_core(extensions={"enabled": True, "active": []}), hud_ws()
+    prints = {i["id"]: i["fingerprint"] for i in core.extensions.info()["items"]}
+    theme = {"type": "extension_activate", "id": "blau", "fingerprint": prints["blau"]}
+    request = {"type": "extension_activate", "id": "wetter", "fingerprint": prints["wetter"]}
+    offer = _offer(core, theme, ws)
+    assert offer["tier"] == "A" and "mac_b" not in offer
+    assert "service.weather" in _offer(core, request, ws)["text"]
+    _refused_without_countersignature(core, request, ws)
+    assert "wetter" not in {e.id for e in core.extensions.active()}
+    core.confirm_gate = ConfirmGate(None)                                   # config/confirm_key fehlt
+    [blocked] = ask_hud(core, request, ws)
+    assert blocked["ok"] is False and blocked["message"].startswith("Gesperrt: Die Gegenzeichnung fehlt")
+    assert _offer(core, theme, ws)["tier"] == "A"
+    core.confirm_gate = ConfirmGate(KEY)
+    assert confirmed(core, request, ws=ws)[-1]["ok"] is True
+    assert "wetter" in {e.id for e in core.extensions.active()}

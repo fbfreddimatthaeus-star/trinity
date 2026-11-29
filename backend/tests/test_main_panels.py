@@ -14,6 +14,8 @@ import pytest
 from backend.main import PANEL_SETTINGS, PANEL_WS_HANDLERS, TrinityCore
 from backend.services import config, confirm_gate
 
+TEST_KEY = bytes(range(32))     # Bestätigungsschlüssel K nur im Test-Prozess (ADR 0006, Python-Clients)
+
 
 def make_core(tmp_path=None, **overrides):
     # Ohne tmp_path ein garantiert nicht existierender Pfad (test_main.py nutzt seit
@@ -37,6 +39,7 @@ def make_core(tmp_path=None, **overrides):
     core._speak_with_interrupt = MagicMock(return_value=True)
     core.wake_word = MagicMock()
     core.broadcast = MagicMock()
+    core.confirm_gate = confirm_gate.ConfirmGate(TEST_KEY)    # wie im Betrieb mit Token und K
     return core
 
 
@@ -62,7 +65,7 @@ def ask_hud(core, payload, ws=None):
     return [json.loads(call.args[0]) for call in ws.send.call_args_list]
 
 
-def confirmed(core, payload, key=None, ws=None):
+def confirmed(core, payload, key=TEST_KEY, ws=None):
     """Kritische Aktion wie das HUD: Angebot holen, Anfrage mit Nonce (Stufe B: Gegenzeichnung mit `key`) zurück."""
     ws = ws or hud_ws()
     offer = ask_hud(core, payload, ws)[-1]

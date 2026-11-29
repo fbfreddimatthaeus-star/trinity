@@ -306,7 +306,7 @@
   - Auf echte Dateien ist das Label nicht angewendet. Das macht erst das Setup im Ordner der Testinstallation (Schritt 12). Eine echte Installation braucht die Entscheidung des Nutzers.
   - Annahmen:
     - `module_run` braucht keine eigene Bestätigung. Was ein Modul darf, legt die Freigabe beim Aktivieren fest. Der Tool Broker prüft trotzdem jeden Aufruf.
-    - Das Aktivieren läuft heute mit Stufe A. ADR 0006 Punkt 3 verlangt Stufe B für Module mit Rechten und für Löschen mit Daten. Das folgt als eigener Fix direkt nach diesem Schritt.
+    - Das Aktivieren lief hier noch mit Stufe A. Behoben im Fix direkt danach (nächster Punkt).
     - Einen Knopf in der Oberfläche gibt es erst mit Schritt 10.
   - Bekannte Grenzen (shortcut):
     - Das Netz ist offen, darum verweigert der Broker `net.fetch` immer.
@@ -314,8 +314,27 @@
     - Der Restricted Token fehlt noch (9c).
     - Die Tests liefen erhöht. Der Weg Medium → Low steht in Schritt 12 aus.
   - Tests: `test_module_run.py` 6 (mit Wiederanlauf nach „weiter“), `test_module_host.py` 23. Backend 4456 bestanden, 1 übersprungen, Electron 789/789, Dateiscan 0 Funde, `settings.json` und `interactions.json` unverändert.
-- **Nächster Schritt:** Stufe B für Modul-Rechte und Löschen mit Daten (ADR 0006 Punkt 3), danach Schritt 9c. Inhalt von 9c:
-  - erstes First-Party-Modul aus `tools/module_src/` über die Pipeline in Internal und Preview (vorher `make_modules.py --refresh`);
+- **Fix nach Schritt 9b (Stufe B für Modul-Rechte und Löschen mit Daten, Code-Module nur im Kanal Internal):** IMPLEMENTIERT (2026-11-29).
+  - Anlass:
+    - ADR 0006 Punkt 3 verlangt Stufe B für „Berechtigungen eines Moduls erteilen oder erweitern“ und „Modul deinstallieren mit Löschen von `module_data`“. Schritt 4b hatte beides mit Stufe A gebaut.
+    - Eine Sicherheitsprüfung von 9b fand: `module_run` startet Code, obwohl Low ungeschützte Dateien lesen kann (Schlüssel, `ws_token`, Vault) und das Netz offen ist.
+  - Stufe B:
+    - Stufe B gilt für das Aktivieren eines Code-Moduls (`kind: functional`) und eines Moduls mit einem Recht außerhalb der Darstellungsrechte. Darstellungsrechte sind `ui.*`, `prompt.profile` und `intent.keywords` (ADR 0005 §7). Ein unbekanntes Recht zählt als Stufe B.
+    - Stufe B gilt auch für das Löschen mit `with_data: true`.
+    - Themes, Layouts und das Ausdrucksprofil bleiben Stufe A. Ein Theme-Wechsel braucht also weiter keinen Dialog von Electron Main.
+    - Die Stufe kommt nur vom Server (`extra["tier"]`) und gilt nur für diese Nonce. Sie stuft TIER nur hoch, nie herab. Ein `tier` vom Client zählt nicht.
+    - Ohne K (`config/confirm_key`) sind diese Angebote gesperrt.
+  - Kanal-Sperre: `ExtensionManager.runnable` lässt Code-Module nur im Kanal Internal laufen. Das gilt auch, wenn der Kanal fehlt (Standard `stable`). Erst mit belegtem Restricted Token und No-Read-Up im Setup (9c, 12) gehen andere Kanäle (ADR 0007).
+  - Annahme: Preview wird in 9c als Promotion in der Pipeline geprüft, nicht als Lauf. Laufen darf ein Modul bis zum Beleg nur in Internal.
+  - Tests:
+    - 2 neue in `test_confirm_critical_ws.py`:
+      - Ohne Signatur und mit falscher Signatur wird abgelehnt. Das Modul bleibt aus, die Daten bleiben.
+      - Ohne K ist das Angebot gesperrt, ein Theme geht weiter.
+    - 1 neue in `test_module_run.py`: `preview`, `beta`, `stable` und ein fehlender Kanal werden abgelehnt.
+    - `make_core` der Panel-Tests hat jetzt K wie im Betrieb.
+    - Backend 4459 bestanden, 1 übersprungen, Electron 789/789, Dateiscan 0 Funde, `settings.json` und `interactions.json` unverändert.
+- **Nächster Schritt:** Schritt 9c. Inhalt:
+  - erstes First-Party-Modul aus `tools/module_src/` über die Pipeline in Internal und Preview (vorher `make_modules.py --refresh`), Lauf nur in Internal;
   - Restricted Token mit Deny-only-Gruppen;
   - Matrix-Zeilen „Schritt 9“ und Bericht;
   - ADR 0005, 0006 und 0007 nachziehen.
