@@ -85,7 +85,7 @@ Ablauf:
 
 **Was das schützt:** Ein kompromittierter Renderer kann keinen Dialogtext fälschen, weil `mac_b` fehlt. Er kann keine Zustimmung erzeugen, weil `sig` nur Main bilden kann. Er kann keine alte Zustimmung wiederverwenden, weil die Nonce einmalig ist.
 
-**Was das nicht schützt:** Ein Prozess, der als derselbe Windows-Nutzer läuft, kann K und das WS-Token lesen. Deshalb muss der Extension Host (ADR 0007) so eingeschränkt sein, dass er beide Dateien nicht lesen kann. Ohne diesen Nachweis gilt die Gegenzeichnung nur gegen Renderer und Webinhalte.
+**Was das nicht schützt:** Ein Prozess, der als derselbe Windows-Nutzer läuft, kann K und das WS-Token lesen. Deshalb muss der Extension Host (ADR 0007) so eingeschränkt sein, dass er beide Dateien nicht lesen kann. Ohne diesen Nachweis gilt die Gegenzeichnung nur gegen Renderer und Webinhalte. **Stand Schritt 9c:** Der Host läuft auf Low mit Restricted Token. Eine Datei ohne No-Read-Up-Label kann das Modul weiter lesen, wenn der Benutzer sie lesen darf. Darum laufen Code-Module nur im Kanal Internal, bis das Setup das Label setzt (ADR 0007, Schritt 12).
 
 **Welcher Kanal was darf:**
 
@@ -156,7 +156,7 @@ Ablauf:
 - **Pfade:** Nur absolute Pfade. Ist der Pfad selbst ein Symlink oder eine Junction, lehnt der Broker ab. Danach wird der Pfad aufgelöst, sodass eine Verknüpfung weiter oben im Pfad aus dem Scope heraus als `broker.out_of_scope` endet. Der aufgelöste Pfad muss im Scope des Moduls liegen und zusätzlich vom Nutzer unter Dateizugriff freigegeben sein (`policy_engine.file_check`). Geheime Dateien (`file_access.is_secret_file`) sind verweigert und tauchen in Listen nicht auf.
 - **Rechte eines Moduls:** `extensions.module_permissions(id)` liest sie nur aus dem freigegebenen Stand (Fingerprint in `extensions.active`). Ein geändertes Modul hat keine Rechte.
 - **Ausgaben:** Jede Antwort trägt `herkunft: module:<id>` und `vertrauen: untrusted`.
-- **Nicht verdrahtet:** Der Broker wird nur vom Extension Host (`backend/module_host/`) benutzt, und der ist noch nicht in `main.py`. Das folgt in Schritt 9.
+- **Verdrahtung:** Der Broker wird nur vom Extension Host (`backend/module_host/`) benutzt. Seit Schritt 9b startet `main.py` beide über `module_run` (Nachtrag unten).
 
 ### 6. Negativtests (Pflicht vor jedem Release, v7.2 §10)
 

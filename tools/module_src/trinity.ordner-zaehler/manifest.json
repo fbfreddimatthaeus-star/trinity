@@ -1,0 +1,40 @@
+{
+  "manifestVersion": 2,
+  "id": "trinity.ordner-zaehler",
+  "publisher": "trinity",
+  "name": "Ordner-Zähler",
+  "description": "Zählt Dateien und Unterordner in deinem Dokumente-Ordner. Erstes Code-Modul, läuft isoliert.",
+  "version": "1.0.0",
+  "kind": "functional",
+  "entry": "main.py",
+  "extensionApi": "^1.0.0",
+  "contributes": [
+    {
+      "id": "trinity.ordner-zaehler.zaehlen",
+      "point": "capability.register@1",
+      "mode": "additive",
+      "payload": "zaehlen.json"
+    }
+  ],
+  "permissions": [
+    {
+      "id": "fs.read",
+      "purpose": "Dateinamen im Dokumente-Ordner zählen",
+      "scope": "~/Documents"
+    },
+    {
+      "id": "notify.user",
+      "purpose": "Ergebnis melden"
+    }
+  ],
+  "activation": "user-selected",
+  "license": "Apache-2.0",
+  "homepage": "Trinity-Repository: tools/module_src/trinity.ordner-zaehler",
+  "support": "Intern (nur First-Party): Befund in STATUS.md festhalten",
+  "security_contact": "Intern: Meldeweg in docs/security/incident-response.md",
+  "files": {
+    "main.py": "c86e85e9aa29ea642333879eab59e32e170c5203d809c17f54ed0b868052e480",
+    "sbom.json": "b59597718e4fdd5298be871e574a63e375067e2fe71e96b26cb8ac7d7da8e68c",
+    "zaehlen.json": "a1fd8819e46b407df2b16abff68e5fa1bc6084facee9cd98c8da938b8e2e7231"
+  }
+}

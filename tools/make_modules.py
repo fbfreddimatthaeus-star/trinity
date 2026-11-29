@@ -227,7 +227,7 @@ class Repo:
         if entry is None:
             raise PipelineError(f"{ext_id} {version} steht nicht im Katalog")
         if to not in catalog.CHANNELS or catalog.CHANNELS.index(to) != catalog.CHANNELS.index(entry["channel"]) + 1:
-            raise PipelineError(f"{entry['channel']} → {to}: nur eine Stufe höher erlaubt")
+            raise PipelineError(f"{entry['channel']} nach {to}: nur eine Stufe höher erlaubt")
         if to not in self._delegation(publisher)["channels"]:
             raise PipelineError(f"Kanal {to} ist für „{publisher}“ nicht freigegeben")
         if catalog.revocation({"revoked": self.targets()["revoked"]}, ext_id, version, publisher):
@@ -519,7 +519,7 @@ def main(argv: list[str]) -> int:
             if not args.to:
                 raise PipelineError("--promote braucht --to KANAL")
             repo.promote(*_split(args.promote), args.to, now)
-            print(f"{args.promote} → {args.to}")
+            print(f"{args.promote} nach {args.to}")
         elif args.revoke:
             repo.revoke(*_split(args.revoke), args.reason or "gesperrt", now)
             print(f"Gesperrt: {args.revoke}")

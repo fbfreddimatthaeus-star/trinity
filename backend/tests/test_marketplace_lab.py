@@ -234,11 +234,11 @@ def test_matrix_covers_every_row_once_and_every_test_exists():
         for row in matrix[section]:
             assert row["status"] in ("abgedeckt", "folgt"), row
             if row["status"] == "folgt":
-                assert re.fullmatch(r"Schritt (9|10|11|12)", row["schritt"]), row
+                assert re.fullmatch(r"Schritt (10|11|12)", row["schritt"]), row
                 assert not row.get("tests"), row
                 continue
             assert row["tests"], row
-            assert "rest" not in row or re.fullmatch(r"Schritt (9|10|11|12)", row["rest"]), row
+            assert "rest" not in row or re.fullmatch(r"Schritt (10|11|12)|offen \(ADR \d{4}\)", row["rest"]), row  # offen: Befund ohne Plan-Schritt
             for node in row["tests"]:
                 file, _, test = node.partition("::")
                 test, _, param = test.partition("[")

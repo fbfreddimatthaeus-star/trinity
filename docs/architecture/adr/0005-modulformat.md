@@ -30,6 +30,7 @@ Der Personal Core bleibt schlank. Themes, das Ausdrucksprofil, Stimmen, Ansichte
 | `extensions/<id>/` | installierte Module: selbst gebaute (v1, `publisher: "local"`) und später aus dem Katalog | Fingerprint-Freigabe wie heute, Katalogmodule zusätzlich Signatur nach ADR 0008 |
 | `extensions/.staging/`, `extensions/.quarantine/`, `extensions/.trash/` | Lifecycle-Zwischenstände | nie geladen |
 | `module_data/<id>/` | Daten eines Moduls, nur sein eigener Bereich | vom Backup erfasst (Schritt 4 prüft `backup.py`) |
+| `tools/module_src/<id>/` | Quellen der First-Party-Code-Module für den Katalog (seit Schritt 9c), nie geladen | Bytes eingefroren (`-text` in `.gitattributes`), gehen nur über `tools/make_modules.py` in ein signiertes Paket |
 
 Die Selbstentwicklung (`self_dev_orchestrator.py`) schreibt nie nach `modules/`. Sie baut weiter nur in `extensions/` und braucht dort die Freigabe des Nutzers.
 

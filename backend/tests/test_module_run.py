@@ -49,16 +49,21 @@ def installed_core(lab, source=COUNT, code_modules=True):
     for rel, data in katalog.code_module(MOD, source, scope=str(scope), **META).items():
         (out / rel).write_bytes(data)
     make_modules.build(out, repo, NOW, bundled=[])
+    return activated_core(repo, MOD, scope, code_modules)
+
+
+def activated_core(repo, mod_id, scope, code_modules=True):
+    """Aus dem signierten Lab-Katalog installieren und mit Stufe B freigeben, wie im Betrieb."""
     core = make_core(extensions={"enabled": True, "active": [], "code_modules": code_modules},
                      marketplace={"channel": "internal", "sources": [str(repo.dir)]},
                      file_access={"folders": [{"path": str(scope)}]})
     mgr = core.extensions
     assert mgr.catalog_refresh(NOW)["status"] == "ok"
-    offer = mgr.catalog_check(f"{MOD}-1.0.0.zip", NOW)
+    offer = mgr.catalog_check(f"{mod_id}-1.0.0.zip", NOW)
     assert isinstance(offer, tuple), offer
     assert mgr.install_package(offer[1]["token"], offer[1]["fingerprint"])[0] is True
-    fingerprint = next(i for i in mgr.info()["items"] if i["id"] == MOD)["fingerprint"]
-    assert confirmed(core, {"type": "extension_activate", "id": MOD, "fingerprint": fingerprint})[-1]["ok"] is True
+    fingerprint = next(i for i in mgr.info()["items"] if i["id"] == mod_id)["fingerprint"]
+    assert confirmed(core, {"type": "extension_activate", "id": mod_id, "fingerprint": fingerprint})[-1]["ok"] is True
     return core
 
 
@@ -144,3 +149,33 @@ def test_junior_mode_blocks_module_run(lab):
     core.settings["junior"] = {"enabled": True}
     assert ask_hud(core, {"type": "module_run", "id": MOD})[0] == {
         "type": "panel_error", "request": "module_run", "message": junior.BLOCKED_REPLY}
+
+
+FIRST_PARTY = make_modules.ROOT / "tools" / "module_src" / "trinity.ordner-zaehler"
+
+
+def test_the_first_party_module_from_module_src_runs_in_internal_and_promotes_to_preview(tmp_path, monkeypatch):
+    """Schritt 9c: das erste First-Party-Modul (`tools/module_src`) geht unverändert durch die echte Pipeline, wird im
+    Lab-Katalog signiert, installiert, mit Stufe B freigegeben und läuft im Extension Host mit Restricted Token. Sein
+    Scope `~/Documents` zeigt hier auf einen Ordner in tmp. Danach geht es genau eine Stufe weiter nach Preview."""
+    root = tmp_path / "root.json"
+    repo = make_modules.Repo.init(tmp_path / "repo", tmp_path / "keys", NOW, setup_root=root,
+                                  publishers={"trinity": ["trinity.*"]})
+    monkeypatch.setattr(catalog, "ROOT_PATH", root)
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))            # ~ des Backends, nur für diesen Test
+    docs = tmp_path / "home" / "Documents"
+    (docs / "Projekte").mkdir(parents=True)
+    for name in ("a.md", "b.txt"):
+        (docs / name).write_text("Synthetisch.", encoding="utf-8")
+    mod = "trinity.ordner-zaehler"
+    entry = make_modules.build(FIRST_PARTY, repo, NOW)
+    assert (entry["id"], entry["version"], entry["channel"]) == (mod, "1.0.0", "internal")
+    core = activated_core(repo, mod, docs)
+    out = run(core, mod)
+    assert out["ok"] is True, out
+    assert out["result"] == {"dateien": 2, "ordner": 1, "gekuerzt": False}
+    assert (out["notices"], out["vertrauen"]) == (["2 Dateien, 1 Ordner"], "untrusted")
+    repo.promote(mod, "1.0.0", "preview", NOW)
+    assert next(p for p in repo.entries() if p["id"] == mod)["channel"] == "preview"
+    core.settings["marketplace"]["channel"] = "preview"                  # laufen darf es dort bis zum Nachweis nicht
+    assert "nur im Kanal Internal" in run(core, mod)["message"]

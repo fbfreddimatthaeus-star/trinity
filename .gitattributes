@@ -11,3 +11,6 @@ electron/renderer/vendor/** binary
 
 # Marketplace 4c: mitgelieferte Module sind signiert (modules/index.json), git darf die Bytes nie umschreiben
 modules/** -text
+
+# Marketplace 9c: Quellordner der First-Party-Code-Module tragen sha256 im Manifest, git darf die Bytes nie umschreiben
+tools/module_src/** -text

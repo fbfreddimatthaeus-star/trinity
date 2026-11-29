@@ -333,11 +333,39 @@
     - 1 neue in `test_module_run.py`: `preview`, `beta`, `stable` und ein fehlender Kanal werden abgelehnt.
     - `make_core` der Panel-Tests hat jetzt K wie im Betrieb.
     - Backend 4459 bestanden, 1 übersprungen, Electron 789/789, Dateiscan 0 Funde, `settings.json` und `interactions.json` unverändert.
-- **Nächster Schritt:** Schritt 9c. Inhalt:
-  - erstes First-Party-Modul aus `tools/module_src/` über die Pipeline in Internal und Preview (vorher `make_modules.py --refresh`), Lauf nur in Internal;
-  - Restricted Token mit Deny-only-Gruppen;
-  - Matrix-Zeilen „Schritt 9“ und Bericht;
-  - ADR 0005, 0006 und 0007 nachziehen.
+- **Schritt 9c (erstes First-Party-Code-Modul, Restricted Token):** PROTOTYP (2026-11-29).
+  - Restricted Token im Extension Host (`win_sandbox.spawn_restricted`):
+    - `CreateRestrictedToken` mit `DISABLE_MAX_PRIVILEGE`. Die Gruppen Administratoren (`S-1-5-32-544`) und `S-1-5-114` sind nur deny-only.
+    - Low wird schon vor dem Start auf dem Token gesetzt. Der Prozess startet angehalten, kommt in das Job Object und läuft erst dann. Vererbt werden nur die Pipes.
+    - Nach `ready` prüft der Host von außen, dass Administratoren deny-only sind. Sonst bricht er ab.
+    - Es gibt keinen Rückfall auf `Popen`. `Popen` bleibt nur für die Gegenprobe ohne Low.
+  - Erstes First-Party-Modul `trinity.ordner-zaehler` 1.0.0 in `tools/module_src/`. Es zählt Dateien und Ordner in `~/Documents` und braucht nur `fs.list`. Die Bytes sind eingefroren (`tools/module_src/** -text` in `.gitattributes`).
+  - Echter Katalog (`C:\Users\Frederik\trinity-build\marketplace\repo`):
+    - Vorher lief `make_modules.py --refresh`. Dann wurde das Modul gebaut und eine Stufe nach Preview befördert.
+    - Paket 2910 Bytes, sha256 beginnt mit `c26afe0f00926a78`. Delegation `trinity` v3, `snapshot` v4, `timestamp` v4 (läuft am 2026-12-06 ab), Root v1 unverändert.
+    - Ausgegeben wurden nur Schlüssel-IDs und Hashes. `update-signing-key.pem` ist unberührt.
+  - Nur lesend geprüft mit dem echten Client und der echten Root (Wegwerf-Test, danach gelöscht): Internal und Preview sehen das Paket, Beta nicht. Das Angebot zum Installieren kommt. Installiert wurde nichts.
+  - Lab-Matrix: alle Zeilen „Schritt 9“ sind geschlossen. 33 Zeilen abgedeckt, 2 folgen (Modulansicht in Schritt 10, Provider-Ausfall in Schritt 11). Neu ist der Rest „offen (ADR 0007)“ für Befunde ohne Plan-Schritt. Lauf: 129 Tests bestanden, 0 fehlgeschlagen.
+  - ADR 0005, 0006 und 0007 nachgezogen.
+  - **Befund 1 (behoben):** `make_modules.py` gab bei Fehler und Promotion „→“ aus. In der Windows-Konsole (cp1252) brach das mit `UnicodeEncodeError` ab. Jetzt steht dort „nach“.
+  - **Befund 2 (offen, mit Befund-Test):** Auf OS-Ebene liest und beschreibt ein Modul den Datenordner eines anderen (`test_a_foreign_module_data_folder_is_still_reachable_at_os_level`). Nur der Broker verweigert ihn. Darum läuft höchstens ein Modul zugleich und nur im Kanal Internal. Trennung bräuchte AppContainer oder eine eigene SID je Modul.
+  - Annahmen:
+    - Preview wird als Promotion in der Pipeline geprüft. Laufen darf das Modul bis zum Beleg nur in Internal.
+    - `~` im Scope eines Moduls ist das Profil des Backend-Benutzers, hier Administrator. Der Test setzt `USERPROFILE` auf tmp.
+  - Bekannte Grenzen:
+    - Das Netz ist offen, darum verweigert der Broker `net.fetch` immer.
+    - Low mit Restricted Token liest jede Datei ohne Label, die der Benutzer, Users oder Everyone lesen darf. Das No-Read-Up-Label setzt erst das Setup der Testinstallation (Schritt 12).
+    - Im Entwicklungs-Repo erbt `module_data` für Users nur Lesen. Unter dem Restricted Token kann das Modul dort nicht schreiben. In `C:\Trinity` haben Authentifizierte Benutzer Ändern. Geprüft wird das in Schritt 12.
+    - Die Tests liefen erhöht. Der Weg Medium → Low steht in Schritt 12 aus.
+    - Die Kanal-Sperre bleibt.
+  - Hinweis für spätere Läufe: `grep -c $'\r'` zählt in dieser Umgebung falsch. Zeilenenden nur mit Python prüfen.
+  - Tests: `test_module_host.py` 26, `test_module_run.py` 8. Backend 4463 bestanden, 1 übersprungen, Electron 789/789, Dateiscan 0 Funde, `settings.json` und `interactions.json` unverändert.
+- **Nächster Schritt:** Schritt 10. Inhalt:
+  - Panel „Marketplace“ mit Suche, Karten, Detailseite, Konflikt- und Installationsplan, getrennter Zustimmung zu Rechten, Update mit Rechte-Diff, Rollback und Deinstallation;
+  - Zustände Laden, leer, Fehler und offline (schließt Matrix-Zeile 11.2 „Modulansicht“);
+  - Katalog über den WebSocket und ein Knopf für `module_run`;
+  - Navigation nach v7.2;
+  - CDP-Screenshots.
 
 ## Stand 2026-11-25, zwölfter Auftrag (Zieldatei 60, Deep Local als Prototyp 2.x)
 

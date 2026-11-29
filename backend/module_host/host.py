@@ -1,7 +1,8 @@
 """Extension Host (Marketplace Schritt 7, ADR 0006 §5, ADR 0007) — PROTOTYP, nur Windows.
 
 Ein Code-Modul läuft als eigener Python-Prozess (bootstrap.py) in einem Job Object (Speicher, CPU-Zeit, keine
-Kindprozesse, Kill-on-close, UI-Sperren), nach dem Start auf Integritätsstufe Low und ohne Privilegien. Es spricht
+Kindprozesse, Kill-on-close, UI-Sperren), mit Restricted Token (Administratoren nur deny-only, keine Privilegien) von
+Anfang an auf Integritätsstufe Low; bootstrap.py senkt nach dem Start noch einmal selbst. Es spricht
 JSON-Zeilen über stdin/stdout; jedes Werkzeug geht über den Tool Broker. Was der Prozess schickt, ist untrusted: zu
 lange oder kaputte Zeilen, unbekannte Nachrichten, zu viele Aufrufe oder Zeitüberschreitung beenden ihn.
 Ohne Windows-Isolation läuft nichts — es gibt keinen ungeschützten Rückfall.
@@ -92,9 +93,13 @@ class ModuleHost:
                 tmp.mkdir(exist_ok=True)
                 env = {"SYSTEMROOT": os.environ.get("SYSTEMROOT", "C:\\Windows"),
                        "PATH": str(Path(self.python).parent), "TEMP": str(tmp), "TMP": str(tmp)}
-                proc = subprocess.Popen([self.python, "-I", "-B", str(BOOTSTRAP)], stdin=subprocess.PIPE,
-                                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=self.data_dir,
-                                        env=env, creationflags=_CREATE_NO_WINDOW)
+                argv = [self.python, "-I", "-B", str(BOOTSTRAP)]
+                if self.low_integrity:                   # schon im Job, bevor eine Zeile läuft
+                    proc = ws.spawn_restricted(argv, self.data_dir, env, job)
+                else:
+                    proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                            stderr=subprocess.DEVNULL, cwd=self.data_dir, env=env,
+                                            creationflags=_CREATE_NO_WINDOW)
                 self._proc = proc
                 if self._stop.is_set():              # stop() kam zwischen Prüfung und Start
                     raise HostError("gestoppt (Not-Aus)")
@@ -102,7 +107,8 @@ class ModuleHost:
                 threading.Thread(target=_read, args=(proc.stdout, lines), daemon=True).start()
                 if self._next(lines, time.monotonic() + self.start_timeout).get("t") != "hello":
                     raise HostError("Protokollverletzung: Startmeldung fehlt")
-                ws.assign(job, proc.pid)           # erst im Job, dann go — vorher läuft kein Modulcode
+                if not self.low_integrity:
+                    ws.assign(job, proc.pid)       # erst im Job, dann go — vorher läuft kein Modulcode
             except OSError as exc:
                 raise HostError(f"Isolation nicht verfügbar: {exc}") from exc
             scopes = self.broker.scopes_for(self.module_id) if self.broker is not None else []
@@ -114,6 +120,9 @@ class ModuleHost:
             out["rid"], out["privileges"] = ws.integrity_rid(proc.pid), ready.get("privileges")
             if self.low_integrity and out["rid"] != ws.LOW_RID:
                 raise HostError("Isolation nicht verfügbar: Modul läuft nicht auf Integritätsstufe Low")
+            out["admin_deny_only"] = ws.deny_only(proc.pid, ws.ADMINISTRATORS_SID)
+            if self.low_integrity and not out["admin_deny_only"]:
+                raise HostError("Isolation nicht verfügbar: Modul hat noch Administratorrechte")
             while True:
                 message = self._next(lines, deadline)
                 kind = message.get("t")
@@ -147,6 +156,8 @@ class ModuleHost:
                         stream.close()
                     except OSError:
                         pass
+                if isinstance(proc, ws.RestrictedProcess):
+                    proc.close()
         return out
 
     def _tool(self, message: dict) -> dict:

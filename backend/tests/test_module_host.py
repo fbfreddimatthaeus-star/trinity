@@ -49,6 +49,7 @@ def test_the_module_runs_at_low_integrity_without_privileges(tmp_path):
     low = run(tmp_path, "def run(api):\n    return 'ok'\n", name="low")
     assert (low["ok"], low["rid"], low["privileges"]) == (True, ws.LOW_RID, 1)
     plain = run(tmp_path, "def run(api):\n    return 'ok'\n", name="plain", low_integrity=False)   # Gegenprobe
+    assert low["admin_deny_only"] is True                       # Restricted Token (Schritt 9c)
     assert plain["rid"] == ws.integrity_rid(os.getpid()) and plain["privileges"] > 1
 
 
@@ -198,6 +199,35 @@ def run(api):
                                                                                 "notiz.txt": "lesbar"}
 
 
+def test_the_restricted_token_hides_an_administrators_only_file(tmp_path):
+    """Schritt 9c: Administratoren sind im Modul nur deny-only. Eine Datei, die nur Administratoren lesen dürfen,
+    bleibt dem Modul verschlossen; die Gegenprobe ohne Restricted Token liest sie."""
+    folder = tmp_path / "admin"
+    folder.mkdir()
+    (folder / "admin_only.txt").write_text("KÖDER", encoding="utf-8")
+    subprocess.run(["icacls", str(folder / "admin_only.txt"), "/inheritance:r", "/grant:r",
+                    f"*{ws.ADMINISTRATORS_SID}:R"], check=True, capture_output=True)
+    try:
+        (folder / "admin_only.txt").read_bytes()
+    except PermissionError:
+        pytest.skip("Test braucht einen Prozess mit Administratorrechten")
+    body = _reads(folder, ["admin_only.txt"])
+    low = run(tmp_path, body, name="low")
+    assert (low["ok"], low["result"], low["admin_deny_only"]) == (True, {"admin_only.txt": 13}, True)
+    plain = run(tmp_path, body, name="plain", low_integrity=False)
+    assert (plain["result"], plain["admin_deny_only"]) == ({"admin_only.txt": "lesbar"}, False)
+
+
+def test_without_a_restricted_token_nothing_runs(tmp_path, monkeypatch):
+    """Fail closed: lässt sich der Restricted Token nicht bauen, startet kein Modul (kein Rückfall auf Popen)."""
+    def broken(*_a, **_k):
+        raise OSError("CreateRestrictedToken fehlgeschlagen (Windows-Fehler 5)")
+    monkeypatch.setattr(ws, "spawn_restricted", broken)
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: pytest.fail("Popen darf nicht laufen"))
+    out = run(tmp_path, "def run(api):\n    return 'ok'\n")
+    assert out["ok"] is False and out["error"].startswith("Isolation nicht verfügbar: CreateRestrictedToken")
+
+
 def _reads(folder, names) -> str:
     return f"""
 def run(api):
@@ -241,6 +271,19 @@ def test_the_network_is_not_blocked_yet(tmp_path):
         connection, _ = server.accept()
         with connection:
             assert connection.recv(16) == b"hallo"
+
+
+def test_a_foreign_module_data_folder_is_still_reachable_at_os_level(tmp_path):
+    """Befund, kein Schutz (Schritt 9c): alle Module laufen mit demselben Benutzer und auf Low, jeder Datenordner trägt
+    das Low-Label. Ein Modul erreicht den Datenordner eines anderen darum direkt; nur der Broker verweigert ihn
+    (`test_module_data_is_never_opened`). Darum nur ein Modul zugleich und nur Kanal Internal (ADR 0007). Kippt dieser
+    Test, trennt das System die Module selbst (z. B. AppContainer je Modul) — dann ADR 0007 nachziehen."""
+    first = run(tmp_path, "def run(api):\n    open('notiz.txt', 'w').write('A')\n    return 'ok'\n", name="a")
+    assert first["ok"] is True, first
+    note, planted = tmp_path / "data-a" / "notiz.txt", tmp_path / "data-a" / "fremd.txt"
+    body = (f"def run(api):\n    text = open({str(note)!r}).read()\n"
+            f"    open({str(planted)!r}, 'w').write('B')\n    return text\n")
+    assert run(tmp_path, body, name="b")["result"] == "A" and planted.read_text() == "B"
 
 
 def test_without_windows_isolation_nothing_runs(tmp_path, monkeypatch):

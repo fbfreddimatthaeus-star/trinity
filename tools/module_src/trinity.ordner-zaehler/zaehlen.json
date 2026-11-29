@@ -1,0 +1,8 @@
+{
+  "label": "Ordner zählen",
+  "description": "Zählt Dateien und Unterordner im freigegebenen Ordner. Liest keine Dateiinhalte.",
+  "permissions": [
+    "fs.read",
+    "notify.user"
+  ]
+}
