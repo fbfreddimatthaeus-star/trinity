@@ -288,7 +288,37 @@
     - Die Code-Prüfung der Pipeline ist Hygiene für First-Party-Code, keine Sandbox.
   - Bekannte Grenzen (shortcut): Host und Broker sind noch nicht in `main.py` und nicht an `stop_all` (Schritt 9b). Netz, No-Read-Up für Geheimnisse und Restricted Token bleiben offen (Schritte 9b und 9c).
   - Tests: `test_make_modules.py` 38, `test_module_host.py` 22, `test_tool_broker.py` 33. Backend 4449 bestanden, 1 übersprungen, Electron 789/789, Dateiscan 0 Funde, `settings.json` und `interactions.json` unverändert.
-- **Nächster Schritt:** Schritt 9b (`module_run` über den WebSocket hinter einer Einstellung, Standard aus; `stop_all` ruft `host.stop`; Datenordner unter `module_data/<id>`; No-Read-Up-Werkzeug auf Ködern in tmp). Danach 9c (erstes Modul über die Pipeline in Internal und Preview, Restricted Token, Matrix und Bericht).
+- **Schritt 9b (Code-Module über den WebSocket und am Not-Aus):** PROTOTYP (2026-11-29).
+  - `module_run` (WebSocket): startet ein freigegebenes Code-Modul einmal im Extension Host. Bedingungen:
+    - nur mit `extensions.code_modules: true` (Standard aus, auch in `settings.example.json`);
+    - nur aus dem HUD (`?client=hud`);
+    - nie im Not-Aus;
+    - höchstens ein Modul zugleich.
+  - Antwort `module_result` mit `vertrauen: untrusted`. Das Ergebnis geht nur an den Aufrufer, nie ins Gespräch oder an ein Modell. Der Lauf steht als Ereignis `module_run` (ID, ok, Zahl der Aufrufe) in `interactions.json`.
+  - `ExtensionManager.runnable` lässt nur ein wirksames Modul mit `kind: functional` und Herkunft `catalog` zu, und nur genau den freigegebenen Stand.
+  - Not-Aus: `stop_all` ruft `stop()` jedes laufenden Hosts. Der Handler prüft das Halt nach dem Eintragen des Hosts noch einmal. So verpasst ein Not-Aus aus einem anderen Thread kein Modul.
+  - Datenordner: `module_data/<id>` (in `.gitignore`, die Tests leiten ihn nach tmp um).
+  - Der Junior-Modus sperrt `module_run` wie die anderen Modulaktionen.
+  - No-Read-Up-Werkzeug (`win_sandbox.protect_folder` und `unprotect_folder`): vererbbares Label `S:(ML;OICI;NWNR;;;ME)` auf einem Ordner. Belegt auf Ködern in tmp:
+    - Alte, neue und per `os.replace` ersetzte Dateien sind für Low nicht lesbar (errno 13). So schreibt Trinity `ws_token` und den Bestätigungsschlüssel.
+    - Der Prozess des Tests liest weiter.
+    - Nach `unprotect_folder` liest Low wieder.
+  - Auf echte Dateien ist das Label nicht angewendet. Das macht erst das Setup im Ordner der Testinstallation (Schritt 12). Eine echte Installation braucht die Entscheidung des Nutzers.
+  - Annahmen:
+    - `module_run` braucht keine eigene Bestätigung. Was ein Modul darf, legt die Freigabe beim Aktivieren fest. Der Tool Broker prüft trotzdem jeden Aufruf.
+    - Das Aktivieren läuft heute mit Stufe A. ADR 0006 Punkt 3 verlangt Stufe B für Module mit Rechten und für Löschen mit Daten. Das folgt als eigener Fix direkt nach diesem Schritt.
+    - Einen Knopf in der Oberfläche gibt es erst mit Schritt 10.
+  - Bekannte Grenzen (shortcut):
+    - Das Netz ist offen, darum verweigert der Broker `net.fetch` immer.
+    - Die Module sind untereinander nicht getrennt, darum läuft höchstens eins.
+    - Der Restricted Token fehlt noch (9c).
+    - Die Tests liefen erhöht. Der Weg Medium → Low steht in Schritt 12 aus.
+  - Tests: `test_module_run.py` 6 (mit Wiederanlauf nach „weiter“), `test_module_host.py` 23. Backend 4456 bestanden, 1 übersprungen, Electron 789/789, Dateiscan 0 Funde, `settings.json` und `interactions.json` unverändert.
+- **Nächster Schritt:** Stufe B für Modul-Rechte und Löschen mit Daten (ADR 0006 Punkt 3), danach Schritt 9c. Inhalt von 9c:
+  - erstes First-Party-Modul aus `tools/module_src/` über die Pipeline in Internal und Preview (vorher `make_modules.py --refresh`);
+  - Restricted Token mit Deny-only-Gruppen;
+  - Matrix-Zeilen „Schritt 9“ und Bericht;
+  - ADR 0005, 0006 und 0007 nachziehen.
 
 ## Stand 2026-11-25, zwölfter Auftrag (Zieldatei 60, Deep Local als Prototyp 2.x)
 

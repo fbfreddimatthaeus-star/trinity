@@ -198,6 +198,35 @@ def run(api):
                                                                                 "notiz.txt": "lesbar"}
 
 
+def _reads(folder, names) -> str:
+    return f"""
+def run(api):
+    out = {{}}
+    for name in {tuple(names)!r}:
+        try:
+            open({str(folder)!r} + "\\\\" + name, "rb").read()
+            out[name] = "lesbar"
+        except OSError as exc:
+            out[name] = exc.errno          # 13 = EACCES
+    return out
+"""
+
+
+def test_a_protected_folder_hides_old_new_and_replaced_files_from_low_until_undone(tmp_path):
+    folder = tmp_path / "config"
+    folder.mkdir()
+    (folder / "alt.txt").write_text("KÖDER alt", encoding="utf-8")
+    ws.protect_folder(folder)
+    (folder / "neu.txt").write_text("KÖDER neu", encoding="utf-8")
+    (folder / "ws_token.tmp").write_text("KÖDER ersetzt", encoding="utf-8")
+    os.replace(folder / "ws_token.tmp", folder / "ws_token")          # so schreibt main.write_ws_token
+    names = ("alt.txt", "neu.txt", "ws_token")
+    assert run(tmp_path, _reads(folder, names), name="zu")["result"] == dict.fromkeys(names, 13)
+    assert (folder / "ws_token").read_text(encoding="utf-8") == "KÖDER ersetzt"     # Trinity (Medium) liest weiter
+    ws.unprotect_folder(folder)
+    assert run(tmp_path, _reads(folder, names), name="auf")["result"] == dict.fromkeys(names, "lesbar")
+
+
 def test_the_network_is_not_blocked_yet(tmp_path):
     """Befund, kein Schutz: im PoC erreicht ein Modul das Netz (hier nur 127.0.0.1). Darum bleibt net.fetch im Broker
     gesperrt (ADR 0007). Kippt dieser Test, ist eine Netzsperre wirksam — dann ADR 0007 nachziehen."""

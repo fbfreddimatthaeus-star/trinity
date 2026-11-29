@@ -170,6 +170,7 @@ Alles steht weiter unter `extensions.*` in `settings.json`:
 | `extensions.bundled_off` | gebündelte Module, die der Nutzer abgeschaltet hat |
 | `extensions.slots` | Wahl je exklusivem Slot, z. B. `{"ui.theme.global": "trinity.theme.titanium-copper"}` |
 | `extensions.grants` | Freigaben nach Punkt 7 |
+| `extensions.code_modules` | Schritt 9b: `true` erlaubt, freigegebene Code-Module über `module_run` zu starten. Standard `false`: kein Modulcode läuft. Installieren und Aktivieren gehen trotzdem |
 
 **Theme-Brücke:** Shell und Display lesen ihr Theme über `appearance-main.js` aus `settings.appearance`. Der Module Manager schreibt die Tokens des gewählten Themes nach `settings.appearance`, und `sanitize()` prüft sie dort erneut. Geschrieben wird nur bei einer ausdrücklichen Wahl des Nutzers und einmal bei der Migration. Das ist idempotent. Beim Scan, beim Start und beim Auflösen wird nie geschrieben.
 

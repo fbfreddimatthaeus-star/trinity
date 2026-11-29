@@ -545,6 +545,8 @@ PANEL_WS_HANDLERS = {
     "extension_delete": "_ws_extension_delete",
     "extension_install": "_ws_extension_install",
     "extension_rollback": "_ws_extension_rollback",
+    # 2026-11-29 — Marketplace Schritt 9b: ein freigegebenes Code-Modul im Extension Host starten
+    "module_run": "_ws_module_run",
     # 2026-11-10 — Wallet (Zieldatei 4.6): Antwort auf eine Rückfrage, Ziel-Budget
     "payment_decide": "_ws_payment_decide",
     "budget_decide": "_ws_budget_decide",
@@ -948,6 +950,7 @@ class TrinityCore:
         self.router.learn_agent = self.learn_agent
         # 2026-11-07 — Erweiterungssystem (Zieldatei 5): deklarative Erweiterungen aus extensions/, ohne fremden Code
         self.extensions = ExtensionManager(settings)
+        self._module_hosts: dict = {}          # Schritt 9b: laufende Code-Module (id -> ModuleHost), höchstens eins
         # 2026-09-25 — Goal Engine (Ziele im Vault, Vorschläge zur Genehmigung) und
         # Fugu-Koordinator (Thinker/Worker/Verifier, "frag das große Modell").
         self.goal_agent = GoalAgent(
@@ -3896,6 +3899,8 @@ class TrinityCore:
             session.cancel.set()
         for pending in list(getattr(self, "_code_pending", {}).values()):
             pending[0].set()                # offene Rückfragen = nein
+        for host in list(getattr(self, "_module_hosts", {}).values()):
+            host.stop()                     # Code-Module: Prozess sofort beenden (Marketplace Schritt 9b)
         self.stop_speech()
         still = [status.description for task_id in result["still_running"]
                  if (status := self.task_manager.get_status(task_id)) is not None]
@@ -6065,6 +6070,51 @@ class TrinityCore:
         await self._extension_confirmed(
             ws, "delete", data, describe,
             lambda f, extra: mgr.delete(self._text_field(f, "id"), with_data=f.get("with_data") is True))
+
+    async def _ws_module_run(self, ws, data) -> None:
+        """Marketplace Schritt 9b: ein freigegebenes Code-Modul einmal im Extension Host laufen lassen. Nur hinter
+        `extensions.code_modules` (Standard aus), nur aus dem HUD, nie im Not-Aus und immer nur ein Modul zugleich.
+        Die Zustimmung zu den Rechten war das Aktivieren; der Tool Broker prüft trotzdem jeden Aufruf. Das Ergebnis
+        ist untrusted und geht nur an den Aufrufer, nie ins Gespräch oder an ein Modell."""
+        mod_id = data.get("id")[:96] if isinstance(data.get("id"), str) else ""
+
+        async def refuse(message: str) -> None:
+            await self._reply(ws, {"type": "module_result", "id": mod_id, "ok": False, "message": message})
+
+        if cfg_get(self.settings, "extensions.code_modules", False) is not True:
+            return await refuse("Code-Module sind ausgeschaltet (extensions.code_modules).")
+        if not self._is_hud(ws):
+            return await refuse("Code-Module starten nur aus dem HUD.")
+        busy = "Es läuft schon ein Modul. Erst wenn es fertig ist, startet das nächste."
+        halt = "Not-Aus aktiv — erst „weiter“, dann geht das wieder."
+        if _halted(self) or self._module_hosts:
+            return await refuse(halt if _halted(self) else busy)
+        found = await self._in_executor(self.extensions.runnable, mod_id)
+        if isinstance(found, str):
+            return await refuse(found)
+        from backend.module_host.host import ModuleHost        # spät: ctypes und Windows nur, wenn ein Modul läuft
+        from backend.services.tool_broker import ToolBroker
+        notices: list[str] = []
+        broker = ToolBroker(self.settings, self.extensions.module_permissions,
+                            notify=lambda _mid, text: notices.append(text), halted=lambda: _halted(self))
+        host = ModuleHost(found.id, found.path / found.manifest["entry"],
+                          extensions_module.MODULE_DATA_DIR / found.id, broker)
+        if self._module_hosts:                       # zwischen Prüfung und hier lag ein await
+            return await refuse(busy)
+        self._module_hosts[found.id] = host
+        if _halted(self):                            # stop_all aus einem anderen Thread sieht den Host oder wir das Halt
+            self._module_hosts.pop(found.id, None)
+            return await refuse(halt)
+        try:
+            out = await self._in_executor(host.run)
+        finally:
+            self._module_hosts.pop(found.id, None)
+        ok = bool(out.get("ok"))
+        self_optimize.log_event("module_run", id=found.id[:48], ok=ok, calls=int(out.get("calls") or 0))
+        await self._reply(ws, {"type": "module_result", "id": found.id, "ok": ok,
+                               "message": "Fertig." if ok else str(out.get("error") or "Modul fehlgeschlagen.")[:300],
+                               "result": out.get("result") if ok else None, "notices": notices[:20],
+                               "herkunft": out.get("herkunft"), "vertrauen": "untrusted"})
 
     async def _ws_learn_start(self, ws, data) -> None:
         topic = data.get("topic") if isinstance(data.get("topic"), str) else ""

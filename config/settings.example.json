@@ -385,7 +385,8 @@
   },
   "extensions": {
     "enabled": true,
-    "active": []
+    "active": [],
+    "code_modules": false
   },
   "marketplace": {
     "channel": "stable",

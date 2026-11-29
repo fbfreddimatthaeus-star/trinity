@@ -181,3 +181,15 @@ Ablauf:
 ## Nachtrag 2026-11-28: Ambient Display entfernt
 
 Auf Nutzer-Anweisung ist das Ambient Display entfernt: `trinity-display.js`, `display-preload.js`, `monitor-utils.js`, `display.html`, `display.js` und `npm run display`. Damit entfallen `isFromDisplay`, die Stage-iframes samt Sandbox, `frame-src` und `media-src` im Display, `handle_stage` und der WS-Typ `stage`. Die Viewer (`projection-view.js`) bauen kein `<iframe>` und kein `<video>` mehr, Karten und Sketchfab-Einbettungen gibt es nicht mehr. Es bleiben drei Fenster: HUD, Setup und Shell. Die Ist-Zustände und Punkte oben bleiben als Geschichte stehen.
+
+## Nachtrag 2026-11-29: Code-Module starten (`module_run`, Marketplace Schritt 9b)
+
+- `module_run` startet ein freigegebenes Code-Modul einmal im Extension Host (ADR 0007).
+- Bedingungen:
+  - `extensions.code_modules: true` (Standard aus);
+  - nur aus dem HUD (`?client=hud`);
+  - nie im Not-Aus;
+  - höchstens ein Modul zugleich.
+- `module_run` hat keine eigene Nonce. Die Zustimmung zu dem, was ein Modul darf, gibt der Nutzer beim Aktivieren. Diese Freigabe ist an den Fingerabdruck gebunden, ein geänderter Stand läuft nicht. Der Tool Broker prüft trotzdem jeden einzelnen Aufruf.
+- Das Ergebnis ist untrusted und geht nur an den Aufrufer, nie ins Gespräch oder an ein Modell.
+- Abweichung: Punkt 3 verlangt Stufe B für „Berechtigungen eines Moduls erteilen oder erweitern“ und für „Modul deinstallieren mit Löschen von `module_data`“. Schritt 4b hat beides mit Stufe A gebaut. Weil seit 9b Modulcode laufen kann, wird das als eigener Fix nachgezogen.

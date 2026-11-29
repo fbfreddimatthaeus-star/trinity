@@ -7,7 +7,7 @@ Marketplace-Plan v1.1 §7 (Notfall), §8, §11.4.
 
 | Mittel | Wo |
 |---|---|
-| Not-Aus für Agenten, Selbstentwicklung und Läufe | `main.py:3852` `stop_all`, `resume_all` |
+| Not-Aus für Agenten, Selbstentwicklung, Läufe und Code-Module | `main.py` `stop_all`, `resume_all` |
 | Audit aller Policy-Entscheidungen | `logs/audit.jsonl` (`policy_engine.record`) |
 | Health mit Zuständen und Gründen | `backend/services/health.py` |
 | Backup vor riskanten Schritten | `backend/services/backup.py` |

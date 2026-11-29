@@ -2022,6 +2022,18 @@ class ExtensionManager:
                 return self._permission_items(ext)
         return None
 
+    def runnable(self, ext_id: str) -> Extension | str:
+        """Schritt 9b: das Code-Modul, das der Extension Host starten darf — wirksam, aus dem Katalog und genau dieser
+        Stand freigegeben. Sonst der Grund für den Nutzer."""
+        found = next((e for e in self.active() if e.id == ext_id), None) if valid_id(ext_id) else None
+        if found is None:
+            return "Dieses Modul ist nicht eingeschaltet."
+        if found.manifest.get("kind") != "functional":
+            return "Das ist kein Code-Modul."
+        if found.source != "catalog" or self._approved().get(found.id) != found.fingerprint:
+            return "Dieser Stand des Moduls ist nicht freigegeben."
+        return found
+
     # --------------------------------------------------------------- Anzeige
     @staticmethod
     def _permission_items(ext: Extension) -> list[dict]:

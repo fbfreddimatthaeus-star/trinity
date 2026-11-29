@@ -187,3 +187,17 @@ def set_label(path, sddl: str) -> None:
 
 LOW_DIR_LABEL = "S:(ML;OICI;NW;;;LW)"        # Low darf hier schreiben, Unterordner erben
 NO_READ_UP_FILE_LABEL = "S:(ML;;NWNR;;;ME)"   # unter Medium weder lesen noch schreiben
+NO_READ_UP_DIR_LABEL = "S:(ML;OICI;NWNR;;;ME)"   # dasselbe für einen Ordner, Dateien darin erben es
+NO_LABEL = "S:"                               # Label entfernen: wieder Windows-Standard
+
+
+def protect_folder(path) -> None:
+    """No-Read-Up für einen Ordner mit Geheimnissen (Schritt 9b): Low liest darin nichts, auch keine Datei, die
+    später im selben Ordner angelegt oder per os.replace ersetzt wird (so schreibt Trinity Token und Schlüssel).
+    Nur für Trinitys eigene Ordner einer Installation und für Test-Köder, nie für Dateien des Nutzers."""
+    set_label(path, NO_READ_UP_DIR_LABEL)
+
+
+def unprotect_folder(path) -> None:
+    """Rückweg zu protect_folder: das Label des Ordners und das geerbte seiner Dateien entfallen."""
+    set_label(path, NO_LABEL)
