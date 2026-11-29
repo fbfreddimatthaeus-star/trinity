@@ -1,0 +1,28 @@
+{
+  "manifestVersion": 2,
+  "id": "trinity.theme.titanium-copper",
+  "publisher": "trinity",
+  "name": "Titanium Copper",
+  "description": "Mitgeliefertes Aussehen „Titanium Copper“: Farben für HUD, Shell, Setup und Dashboard.",
+  "version": "1.0.0",
+  "kind": "declarative",
+  "extensionApi": "^1.0.0",
+  "contributes": [
+    {
+      "id": "trinity.theme.titanium-copper.farben",
+      "point": "ui.theme.global@1",
+      "mode": "exclusive",
+      "payload": "data.json"
+    }
+  ],
+  "permissions": [
+    {
+      "id": "ui.theme",
+      "purpose": "Farben von Trinity festlegen"
+    }
+  ],
+  "activation": "user-selected",
+  "files": {
+    "data.json": "6182bfd70687d2192a5aeb66178e3f2b77de46047ab6fe1b39e6be7d6a29efc9"
+  }
+}

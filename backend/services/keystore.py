@@ -310,7 +310,7 @@ def plaintext_paths(settings: dict[str, Any]) -> list[str]:
     return [p for p in secret_paths(settings) if _is_secret(_get(settings, p))]
 
 
-_unresolved: set[str] = set()      # Verweise, die ein gesperrter Speicher (Portable ohne Passphrase) nicht auflösen konnte
+_unresolved: set[str] = set()      # Verweise, die der Speicher nicht auflösen konnte (gesperrt oder Eintrag fehlt)
 _warned_missing: set[str] = set()
 
 
@@ -405,9 +405,13 @@ def resolve(settings: dict[str, Any]) -> dict[str, Any]:
             value = _backend.get(target(path)) if _backend is not None else None
             if value is not None:
                 _audit("read", path)
-            if value is None and locked:
-                _unresolved.add(path)        # gesperrt, nicht verloren — extract schreibt den Verweis zurück
-            elif value is None and path not in _warned_missing:
+                _unresolved.discard(path)
+            else:
+                # gesperrt oder fehlend: nicht verloren — extract schreibt den Verweis zurück. 2026-11-29: auch fehlend,
+                # denn ein anderer Windows-Nutzer (Tagestest als Administrator) hat einen eigenen Tresor; sein
+                # Speichern leerte sonst die Verweise des Besitzers in settings.json
+                _unresolved.add(path)
+            if value is None and not locked and path not in _warned_missing:
                 # 2026-11-11: einmal je Schlüssel — load_settings läuft mehrmals in der Minute (4 Zeilen/min im Log)
                 _warned_missing.add(path)
                 logger.warning("Schlüssel %s fehlt in der Windows-Anmeldeinformationsverwaltung — Slot bleibt leer", path)

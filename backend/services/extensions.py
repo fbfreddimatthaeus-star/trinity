@@ -64,6 +64,13 @@ PREVIOUS_KEEP = 2
 BUNDLED_DIR = PROJECT_ROOT / "modules"
 MODULE_INDEX = "index.json"              # {modul-id: {"version": ..., "manifest_sha256": ...}}
 MODULE_INDEX_SIG = "index.json.sig"      # Ed25519 über die rohen Bytes von index.json, base64
+# Themes (Schritt 5): `appearance.preset` wählt eines der mitgelieferten Theme-Module, die anderen ruhen; das
+# aufgelöste Theme steht für Fenster, die nur settings.json lesen (Electron), in `appearance.theme`
+THEME_KEY = "ui.theme.global"
+BUNDLED_THEMES = {"titanium": "trinity.theme.titanium-copper", "nocturne": "trinity.theme.nocturne",
+                  "graphit": "trinity.theme.graphit", "nacht": "trinity.theme.nacht", "glut": "trinity.theme.glut"}
+DEFAULT_PRESET = "titanium"              # Neuinstallationen; bestehende behalten ihr Aussehen (Startmigration)
+_THEME_IDS = frozenset(BUNDLED_THEMES.values())
 QUARANTINE_TTL_SECONDS = 600
 # ADR 0008 §6: Grenzen eines Pakets (deklarativ); Code-Module (5 MB) kommen mit dem Extension Host (Schritt 7)
 MAX_ZIP_BYTES = 2_000_000
@@ -1052,11 +1059,28 @@ class ExtensionManager:
         return {"state": "broken" if broken else state, "reason": reason,
                 "broken": sorted(m.name for m in broken), "count": len(mods)}
 
+    def _preset(self) -> str:
+        preset = config.get(self.settings, "appearance.preset")
+        return preset if preset in BUNDLED_THEMES else DEFAULT_PRESET
+
     def plan(self, extensions=None, approved=None, slots=None, bundled_off=None) -> dict:
-        return module_resolver.resolve(self.scan() if extensions is None else extensions,
-                                       self._approved() if approved is None else approved,
-                                       self._slots() if slots is None else slots,
-                                       self._bundled_off() if bundled_off is None else bundled_off)
+        """Mitgelieferte Themes: das von `appearance.preset` gewählte (oder per Platz gewählte) wirkt, die anderen
+        ruhen („off“) — nie „braucht Entscheidung“. Ruhend heißt hier nicht abgeschaltet: `bundled_off` bleibt."""
+        extensions = self.scan() if extensions is None else extensions
+        slots = dict(self._slots() if slots is None else slots)
+        off = frozenset(self._bundled_off() if bundled_off is None else bundled_off)
+        themes = {e.id for e in extensions if e.source == "bundled" and e.valid and e.id in _THEME_IDS}
+        choice = slots.get(THEME_KEY)
+        if choice not in themes:
+            choice = BUNDLED_THEMES[self._preset()]
+            if not isinstance(slots.get(THEME_KEY), str) and choice in themes:
+                slots[THEME_KEY] = choice
+        resting = themes - {choice} - off
+        plan = module_resolver.resolve(extensions, self._approved() if approved is None else approved,
+                                       slots, off | resting)
+        for mid in resting:
+            plan["modules"][mid]["reason"] = "Ein anderes Aussehen ist gewählt"
+        return plan
 
     @staticmethod
     def _live_ids(plan: dict) -> set[str]:
@@ -1086,11 +1110,74 @@ class ExtensionManager:
 
     # --------------------------------------------------------------- Hooks
     def theme_vars(self, state=None) -> dict[str, str]:
-        held = self._held(state or self._state(), "ui.theme.global")
-        if held is None:
+        held = self._held(state or self._state(), THEME_KEY)
+        if held is None or held[0].source == "bundled":   # mitgelieferte Themes wirken über appearance.theme
             return {}
         ext, c = held
         return dict(c.data) if ext.manifest_version == 1 else points.theme_vars(c.data)
+
+    def theme_snapshot(self) -> dict:
+        """Das aufgelöste Theme für `appearance.theme`: tokens (Schema v2 ohne label) oder None für das neutrale
+        Rückfall-Theme, dazu `vars` eines v1-Themes (immer alle THEME_VARS, None = nicht gesetzt — so ersetzt
+        das Zusammenführen in update_settings alte Werte statt sie zu behalten)."""
+        preset = self._preset()
+        snap = {"for": preset, "tokens": None, "vars": None}
+        if not self.enabled:
+            return snap
+        extensions = self.scan()
+        plan = self.plan(extensions)
+        held = self._held(([e for e in extensions if e.id in self._live_ids(plan)], plan), THEME_KEY)
+        if held is None:
+            return snap
+        ext, c = held
+        data = c.data
+        if ext.manifest_version == 1:
+            snap["vars"] = {name: c.data.get(name) for name in THEME_VARS}
+            base = next((e for e in extensions if e.id == BUNDLED_THEMES[preset] and e.source == "bundled"
+                         and e.valid and e.id not in self._bundled_off()), None)
+            data = next((x.data for x in base.contributions if x.point_name == THEME_KEY), None) if base else None
+        if data:
+            snap["tokens"] = {k: v for k, v in data.items() if k != "label"}
+        return snap
+
+    def sync_theme(self) -> bool:
+        """Schreibt `appearance.theme` nur, wenn es sich geändert hat. True = geschrieben.
+        shortcut: liest die Platte nicht neu — ändert der Assistent appearance.preset, während das Backend läuft,
+        sieht es das erst nach einem Neustart; Electron nutzt bis dahin die eigenen Werte (`for` passt nicht)."""
+        snap = self.theme_snapshot()
+        if config.get(self.settings, "appearance.theme") == snap:
+            return False
+        if not config.update_settings({"appearance": {"theme": snap}}):
+            logger.warning("Aufgelöstes Theme konnte nicht nach settings.json geschrieben werden")
+            return False
+        if not isinstance(self.settings.get("appearance"), dict):
+            self.settings["appearance"] = {}
+        self.settings["appearance"]["theme"] = snap
+        return True
+
+    def select_theme(self) -> None:
+        """Panel „Aussehen“ hat `appearance.preset` geändert: das passende mitgelieferte Modul übernimmt."""
+        mod_id = BUNDLED_THEMES[self._preset()]
+        ext = next((e for e in self.scan() if e.id == mod_id and e.source == "bundled" and e.valid), None)
+        if ext is not None and self.activate(mod_id, ext.fingerprint, choose=True)[0]:
+            return
+        if self._slots().get(THEME_KEY):          # Modul fehlt oder ist defekt: Platzwahl lösen, Rückfall zeigen
+            self._save_active(self._approved(), {THEME_KEY: None})
+        self.sync_theme()
+
+    def startup_theme(self) -> bool:
+        """Beim Start: eine bestehende Installation (Einrichtung fertig, nie ein Aussehen gewählt) behält Nocturne,
+        den Standard vor Schritt 5a — einmalig festgeschrieben. Dann `appearance.theme` abgleichen; das schreibt nur
+        bei Änderung (erster Start, Update eines mitgelieferten Themes). True = settings.json geschrieben."""
+        wrote = False
+        if (config.get(self.settings, "setup.completed") is True
+                and not isinstance(config.get(self.settings, "appearance.preset"), str)):
+            wrote = bool(config.update_settings({"appearance": {"preset": "nocturne"}}))
+            if wrote:
+                if not isinstance(self.settings.get("appearance"), dict):
+                    self.settings["appearance"] = {}
+                self.settings["appearance"]["preset"] = "nocturne"
+        return self.sync_theme() or wrote
 
     def layout(self, state=None) -> dict:
         held = self._held(state or self._state(), "ui.layout.template")
@@ -1164,15 +1251,20 @@ class ExtensionManager:
         return {k: v for k, v in grants.items() if isinstance(v, dict)} if isinstance(grants, dict) else {}
 
     def _save_active(self, approved: dict[str, str], slots: dict | None = None, grants: dict | None = None,
-                     bundled_off=None) -> bool:
+                     bundled_off=None, appearance: dict | None = None) -> bool:
         """Freigaben, Platzwahl, Rechte und abgeschaltete gebündelte Module in EINEM Schreibvorgang; None im
-        Platz/Recht löscht den Eintrag, `bundled_off=None` lässt die Liste stehen."""
+        Platz/Recht löscht den Eintrag, `bundled_off=None` lässt die Liste stehen. `appearance`: mitgeschriebene
+        Werte unter `appearance` (Theme-Wahl)."""
         entries = [{"id": k, "fingerprint": v} for k, v in sorted(approved.items())]
         patch = {"active": entries, **({"slots": slots} if slots else {}), **({"grants": grants} if grants else {})}
         if bundled_off is not None:
             patch["bundled_off"] = sorted(bundled_off)
-        if not config.update_settings({"extensions": patch}):
+        if not config.update_settings({"extensions": patch, **({"appearance": appearance} if appearance else {})}):
             return False
+        if appearance:
+            if not isinstance(self.settings.get("appearance"), dict):
+                self.settings["appearance"] = {}
+            self.settings["appearance"].update(appearance)
         ext_settings = self.settings.setdefault("extensions", {})
         ext_settings["active"] = entries
         if bundled_off is not None:
@@ -1215,14 +1307,18 @@ class ExtensionManager:
             return False, "Die Lage hat sich geändert — bitte noch einmal aktivieren."
         grant = {"version": ext.version, "permissions": _grant_permissions(ext),
                  "granted_at": datetime.now().isoformat(timespec="seconds")}
-        if not self._save_active(plan["approved"], plan["chosen"] or None, {ext.id: grant},
-                                 plan["bundled_off"] if ext.source == "bundled" else None):
+        preset = plan["preset"]                  # mitgeliefertes Theme: gewählt wird über appearance.preset
+        if not self._save_active(plan["approved"], {**plan["chosen"], THEME_KEY: None} if preset
+                                 else (plan["chosen"] or None),
+                                 {ext.id: grant}, plan["bundled_off"] if ext.source == "bundled" else None,
+                                 {"preset": preset} if preset else None):
             return False, "Konnte die Freigabe nicht speichern (settings.json)."
         _audit("module.activate", ext.id, f"{ext.version}; Rechte: {', '.join(grant['permissions']) or 'keine'}")
         message = f"„{ext.name}“ ist aktiv."
         if paused:
             message += (f" Es ruhen: {', '.join(n for _, n in paused)} — sie bleiben freigegeben und lassen sich "
                         "zurückholen.")
+        self.sync_theme()
         return True, message
 
     def activation_offer(self, ext_id: str, fingerprint: str, choose: bool = False) -> str | tuple[str, dict]:
@@ -1264,10 +1360,15 @@ class ExtensionManager:
             return f"„{ext.name}“ hat sich seit der Anzeige geändert — bitte die Details neu ansehen.", {}
         approved, slots, off = self._approved(), self._slots(), self._bundled_off()
         before = self._live_ids(self.plan(extensions, approved, slots, off))
+        preset = next((k for k, v in BUNDLED_THEMES.items() if v == ext.id), None) if ext.source == "bundled" else None
         if ext.source == "bundled":
             off = off - {ext.id}                 # gebündelt: wirkt, solange es nicht abgeschaltet ist
         else:
             approved[ext.id] = ext.fingerprint
+        was_live = ext.id in before
+        if preset:                               # Theme-Wechsel: die anderen Themes ruhen, das ist kein Verdrängen
+            slots = {**slots, THEME_KEY: ext.id}
+            before -= _THEME_IDS
         plan = self.plan(extensions, approved, slots, off)
         entry = plan["modules"][ext.id]
         if entry["status"] == "missing_dependency":
@@ -1290,7 +1391,7 @@ class ExtensionManager:
             return (f"„{ext.name}“ würde {', '.join(n for _, n in paused)} pausieren. Mit „Stattdessen verwenden“ "
                     "bestätigen."), {}
         return None, {"ext": ext, "approved": approved, "chosen": chosen, "paused": paused,
-                      "was_live": ext.id in before, "bundled_off": off}
+                      "was_live": was_live, "bundled_off": off, "preset": preset}
 
     def deactivate(self, ext_id: str) -> tuple[bool, str]:
         extensions = self.scan()
@@ -1315,6 +1416,7 @@ class ExtensionManager:
                       if e.id in self._live_ids(self.plan(extensions)) - before - {ext_id})
         if back:
             note += f" Wieder aktiv: {', '.join(back)}."
+        self.sync_theme()
         return True, "Erweiterung ausgeschaltet." + note
 
     def delete(self, ext_id: str, with_data: bool = False) -> tuple[bool, str]:
@@ -1361,6 +1463,7 @@ class ExtensionManager:
                 logger.warning("Daten von %s konnten nicht in den Papierkorb: %s", ext_id, exc)
                 message += " Die Daten konnten nicht verschoben werden, sie liegen noch in module_data."
         _audit("module.uninstall", ext_id, "mit Daten" if moved else "")
+        self.sync_theme()
         return True, message
 
     # -------------------------------------------- Installation und Rollback (Marketplace §7)
@@ -1493,6 +1596,7 @@ class ExtensionManager:
         message = f"„{ext.name}“ {ext.version} ist installiert und aus. Zum Einschalten aktivieren und die Rechte bestätigen."
         if old is not None:
             message += f" Version {old.version} liegt als Vorversion bereit."
+        self.sync_theme()                        # ein Update eines aktiven Themes wirkt sofort
         return True, message
 
     @staticmethod
@@ -1578,6 +1682,7 @@ class ExtensionManager:
         except OSError:
             pass
         _audit("module.rollback", ext_id, f"{current_version} -> {prev.version}")
+        self.sync_theme()
         return True, (f"„{prev.name}“ ist zurück auf Version {prev.version}. Version {current_version} liegt im "
                       f"Papierkorb ({TRASH_DIRNAME}/{trash.name}).")
 

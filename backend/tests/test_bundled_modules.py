@@ -55,7 +55,7 @@ def test_unsigned_dev_checkout_loads_with_hint(env):
     mgr = manager()
     item = items(mgr)["trinity.theme.blau"]
     assert (item["status"], item["bundled"], item["unsigned"]) == ("active", True, True)
-    assert mgr.theme_vars()["--bg"] == "#101418"           # wirkt ohne Freigabe
+    assert mgr.theme_vars() == {} and mgr.theme_snapshot()["tokens"]["bg"] == "#101418"   # wirkt ohne Freigabe, über appearance.theme (5a)
     assert mgr.bundled_report() == {"state": "unsigned", "reason": "unsigniert (Entwicklung)", "broken": [],
                                     "count": 1}
 

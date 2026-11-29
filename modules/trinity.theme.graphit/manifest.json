@@ -1,0 +1,28 @@
+{
+  "manifestVersion": 2,
+  "id": "trinity.theme.graphit",
+  "publisher": "trinity",
+  "name": "Graphit Salbei",
+  "description": "Mitgeliefertes Aussehen „Graphit Salbei“: Farben für HUD, Shell, Setup und Dashboard.",
+  "version": "1.0.0",
+  "kind": "declarative",
+  "extensionApi": "^1.0.0",
+  "contributes": [
+    {
+      "id": "trinity.theme.graphit.farben",
+      "point": "ui.theme.global@1",
+      "mode": "exclusive",
+      "payload": "data.json"
+    }
+  ],
+  "permissions": [
+    {
+      "id": "ui.theme",
+      "purpose": "Farben von Trinity festlegen"
+    }
+  ],
+  "activation": "user-selected",
+  "files": {
+    "data.json": "9d334bb168890417bce3dac8dfbdbb0c3546456841a38a1fd05709110914856b"
+  }
+}

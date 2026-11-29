@@ -50,11 +50,24 @@ def test_a_secret_is_only_replaced_after_it_was_read_back(monkeypatch):
 
 
 def test_missing_entry_leaves_an_empty_slot_and_emptied_slot_deletes_the_entry(_fake_credentials):
-    assert keystore.resolve({"api_providers": {"groq": {"api_key": keystore.REF}}})["api_providers"]["groq"][
-        "api_key"] == ""
+    data = keystore.resolve({"api_providers": {"groq": {"api_key": keystore.REF}}})
+    assert data["api_providers"]["groq"]["api_key"] == ""
+    # 2026-11-29: fehlt der Eintrag (anderer Windows-Nutzer), bleibt beim Speichern der Verweis — nie ""
+    assert keystore.extract(data, persist=True)[0]["api_providers"]["groq"]["api_key"] == keystore.REF
     _fake_credentials.data["Trinity/api_providers.groq.api_key"] = "alt"
-    keystore.extract({"api_providers": {"groq": {"api_key": ""}}}, persist=True)
+    data = keystore.resolve({"api_providers": {"groq": {"api_key": keystore.REF}}})
+    data["api_providers"]["groq"]["api_key"] = ""                              # Nutzer leert den Slot
+    assert keystore.extract(data, persist=True)[0]["api_providers"]["groq"]["api_key"] == ""
     assert "Trinity/api_providers.groq.api_key" not in _fake_credentials.data
+
+
+def test_saving_as_another_windows_user_keeps_the_owners_references(real_file, _fake_credentials):
+    real_file.write_text(json.dumps({"telegram": {"bot_token": keystore.REF, "chat_id": "42"}}), encoding="utf-8")
+    assert config.update_settings({"ui": {"show_model_label": False}})     # Tresor ohne den Eintrag
+    stored = json.loads(real_file.read_text(encoding="utf-8"))
+    assert stored["telegram"]["bot_token"] == keystore.REF and stored["ui"]["show_model_label"] is False
+    _fake_credentials.data["Trinity/telegram.bot_token"] = "123456:AAgeheim"  # zurück beim Besitzer
+    assert config.load_settings()["telegram"]["bot_token"] == "123456:AAgeheim"
 
 
 def test_placeholders_stay_in_the_file():

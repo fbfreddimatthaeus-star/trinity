@@ -1,0 +1,28 @@
+{
+  "manifestVersion": 2,
+  "id": "trinity.theme.glut",
+  "publisher": "trinity",
+  "name": "Glut",
+  "description": "Mitgeliefertes Aussehen „Glut“: Farben für HUD, Shell, Setup und Dashboard.",
+  "version": "1.0.0",
+  "kind": "declarative",
+  "extensionApi": "^1.0.0",
+  "contributes": [
+    {
+      "id": "trinity.theme.glut.farben",
+      "point": "ui.theme.global@1",
+      "mode": "exclusive",
+      "payload": "data.json"
+    }
+  ],
+  "permissions": [
+    {
+      "id": "ui.theme",
+      "purpose": "Farben von Trinity festlegen"
+    }
+  ],
+  "activation": "user-selected",
+  "files": {
+    "data.json": "cb2fbf83593f18977e74bf1a983a37acbc664bc8d9739afc8dbd91ccd27c3310"
+  }
+}

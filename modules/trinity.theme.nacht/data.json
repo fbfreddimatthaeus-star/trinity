@@ -1,0 +1,25 @@
+{
+  "label": "Mitternacht Indigo",
+  "bg": "#0E0F14",
+  "surface": "#16171E",
+  "surface2": "#1E2029",
+  "elevated": "#262833",
+  "border": "#343747",
+  "line": "#1C1E27",
+  "lineCard": "#272A36",
+  "accent": "#8C93D9",
+  "text": {
+    "normal": {
+      "text": "#ECE8E1",
+      "muted": "#A49D93",
+      "meta": "#8E887F",
+      "faint": "#716D66"
+    },
+    "high": {
+      "text": "#F6F3EE",
+      "muted": "#C9C2B8",
+      "meta": "#B3ACA2",
+      "faint": "#948E86"
+    }
+  }
+}

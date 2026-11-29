@@ -389,7 +389,7 @@ PANEL_SETTINGS: dict[str, tuple] = {
     "apps.browser": (("", "chrome", "brave", "edge"), True, ""),
     # 2026-11-09 (Anhang D.6, Aussehen Stufe 1): wirkt sofort in HUD und Shell (electron/appearance-main.js
     # beobachtet settings.json); die Werte prüft auch electron/renderer/appearance.js
-    "appearance.preset": (("nocturne", "titanium", "graphit", "nacht", "glut"), True, "nocturne"),
+    "appearance.preset": (("titanium", "nocturne", "graphit", "nacht", "glut"), True, "titanium"),
     "appearance.accent": (re.compile(r"(?:#[0-9a-fA-F]{6})?"), True, ""),
     # 2026-11-11 (Setup-Installation): wo die latest.json liegt — nur https://, leer = Updates von Hand (updater.py)
     "update.url": (re.compile(r'(?:https://[^\s\x00-\x1f<>"]{4,300})?'), True, ""),
@@ -4269,6 +4269,15 @@ class TrinityCore:
         target = targets.get(key)
         if target is not None:
             setattr(target[0], target[1], value)
+            if key == "extensions.enabled":               # Schritt 5a: Themes sind Module, aus heißt Rückfall-Theme
+                self.extensions.sync_theme()
+                self.broadcast(self.extensions.info())
+        elif key == "appearance.preset":                  # Schritt 5a: das gewählte mitgelieferte Theme-Modul übernimmt
+            if not isinstance(self.settings.get("appearance"), dict):
+                self.settings["appearance"] = {}
+            self.settings["appearance"]["preset"] = value
+            self.extensions.select_theme()
+            self.broadcast(self.extensions.info())
         elif key in ("tts.rate", "tts.pitch", "tts.output_device"):
             setattr(self.tts, key.split(".")[1], value)
         elif key.startswith("layout."):
@@ -7642,6 +7651,10 @@ async def main_async() -> None:
             logger.info("Verhalten aus der Einrichtung übernommen: %s", applied)
     except Exception as exc:  # noqa: BLE001 — Regel 4: das Verhalten darf den Start nie verhindern
         logger.warning("Verhalten aus der Einrichtung nicht übernommen: %s", exc)
+    try:
+        core.extensions.startup_theme()                 # Marketplace 5a: Themes als mitgelieferte Module
+    except Exception as exc:  # noqa: BLE001 — Regel 10: ein defektes Theme-Modul verhindert den Start nie
+        logger.warning("Theme nicht abgeglichen: %s", exc)
     if migrated:
         where = ("verschlüsselt in config/keys.enc" if isinstance(keystore._backend, keystore.PassphraseStore)
                  else "geschützt in der Windows-Anmeldeinformationsverwaltung (Einträge „Trinity/…“)")

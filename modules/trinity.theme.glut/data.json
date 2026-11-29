@@ -1,0 +1,25 @@
+{
+  "label": "Glut",
+  "bg": "#110F0E",
+  "surface": "#1A1716",
+  "surface2": "#231E1C",
+  "elevated": "#2C2522",
+  "border": "#3D332E",
+  "line": "#221D1B",
+  "lineCard": "#2E2724",
+  "accent": "#D9785A",
+  "text": {
+    "normal": {
+      "text": "#ECE8E1",
+      "muted": "#A49D93",
+      "meta": "#8E887F",
+      "faint": "#716D66"
+    },
+    "high": {
+      "text": "#F6F3EE",
+      "muted": "#C9C2B8",
+      "meta": "#B3ACA2",
+      "faint": "#948E86"
+    }
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "label": "Graphit Salbei",
+  "bg": "#0F1011",
+  "surface": "#17191A",
+  "surface2": "#1F2224",
+  "elevated": "#272B2D",
+  "border": "#343A3D",
+  "line": "#1E2224",
+  "lineCard": "#292E30",
+  "accent": "#8FB39A",
+  "text": {
+    "normal": {
+      "text": "#ECE8E1",
+      "muted": "#A49D93",
+      "meta": "#8E887F",
+      "faint": "#716D66"
+    },
+    "high": {
+      "text": "#F6F3EE",
+      "muted": "#C9C2B8",
+      "meta": "#B3ACA2",
+      "faint": "#948E86"
+    }
+  }
+}

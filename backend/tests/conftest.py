@@ -90,6 +90,7 @@ _REDIRECTED_FILES = (
     (diagnostics_service, "LOG_DIR", "logs"),                     # ... und die Logs, die hineinkommen
     (extensions, "EXTENSIONS_DIR", "extensions"),                 # 2026-11-07: Erweiterungen (Zieldatei 5)
     (extensions, "MODULE_DATA_DIR", "module_data"),               # 2026-11-29: Moduldaten (Marketplace 4b)
+    (extensions, "BUNDLED_DIR", "modules"),                       # ... und mitgelieferte Module: leer, außer ein Test legt sie an
     (self_dev_orchestrator, "EXTENSION_STAGING_DIR", "extension-staging"),  # ... und vorgeschlagene, bis zur Genehmigung
     (wallet, "LEDGER_PATH", "wallet_ledger.json"),                # 2026-11-10: Buchungen des Wallets (Zieldatei 4.6)
     (day_cycle, "STATE_PATH", "day_cycle.json"),                  # 2026-11-10: Tageszyklus und Schlafbericht (11.6)
@@ -269,6 +270,7 @@ def _fake_credentials(monkeypatch):
     fake = FakeCredentials()
     monkeypatch.setattr(keystore, "_backend", fake)
     monkeypatch.setattr(keystore, "_audit_seen", {})       # 30.3: Lese-Drossel je Test neu, nie über Tests hinweg
+    monkeypatch.setattr(keystore, "_unresolved", set())    # nicht aufgelöste Verweise je Test neu
     return fake
 
 

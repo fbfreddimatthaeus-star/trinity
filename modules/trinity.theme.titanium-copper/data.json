@@ -1,0 +1,25 @@
+{
+  "label": "Titanium Copper",
+  "bg": "#10100F",
+  "surface": "#191816",
+  "surface2": "#211F1B",
+  "elevated": "#29251F",
+  "border": "#39332C",
+  "line": "#221F1B",
+  "lineCard": "#2B2723",
+  "accent": "#C68D61",
+  "text": {
+    "normal": {
+      "text": "#ECE8E1",
+      "muted": "#A49D93",
+      "meta": "#8E887F",
+      "faint": "#716D66"
+    },
+    "high": {
+      "text": "#F6F3EE",
+      "muted": "#C9C2B8",
+      "meta": "#B3ACA2",
+      "faint": "#948E86"
+    }
+  }
+}

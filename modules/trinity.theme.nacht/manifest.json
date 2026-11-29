@@ -1,0 +1,28 @@
+{
+  "manifestVersion": 2,
+  "id": "trinity.theme.nacht",
+  "publisher": "trinity",
+  "name": "Mitternacht Indigo",
+  "description": "Mitgeliefertes Aussehen „Mitternacht Indigo“: Farben für HUD, Shell, Setup und Dashboard.",
+  "version": "1.0.0",
+  "kind": "declarative",
+  "extensionApi": "^1.0.0",
+  "contributes": [
+    {
+      "id": "trinity.theme.nacht.farben",
+      "point": "ui.theme.global@1",
+      "mode": "exclusive",
+      "payload": "data.json"
+    }
+  ],
+  "permissions": [
+    {
+      "id": "ui.theme",
+      "purpose": "Farben von Trinity festlegen"
+    }
+  ],
+  "activation": "user-selected",
+  "files": {
+    "data.json": "0d324252106d996475fec320908d8508cd7c838573989fd1a5e2ced772347486"
+  }
+}
