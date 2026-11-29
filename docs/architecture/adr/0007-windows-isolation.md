@@ -1,6 +1,6 @@
 # ADR 0007: Isolation von Code-Modulen unter Windows
 
-- **Status:** OFFEN bis zum Proof of Concept in Schritt 7 (Marketplace). Bis dahin gilt für Code-Module: GEPLANT. Es gibt keine Sandbox-Garantie ohne Nachweis.
+- **Status:** PROTOTYP seit Schritt 7 (2026-11-29). Der PoC ist durchgeführt, das Ergebnis steht unten. Belegt sind Job-Grenzen, Low-Integrität ohne Privilegien, Schreibsperre und Prozesssperre. Nicht belegt sind Netzwerksperre, Lesesperre für gewöhnliche Dateien und Trennung der Module untereinander. Darum gibt es keine Sandbox-Garantie. Code-Module laufen nur im Kanal Internal und im Lab, bis Schritt 9 die Lücken schließt oder die Freigabe begrenzt.
 - **Zieldatei:** v7.2 §9 (Vertrauenszonen). Marketplace-Plan v1.1 §3.3, §9.3.
 - **Entscheidungen:** Nutzer-Entscheidungen vom 2026-11-28 (STATUS.md, dreizehnter Auftrag).
 
@@ -8,9 +8,11 @@
 
 Marketplace §9.3 sagt: Die Isolation unter Windows wird durch einen PoC entschieden. Es gibt keine pauschale Garantie. Deklarative Module (ADR 0005, `kind: declarative`) brauchen keine Isolation, weil sie nur Daten nach Schema liefern. Code-Module (`kind: functional` aus dem Katalog) laufen nie im Backend-Prozess, sondern im Extension Host. Gebündelte Funktionsmodule nach ADR 0009 sind davon ausgenommen.
 
-## Ist-Stand im Code
+## Ist-Stand im Code (vor Schritt 7)
 
-| Stelle | Heute |
+Seit Schritt 7 gibt es den Extension Host als Prototyp (`backend/module_host/`). Er ist noch nicht verdrahtet, siehe „Ergebnis des PoC“.
+
+| Stelle | Vor Schritt 7 |
 |---|---|
 | Backend | ein Python-Prozess, startet als normaler Nutzer, liest `config/settings.json` mit allen Schlüsseln |
 | `config/ws_token`, künftig Bestätigungsschlüssel (ADR 0006) | Dateien mit Rechten des Nutzers |
@@ -55,4 +57,40 @@ Jede Maßnahme wird einzeln mit einem Negativtest belegt. Nur was belegt ist, gi
 
 ## Ergebnis des PoC
 
-Noch nicht durchgeführt (Schritt 7).
+Durchgeführt am 2026-11-29 (Marketplace, Schritt 7). Code: `backend/module_host/` (`win_sandbox.py`, `bootstrap.py`, `host.py`), Tool Broker `backend/services/tool_broker.py`. Belege: `backend/tests/test_module_host.py` (17 Tests) und `backend/tests/test_tool_broker.py`. Jede Sperre hat eine Gegenprobe ohne die Sperre. Getestet wurde nur in Wegwerf-Ordnern unter tmp mit wertlosen Ködern. Keine echte Datei, keine Python-Installation, keine Firewall-Regel und keine Systemeinstellung wurde geändert.
+
+### So gebaut (Abweichungen von Punkt 1 und 2)
+
+- **Start:** Der Host startet das Basis-Python (`sys._base_executable`, nie den venv-Starter) mit `-I -B` und `bootstrap.py`. Die Umgebung enthält nur `SYSTEMROOT`, `PATH` auf den Python-Ordner und `TEMP`/`TMP` auf `<Datenordner>/tmp`. stderr geht ins Leere.
+- **Reihenfolge:** Das Startprogramm meldet sich (`hello`). Erst dann steckt der Host den Prozess in das Job Object und schickt `go`. Danach gibt das Startprogramm seine Rechte ab und meldet `ready`. Modulcode läuft erst nach `ready`. Der Host prüft von außen, dass der Prozess wirklich auf Low läuft, sonst bricht er ab.
+- **Rechte abgeben statt Restricted Token:** Das Startprogramm entfernt alle Privilegien endgültig (`SE_PRIVILEGE_REMOVED`) außer dem Traverse-Recht und senkt die eigene Integritätsstufe auf Low. Ein Restricted Token über `CreateRestrictedToken` und `CreateProcessAsUser` ist nicht gebaut.
+- **CPU:** Statt einer CPU-Rate begrenzt das Job Object die CPU-Zeit je Prozess (`PerProcessUserTimeLimit`). Die Wanduhr begrenzt der Host zusätzlich (`run_timeout`).
+- **Protokoll:** JSON-Zeilen statt JSON-RPC. Höchstens 64 KiB je Zeile, höchstens 50 Werkzeugaufrufe je Lauf. Zu lange oder kaputte Zeilen, unbekannte Nachrichten, zu viele Aufrufe und Zeitüberschreitung beenden das Modul.
+- **Kein Rückfall:** Ist die Windows-Isolation nicht verfügbar (Job, Zuordnung, Label), läuft nichts.
+
+### Belegt (2026-11-29)
+
+| Maßnahme | Beleg |
+|---|---|
+| Job-Grenzen gesetzt und zurückgelesen (Speicher, CPU-Zeit, 1 Prozess, Kill-on-close, keine Fehlerdialoge, UI-Sperren) | `test_a_module_runs_in_a_job_with_limits_read_back` |
+| Speichergrenze: 200 MB unter 128 MB scheitern mit `MemoryError`, mit 512 MB klappt es | `test_memory_is_capped` |
+| CPU-Grenze: Endlosschleife endet nach 1 s CPU-Zeit mit `STATUS_QUOTA_EXCEEDED` (0xC0000044), ohne Grenze stoppt nur die Wanduhr | `test_cpu_time_is_capped` |
+| Hängendes Modul wird nach `run_timeout` beendet | `test_a_hanging_module_is_stopped` |
+| Ende mit dem Job: Schließen des letzten Handles beendet den Prozess. Stirbt das Backend, schließt Windows den Handle genauso. | `test_closing_the_job_kills_its_processes` |
+| Keine Kindprozesse: `subprocess.Popen` scheitert mit Fehler 1816, mit 2 erlaubten Prozessen klappt es | `test_starting_a_process_is_blocked` |
+| Low ohne Privilegien: Integritätsstufe 0x1000, nur noch 1 Privileg (Traverse) | `test_the_module_runs_at_low_integrity_without_privileges` |
+| Schreiben nur im eigenen Datenordner: fremder Ordner gibt Zugriff verweigert (errno 13), ohne Low klappt es | `test_low_integrity_cannot_write_outside_its_own_folder` |
+| Lesesperre mit No-Read-Up-Label: Köder `ws_token` mit Label `S:(ML;;NWNR;;;ME)` ist für Low nicht lesbar | `test_a_no_read_up_label_hides_a_decoy_from_low` |
+| Werkzeuge nur über den Broker: Lesen im Scope klappt, `net.fetch` und Pfade außerhalb werden verweigert, ohne Broker gibt es kein Werkzeug | `test_tools_go_through_the_broker`, `test_tool_broker.py` |
+| Protokollverletzungen und zu viele Aufrufe beenden das Modul | `test_a_broken_protocol_stops_the_module`, `test_too_many_tool_calls_stop_the_module` |
+| Ohne Isolation läuft kein Modulcode | `test_without_windows_isolation_nothing_runs` |
+
+### Nicht belegt, mit Folge für die Freigabe
+
+- **Netzwerk ist offen.** Ein Modul auf Low erreicht das Netz (`test_the_network_is_not_blocked_yet`, nur 127.0.0.1). AppContainer ist ohne ACL-Änderung nicht nutzbar: `icacls` zeigt, dass weder das Basis-Python (`…\Programs\Python\Python311`) noch das gebündelte Python (`C:\Trinity\python`) der Gruppe ALL APPLICATION PACKAGES Lesen erlaubt. Ein AppContainer-Prozess könnte Python also nicht laden. Eine Firewall-Regel braucht Administratorrechte und wurde nicht gesetzt. **Folge:** `net.fetch` bekommt keine Freigabe. Der Broker verweigert es immer. Prüfen in Schritt 9: ACL für ALL APPLICATION PACKAGES auf dem gebündelten Python durch das Setup (eigene Installation, nicht das System-Python).
+- **Low liest gewöhnliche Nutzerdateien.** Integritätsstufen sperren Lesen nur mit No-Read-Up-Label. **Folge:** Schritt 9 setzt das Label auf `config/settings.json`, `config/ws_token`, den Bestätigungsschlüssel und den Vault, über das Setup und mit Rückweg. Bis dahin laufen Code-Module nur im Kanal Internal und im Lab.
+- **Keine Trennung der Module untereinander.** Jeder Moduldatenordner trägt dasselbe Low-Label. Ein Modul auf Low könnte also in den Ordner eines anderen schreiben und ihn lesen. **Folge:** In Schritt 9 läuft höchstens ein Code-Modul. Trennung braucht AppContainer oder einen eigenen Restricted-SID je Modul.
+- **Gruppen bleiben.** Rechte abgeben entfernt Privilegien, nicht Gruppenmitgliedschaften. In einer Sitzung mit Administratorrechten bleibt die Gruppe Administratoren im Token. Low verhindert damit Schreiben, aber nicht Lesen von Dateien, die nur Administratoren lesen dürfen. **Folge:** Trinity startet im Alltag ohne Erhöhung. Ein Restricted Token mit Deny-only-Gruppen ist für Schritt 9 vorgesehen.
+- **PoC lief erhöht.** Diese Sitzung läuft mit hoher Integritätsstufe (S-1-16-12288). Der Weg Medium → Low wurde nicht getrennt geprüft. Dieselben Aufrufe gelten dafür, ein Lauf ohne Erhöhung steht aus (Schritt 12, frischer Testlauf).
+- **UI-Sperren** sind gesetzt und zurückgelesen, aber nicht einzeln mit einem Negativtest belegt (zum Beispiel Zwischenablage).
+- **Nicht verdrahtet.** Host und Broker sind nicht in `main.py`, nicht am Not-Aus (`stop_all`) und haben kein `stop()` von außen. Das folgt in Schritt 9.

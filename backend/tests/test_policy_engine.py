@@ -41,6 +41,8 @@ def test_rule_table_per_level_and_context(context, level, actor):
     {"context_id": ""}, {"context_id": "business"}, {"context_id": None},
     {"level": "write"}, {"level": ""}, {"level": None},
     {"actor": ""}, {"actor": "root"}, {"actor": "agent:"}, {"actor": None},
+    {"actor": "module:"}, {"actor": "module:evil"}, {"actor": "module:Acme.Lab"}, {"actor": "module:a.b.c.d"},
+    {"actor": "module:acme..lab"}, {"actor": "module:" + "a" * 49 + ".lab"},
     {"action": ""}, {"action": "   "}, {"action": None},
 ])
 def test_every_unknown_input_is_denied(bad):
@@ -286,3 +288,33 @@ def test_work_never_takes_the_memory_along(tmp_path):
     with pe.context_scope("work", ["groq"]):
         passed = gate.apply("groq", "m", "chat", message, "Du bist Trinity.")
     assert "Kardiologen" not in passed.messages[0]["content"] and passed.system_prompt != "Du bist Trinity."
+
+
+# --- Code-Module (Marketplace Schritt 7): Akteur module:<id>, nur bekannte Aktionen, nie Freigeben/Verwalten ---
+
+def test_a_module_actor_with_namespace_is_known():
+    decision = pe.decide(req(actor="module:acme.lab.reader", action="file.open"), audit=False)
+    assert decision.action == pe.ALLOW
+
+
+@pytest.mark.parametrize("level", ["approve", "admin"])
+def test_a_module_never_approves_or_administers(level, monkeypatch):
+    monkeypatch.setitem(pe.ACTION_LEVELS, "probe.grant", level)   # heute hat keine Aktion diese Stufen
+    decision = pe.decide(req(actor="module:acme.lab", level=level, action="probe.grant"), audit=False)
+    assert (decision.action, decision.rule_id) == (pe.DENY, "actor.user_only")
+
+
+def test_a_module_may_only_ask_for_known_actions():
+    decision = pe.decide(req(actor="module:acme.lab", level="read", action="probe"), audit=False)
+    assert (decision.action, decision.rule_id) == (pe.DENY, "module.unknown_action")
+    assert pe.decide(req(actor="trinity", level="read", action="probe"), audit=False).action == pe.ALLOW
+
+
+def test_module_actions_have_fixed_levels():
+    assert {a: pe.ACTION_LEVELS[a] for a in ("net.fetch", "hardware.use", "notify.user")} == {
+        "net.fetch": "external", "hardware.use": "tool_run", "notify.user": "task_write"}
+    sneaky = pe.decide(req(actor="module:acme.lab", level="read", action="net.fetch"), audit=False)
+    assert sneaky.rule_id == "engine.level_mismatch"
+    at_work = pe.decide(req(context_id="work", actor="module:acme.lab", level="external", action="net.fetch"),
+                        audit=False)
+    assert (at_work.action, at_work.rule_id) == (pe.DENY, "context.work.external")

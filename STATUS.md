@@ -234,7 +234,25 @@
     - Eine frische Windows-VM gibt es nicht. Ein Test auf einem Fremdgerät braucht den Nutzer.
   - Bekannte Grenzen (shortcut): Der Lauf startet nur pytest. Die Electron-Tests der Zeile „Prozessstart, IPC-Missbrauch“ stehen in der Matrix, zählen aber nicht im Bericht (`npm test` prüft sie). `bericht.json` trägt das Tagesdatum und ändert sich bei jedem Lauf.
   - Tests: Backend 4327 bestanden, 1 übersprungen, Electron 789/789, Dateiscan 0 Funde, `settings.json` und `interactions.json` unverändert.
-- **Nächster Schritt:** Schritt 7 (Tool Broker `backend/services/tool_broker.py`, Extension Host `backend/module_host/`, Windows-PoC mit Job Object und Restricted Token, ADR 0007).
+- **Schritt 7 (Tool Broker, Extension Host, Windows-PoC):** PROTOTYP (2026-11-29).
+  - Tool Broker `backend/services/tool_broker.py`: einziger Weg, auf dem ein Code-Modul ein Werkzeug aufruft. Werkzeuge `fs.list`, `fs.read_text`, `notify.user`. `net.fetch` und `process.spawn` sind immer verweigert. Prüfung bei jedem Aufruf: Not-Aus, festes Schema (Zusatzfelder abgelehnt), Freigabe des Moduls in genau diesem Stand, Recht, Pfad im Scope und zusätzlich unter Dateizugriff freigegeben, keine Verknüpfung, keine geheime Datei, dann `policy_engine.decide` mit Akteur `module:<id>` und Audit. Ausgaben tragen `vertrauen: untrusted`. Rechte kommen nur aus dem freigegebenen Stand (`extensions.module_permissions`).
+  - Policy Engine (Version `2026-11-29.1`): neue Aktionen `net.fetch` (external), `hardware.use` (tool_run), `notify.user` (task_write). Ein Modul mit unbekannter Aktion wird abgelehnt (`module.unknown_action`).
+  - Extension Host `backend/module_host/` (`host.py`, `bootstrap.py`, `win_sandbox.py`): eigener Python-Prozess je Lauf, JSON-Zeilen über stdin/stdout, Job Object (Speicher, CPU-Zeit, 1 Prozess, Kill-on-close, UI-Sperren), danach Integritätsstufe Low ohne Privilegien. Ohne Isolation läuft nichts.
+  - ADR 0007 hat jetzt das Ergebnis des PoC (belegt und nicht belegt, mit Test-IDs). ADR 0006 §5 und ADR 0005 sind nachgezogen. Die Lab-Matrix verweist auf die neuen Tests: 24 Zeilen abgedeckt, 11 folgen. Lauf: 92 Tests bestanden, 0 fehlgeschlagen.
+  - Tests: `test_module_host.py` 17, `test_tool_broker.py` 29, `test_policy_engine.py` 83. Getestet nur in Wegwerf-Ordnern unter tmp mit Ködern. Keine echte Datei, keine Python-Installation, keine Firewall-Regel geändert.
+  - **Befund 1:** `open()` meldet Zugriff verweigert unter Low als `errno` 13, `winerror` bleibt leer. Die Tests prüfen `errno`.
+  - **Befund 2:** Die CPU-Zeit-Grenze beendet den Prozess mit `STATUS_QUOTA_EXCEEDED` (0xC0000044), nicht mit Fehler 1816. 1816 kommt nur beim gesperrten Prozessstart.
+  - **Befund 3 (offen, Freigabe begrenzt):** Das Netz ist für ein Modul auf Low offen. AppContainer geht ohne ACL-Änderung nicht: weder das Basis-Python noch `C:\Trinity\python` erlauben ALL APPLICATION PACKAGES Lesen (`icacls`). Firewall-Regeln wurden nach Auftragsregel nicht gesetzt. Folge: `net.fetch` bleibt im Broker gesperrt.
+  - **Befund 4 (offen):** Low liest gewöhnliche Nutzerdateien. Nur das No-Read-Up-Label sperrt (Köder-Test belegt). Geheimnisse bekommen das Label in Schritt 9 über das Setup.
+  - **Befund 5 (offen):** Keine Trennung der Module untereinander (gleiches Low-Label je Datenordner). Gruppen wie Administratoren bleiben im Token. In Schritt 9 läuft höchstens ein Code-Modul. Restricted Token mit Deny-only-Gruppen ist dort vorgesehen.
+  - Annahmen:
+    - Der PoC lief in einer Sitzung mit hoher Integritätsstufe. Der Weg Medium nach Low wird mit dem frischen Testlauf in Schritt 12 geprüft.
+    - CPU wird als CPU-Zeit je Prozess begrenzt statt als Rate. Die Wanduhr begrenzt der Host zusätzlich.
+    - JSON-Zeilen statt JSON-RPC, höchstens 64 KiB je Zeile und 50 Werkzeugaufrufe je Lauf.
+    - Code-Module laufen nur im Kanal Internal und im Lab, bis Schritt 9 die offenen Befunde schließt oder die Freigabe begrenzt.
+  - Bekannte Grenzen (shortcut): Host und Broker sind nicht in `main.py` und nicht am Not-Aus verdrahtet, der Host hat kein `stop()` von außen (Schritt 9). Die UI-Sperren des Jobs sind gesetzt und zurückgelesen, aber nicht einzeln negativ getestet.
+  - Tests: Backend 4384 bestanden, 1 übersprungen, Electron 789/789, Dateiscan 0 Funde, `settings.json` und `interactions.json` unverändert.
+- **Nächster Schritt:** Schritt 8 (Signatur-, Repository- und Release-Pipeline, TUF-lite, `tools/make_modules.py`, Schlüssel nur unter `C:\Users\Frederik\trinity-build\marketplace\`).
 
 ## Stand 2026-11-25, zwölfter Auftrag (Zieldatei 60, Deep Local als Prototyp 2.x)
 

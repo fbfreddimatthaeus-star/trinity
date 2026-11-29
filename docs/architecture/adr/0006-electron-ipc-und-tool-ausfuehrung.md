@@ -1,6 +1,6 @@
 # ADR 0006: Electron-IPC, Bestätigungen und Tool-Ausführung
 
-- **Status:** GEPLANT, entschieden 2026-11-28 (Marketplace, Schritt 2). Der Bau der Härtung folgt in Schritt 3, der Tool Broker in Schritt 7. Weicht der Bau ab, wird dieses ADR im selben Commit nachgezogen. Punkt 1 und 2 sind seit Schritt 3a IMPLEMENTIERT (die Tabelle „Ist-Stand“ zeigt den Stand davor). Punkt 3 ist seit Schritt 3b IMPLEMENTIERT, mit den Abweichungen unter „So gebaut (Schritt 3b)“. Punkt 4 ist seit Schritt 3c IMPLEMENTIERT, mit den Abweichungen unter „So gebaut (Schritt 3c)“. Die Modul-Aktionen der Stufe B folgen mit dem Module Manager in Schritt 4.
+- **Status:** GEPLANT, entschieden 2026-11-28 (Marketplace, Schritt 2). Der Bau der Härtung folgt in Schritt 3, der Tool Broker in Schritt 7. Weicht der Bau ab, wird dieses ADR im selben Commit nachgezogen. Punkt 1 und 2 sind seit Schritt 3a IMPLEMENTIERT (die Tabelle „Ist-Stand“ zeigt den Stand davor). Punkt 3 ist seit Schritt 3b IMPLEMENTIERT, mit den Abweichungen unter „So gebaut (Schritt 3b)“. Punkt 4 ist seit Schritt 3c IMPLEMENTIERT, mit den Abweichungen unter „So gebaut (Schritt 3c)“. Die Modul-Aktionen der Stufe B folgen mit dem Module Manager in Schritt 4. Punkt 5 (Tool Broker) ist seit Schritt 7 PROTOTYP, mit den Abweichungen unter „So gebaut (Schritt 7)“.
 - **Zieldatei:** v7.2 §6 (geschützter Kern), §9 (Vertrauenszonen, Tool Broker), §10 (Release-Gates). Marketplace-Plan v1.1 §5, §9.1, §9.2.
 - **Entscheidungen:** Nutzer-Antwort 3 vom 2026-11-28: Sicherheitskern-Code darf für diese Härtung geändert werden.
 
@@ -146,6 +146,16 @@ Ablauf:
 - **Ausgaben:** Ausgaben eines Werkzeugs sind Daten mit Herkunft, nie Anweisungen. Sie lösen keine Freigabe aus. Siehe `docs/security/prompt-injection.md`.
 - **Prozesse:** Ein Modul startet keine Prozesse. Der Broker kennt kein Werkzeug dafür.
 - **Audit:** Jede Entscheidung des Brokers wird über `policy_engine.record` nach `logs/audit.jsonl` geschrieben.
+
+#### So gebaut (Schritt 7, 2026-11-29)
+
+- **Werkzeuge:** `fs.list`, `fs.read_text` (Recht `fs.read`) und `notify.user` (Recht `notify.user`). Höchstens 64 000 Bytes je gelesener Datei (mit Hinweis `truncated`), höchstens 200 Einträge je Liste, höchstens 300 Zeichen je Meldung, Pfade höchstens 260 Zeichen.
+- **Immer verweigert:** `net.fetch` (Regel `broker.no_network`) und `process.spawn` (Regel `broker.no_process`). Unbekannte Werkzeuge gibt die Regel `broker.unknown_tool` ab. Grund für `net.fetch`: Der Modulprozess selbst ist im PoC nicht vom Netz getrennt (ADR 0007). Darum gibt es noch kein externes Werkzeug, und die Datenschleuse wird vom Broker noch nicht aufgerufen.
+- **Reihenfolge der Prüfung:** Not-Aus (`broker.halted`), Schema (`broker.schema`, auch für Zusatzfelder), Freigabe des Moduls in genau diesem Stand (`broker.no_grant`), Recht (`broker.no_permission`), Pfad (`broker.bad_path`, `broker.link`, `broker.out_of_scope`, `broker.secret`), dann `policy_engine.decide` mit dem Akteur `module:<id>`. Die Freigabe wird bei jedem Aufruf neu nachgeschlagen.
+- **Pfade:** Nur absolute Pfade. Ist der Pfad selbst ein Symlink oder eine Junction, lehnt der Broker ab. Danach wird der Pfad aufgelöst, sodass eine Verknüpfung weiter oben im Pfad aus dem Scope heraus als `broker.out_of_scope` endet. Der aufgelöste Pfad muss im Scope des Moduls liegen und zusätzlich vom Nutzer unter Dateizugriff freigegeben sein (`policy_engine.file_check`). Geheime Dateien (`file_access.is_secret_file`) sind verweigert und tauchen in Listen nicht auf.
+- **Rechte eines Moduls:** `extensions.module_permissions(id)` liest sie nur aus dem freigegebenen Stand (Fingerprint in `extensions.active`). Ein geändertes Modul hat keine Rechte.
+- **Ausgaben:** Jede Antwort trägt `herkunft: module:<id>` und `vertrauen: untrusted`.
+- **Nicht verdrahtet:** Der Broker wird nur vom Extension Host (`backend/module_host/`) benutzt, und der ist noch nicht in `main.py`. Das folgt in Schritt 9.
 
 ### 6. Negativtests (Pflicht vor jedem Release, v7.2 §10)
 

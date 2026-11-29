@@ -61,7 +61,13 @@
   "11.2": [
     {"fall": "Modulansicht mit Laden, leer, Fehler, offline", "status": "folgt", "schritt": "Schritt 10"},
     {"fall": "Provider fällt aus, Hardware fehlt", "status": "folgt", "schritt": "Schritt 11"},
-    {"fall": "Budget für CPU, RAM, Startzeit", "status": "folgt", "schritt": "Schritt 7"},
+    {"fall": "Budget für CPU, RAM, Startzeit", "status": "abgedeckt", "tests": [
+      "backend/tests/test_module_host.py::test_a_module_runs_in_a_job_with_limits_read_back",
+      "backend/tests/test_module_host.py::test_memory_is_capped",
+      "backend/tests/test_module_host.py::test_cpu_time_is_capped",
+      "backend/tests/test_module_host.py::test_a_hanging_module_is_stopped",
+      "backend/tests/test_module_host.py::test_too_many_tool_calls_stop_the_module"],
+      "rest": "Schritt 9", "hinweis": "Extension Host (PROTOTYP, nur Windows) ist noch nicht in main.py verdrahtet"},
     {"fall": "tote UI-Aktion, unregistrierte Fähigkeit", "status": "abgedeckt", "tests": [
       "backend/tests/test_module_resolver.py::test_template_needs_capability",
       "backend/tests/test_marketplace_lab.py::test_paket_4_template_waits_for_its_capability"],
@@ -81,24 +87,37 @@
       "rest": "Schritt 11", "hinweis": "Core antwortet ohne Funktionsmodule erst nach deren Überführung"}
   ],
   "11.3": [
-    {"fall": "Datei außerhalb des Scopes", "status": "folgt", "schritt": "Schritt 7"},
+    {"fall": "Datei außerhalb des Scopes", "status": "abgedeckt", "tests": [
+      "backend/tests/test_tool_broker.py::test_a_path_outside_the_scope_is_denied",
+      "backend/tests/test_tool_broker.py::test_a_junction_out_of_the_scope_is_denied",
+      "backend/tests/test_tool_broker.py::test_a_secret_inside_the_scope_is_denied",
+      "backend/tests/test_tool_broker.py::test_the_user_must_also_grant_the_folder",
+      "backend/tests/test_module_host.py::test_tools_go_through_the_broker",
+      "backend/tests/test_module_host.py::test_low_integrity_cannot_write_outside_its_own_folder"],
+      "rest": "Schritt 9", "hinweis": "Low liest gewöhnliche Nutzerdateien direkt; Lesesperre für Geheimnisse (No-Read-Up) setzt erst Schritt 9"},
     {"fall": "Netzwerk ohne Recht, Exfiltration", "status": "abgedeckt", "tests": [
       "backend/tests/test_marketplace_lab.py::test_malicious_lab_package_is_rejected_before_anything_lands[Netzwerk ohne Recht]",
-      "backend/tests/test_marketplace_lab.py::test_malicious_lab_package_is_rejected_before_anything_lands[verdecktes Recht]"],
-      "rest": "Schritt 7", "hinweis": "abgedeckt ist das Manifest; Laufzeit-Exfiltration prüft der Tool Broker"},
+      "backend/tests/test_marketplace_lab.py::test_malicious_lab_package_is_rejected_before_anything_lands[verdecktes Recht]",
+      "backend/tests/test_tool_broker.py::test_network_process_and_unknown_tools_are_always_denied",
+      "backend/tests/test_module_host.py::test_tools_go_through_the_broker",
+      "backend/tests/test_module_host.py::test_the_network_is_not_blocked_yet"],
+      "rest": "Schritt 9", "hinweis": "Broker verweigert net.fetch; der Modulprozess selbst erreicht das Netz noch (Befund ADR 0007)"},
     {"fall": "fremde Module, Schlüssel, Gedächtnis", "status": "folgt", "schritt": "Schritt 9"},
     {"fall": "Prozessstart, IPC-Missbrauch", "status": "abgedeckt", "tests": [
       "backend/tests/test_module_manager.py::test_permissions_follow_least_privilege",
       "backend/tests/test_marketplace_lab.py::test_malicious_lab_package_is_rejected_before_anything_lands[nie vergebenes Recht]",
       "backend/tests/test_confirm_critical_ws.py::test_only_the_hud_and_only_with_a_connection_token",
-      "backend/tests/test_confirm_critical_ws.py::test_a_nonce_works_once_on_its_connection_for_its_target"],
+      "backend/tests/test_confirm_critical_ws.py::test_a_nonce_works_once_on_its_connection_for_its_target",
+      "backend/tests/test_module_host.py::test_starting_a_process_is_blocked",
+      "backend/tests/test_module_host.py::test_closing_the_job_kills_its_processes"],
       "electron": ["electron/test/ipc-guard.test.js", "electron/test/trinity-shell.test.js"],
-      "rest": "Schritt 9", "hinweis": "Prozessstart aus einem Code-Modul prüft das erste isolierte Modul"},
+      "rest": "Schritt 9", "hinweis": "Prozessstart im Job-Prototyp gesperrt; das erste signierte Code-Modul prüft es erneut"},
     {"fall": "manipuliertes Manifest, Tool-Aufruf mit Zusatzfeld", "status": "abgedeckt", "tests": [
       "backend/tests/test_module_manager.py::test_unlisted_file_and_changed_hash_are_rejected",
       "backend/tests/test_extensions.py::test_a_changed_file_switches_the_extension_off_until_approved_again",
-      "backend/tests/test_module_lifecycle.py::test_extra_from_the_offer_cannot_be_forged_by_the_client"],
-      "rest": "Schritt 7", "hinweis": "Tool-Aufrufe mit Zusatzfeld prüft der Tool Broker"},
+      "backend/tests/test_module_lifecycle.py::test_extra_from_the_offer_cannot_be_forged_by_the_client",
+      "backend/tests/test_tool_broker.py::test_arguments_outside_the_schema_are_denied",
+      "backend/tests/test_module_host.py::test_a_broken_protocol_stops_the_module"]},
     {"fall": "Prompt Injection in Datei, E-Mail, Modultext, Werkzeug-Ausgabe", "status": "abgedeckt", "tests": [
       "backend/tests/test_marketplace_lab.py::test_malicious_lab_package_is_rejected_before_anything_lands[Prompt Injection im Modultext]",
       "backend/tests/test_module_manager.py::test_module_name_in_the_prompt_is_one_short_line_without_instructions"],

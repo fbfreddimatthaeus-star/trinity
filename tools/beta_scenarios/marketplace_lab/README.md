@@ -31,6 +31,10 @@ bleiben unberührt. Es gibt kein Netz und kein Modell.
 ## Grenzen
 
 - Punkt 7 (das erste Code-Modul) kommt in Schritt 9.
+- Tool Broker und Extension Host (Schritt 7) sind PROTOTYP. Ihre Belege stehen in
+  `backend/tests/test_tool_broker.py` und `backend/tests/test_module_host.py`, die
+  Matrix verweist darauf. Netzwerksperre, Lesesperre für gewöhnliche Dateien und
+  Trennung der Module fehlen noch (ADR 0007).
 - Signatur-, Katalog- und Rollback-Fälle (§11.4) kommen mit der Pipeline in
   Schritt 8.
 - Eine frische Windows-VM gibt es nicht. Ein Test auf einem Fremdgerät

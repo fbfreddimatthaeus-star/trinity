@@ -158,7 +158,7 @@ Standard ist Deny. Jede Berechtigung hat einen Zweck, der dem Nutzer angezeigt w
 | `provider.paid` | — | im ersten Marketplace immer abgelehnt |
 | Zugriff auf Schlüssel, `settings.json`, fremde Module | — | nie vergebbar |
 
-Die neuen Aktionen kommen in Schritt 7 in `ACTION_LEVELS` der Policy Engine. Der Akteur eines Moduls heißt dort `module:<id>`.
+Seit Schritt 7 (Policy-Version `2026-11-29.1`) stehen die neuen Aktionen in `ACTION_LEVELS` der Policy Engine: `net.fetch` (external), `hardware.use` (tool_run), `notify.user` (task_write). Der Akteur eines Moduls heißt dort `module:<id>`. Fragt ein Modul eine unbekannte Aktion an, lehnt die Policy Engine ab (Regel `module.unknown_action`).
 
 ### 8. Nutzerkonfiguration (Regel 9)
 

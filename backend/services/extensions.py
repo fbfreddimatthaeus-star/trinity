@@ -24,7 +24,7 @@ Manifest v2 (ADR 0005, Marketplace Schritt 4a): `manifestVersion: 2`, ID `publis
 Extension Points (`extension_points.py`), Berechtigungen mit Zweck, `files` mit Prüfsumme für JEDE Datei. v1 bleibt
 gültig und wird nur im Speicher auf einen Beitrag abgebildet, der Fingerprint bleibt byte-gleich. Was wirkt, entscheidet
 der Resolver (`module_resolver.py`): eine Kollision blockiert mit Grund statt still abzuschalten, die Wahl des Nutzers
-steht in `extensions.slots`. Nur deklarative Module — Code-Module kommen erst mit dem Extension Host (Schritt 7).
+steht in `extensions.slots`. Nur deklarative Module — Code-Module laufen erst, wenn der Extension Host verdrahtet ist (Schritt 9).
 """
 from __future__ import annotations
 
@@ -79,7 +79,7 @@ _THEME_IDS = frozenset(BUNDLED_THEMES.values())
 PROFILE_KEY = "personality.expression.profile"
 STANDARD_PROFILE = "trinity.personality.standard"
 QUARANTINE_TTL_SECONDS = 600
-# ADR 0008 §6: Grenzen eines Pakets (deklarativ); Code-Module (5 MB) kommen mit dem Extension Host (Schritt 7)
+# ADR 0008 §6: Grenzen eines Pakets (deklarativ); Code-Module (5 MB) kommen mit dem verdrahteten Extension Host (Schritt 9)
 MAX_ZIP_BYTES = 2_000_000
 MAX_UNPACKED_BYTES = 1_000_000
 MAX_ZIP_ENTRIES = 200
@@ -581,7 +581,7 @@ def _load_v2(ext: Extension, folder: Path, manifest: dict) -> Extension:
     for key in V2_TEXT_FIELDS:
         _text_field(manifest, key, errors, ext.source == "catalog" and key in CATALOG_REQUIRED)
     if manifest["kind"] == "functional":
-        errors.append("Code-Module (kind functional) laufen erst im Extension Host (Schritt 7)")
+        errors.append("Code-Module (kind functional) laufen erst im Extension Host (Schritt 9)")
     elif manifest["kind"] != "declarative":
         errors.append("„kind“ muss declarative oder functional sein")
     if "entry" in manifest:
@@ -1858,6 +1858,15 @@ class ExtensionManager:
             return None
         return {"version": prev.version, "permissions": _grant_permissions(prev),
                 "granted_at": str(mark.get("granted_at") or "")}
+
+    def module_permissions(self, ext_id: str) -> list[dict] | None:
+        """Rechte eines wirksamen Moduls für den Tool Broker (Schritt 7): nur wenn genau dieser Stand freigegeben ist
+        (gebündelt zählt als freigegeben), sonst None. Bei jedem Aufruf neu von der Platte gelesen."""
+        approved = self._approved()
+        for ext in self.active():
+            if ext.id == ext_id and (ext.source == "bundled" or approved.get(ext.id) == ext.fingerprint):
+                return self._permission_items(ext)
+        return None
 
     # --------------------------------------------------------------- Anzeige
     @staticmethod

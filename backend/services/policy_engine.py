@@ -19,6 +19,7 @@ import contextlib
 import contextvars
 import json
 import logging
+import re
 import threading
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -27,7 +28,7 @@ from pathlib import Path
 
 log = logging.getLogger("trinity.policy")
 
-POLICY_VERSION = "2026-11-18.4"
+POLICY_VERSION = "2026-11-29.1"
 
 LEVELS = ("read", "task_write", "delegate", "tool_run", "data_change", "external", "approve", "admin")
 LEVEL_LABELS = {
@@ -51,7 +52,11 @@ ACTION_LEVELS = {
     "file.open": "read", "file.write": "data_change", "model.call": "external", "tool.run": "tool_run",
     "model.local": "read",      # lokales Modell (Ollama): nichts verlässt das Gerät (Schritt 20)
     "memory.read": "read", "memory.write": "data_change", "payment.request": "external",
+    # Modul-Aktionen (ADR 0005 §7, Marketplace Schritt 7): nur über den Tool Broker
+    "net.fetch": "external", "hardware.use": "tool_run", "notify.user": "task_write",
 }
+# Akteur eines Code-Moduls (ADR 0006 §5): module:<id>, id wie MODULE_ID_RE (Namespace mit Punkt)
+_MODULE_ACTOR_RE = re.compile(r"^module:[a-z0-9][a-z0-9-]{0,47}(?:\.[a-z0-9][a-z0-9-]{0,47}){1,2}$")
 # Nur ein Modellaufruf darf im Arbeitskontext an einen freigegebenen Anbieter (18.4), Zahlungen nie
 WORK_EXTERNAL_ACTIONS = ("model.call",)
 
@@ -75,7 +80,7 @@ _audit_lock = threading.Lock()
 @dataclass(frozen=True)
 class PolicyRequest:
     context_id: str
-    actor: str                  # "user", "trinity" oder "agent:<id>"
+    actor: str                  # "user", "trinity", "agent:<id>" oder "module:<id>"
     level: str
     action: str                 # z. B. "model.call", "file.open", "file.write", "payment.request"
     resource: str = ""
@@ -177,6 +182,8 @@ def decide(request: PolicyRequest, *, checks: Iterable[Check] = (), agent: dict 
 def _actor_ok(actor) -> bool:
     if actor in ("user", "trinity"):
         return True
+    if isinstance(actor, str) and actor.startswith("module:"):
+        return bool(_MODULE_ACTOR_RE.match(actor)) and len(actor) <= len("module:") + 96
     return isinstance(actor, str) and actor.startswith("agent:") and len(actor) > len("agent:")
 
 
@@ -194,6 +201,8 @@ def _decide(request, checks: tuple, agent: dict | None, allowed_providers: tuple
     if ACTION_LEVELS.get(request.action, request.level) != request.level:
         return PolicyDecision(DENY, f"Aktion {request.action} braucht die Stufe "
                               f"'{LEVEL_LABELS[ACTION_LEVELS[request.action]]}'.", "engine.level_mismatch")
+    if request.actor.startswith("module:") and request.action not in ACTION_LEVELS:
+        return PolicyDecision(DENY, "Ein Modul darf nur bekannte Aktionen anfragen.", "module.unknown_action")
     if request.level in USER_ONLY_LEVELS and request.actor != "user":
         return PolicyDecision(DENY, f"{LEVEL_LABELS[request.level]} darf nur der Nutzer selbst.", "actor.user_only")
     if CONTEXT_RULES[request.context_id][request.level] == DENY and not (
