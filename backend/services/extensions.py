@@ -107,6 +107,13 @@ SKILL_SYSTEM_PROMPT = ("Du bist Trinity. Antworte kurz, direkt und auf Deutsch i
 SKILL_UNAVAILABLE = "Die Erweiterung „{name}“ konnte gerade nicht antworten — das lokale Modell ist nicht erreichbar."
 
 
+def prompt_label(ext) -> str:
+    """Name für den Systemprompt: eine Zeile, höchstens 60 Zeichen, ohne Anweisungen — sonst die ID.
+    Der Name ist freier Text aus dem Manifest (v1 erlaubt Zeilenumbrüche)."""
+    name = " ".join(_CONTROL_RE.sub("", ext.name).split())[:60].strip(" „“\"[]")
+    return name if name and not prompt_guard.asks_for_system_prompt(name) else ext.id
+
+
 @dataclass
 class Extension:
     id: str
@@ -791,7 +798,7 @@ class ExtensionManager:
 
         def part(ext: Extension, text: str) -> None:
             who = "mitgeliefert" if ext.source == "bundled" else "vom Nutzer aktiviert"
-            parts.append(f"[PROFIL — Erweiterung „{ext.name}“, {who}]\n{text}")
+            parts.append(f"[PROFIL — Erweiterung „{prompt_label(ext)}“, {who}]\n{text}")
 
         main = self._held(state, "personality.expression.profile")
         if main and main[1].data.get("style_lines"):
