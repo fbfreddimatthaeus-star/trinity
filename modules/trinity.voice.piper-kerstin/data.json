@@ -1,0 +1,6 @@
+{
+  "engine": "piper",
+  "language": "de",
+  "voice": "de_DE-kerstin-low",
+  "format": "onnx"
+}

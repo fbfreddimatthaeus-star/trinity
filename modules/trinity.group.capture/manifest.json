@@ -1,0 +1,33 @@
+{
+  "manifestVersion": 2,
+  "id": "trinity.group.capture",
+  "publisher": "trinity",
+  "name": "Capture & Suche",
+  "description": "Schnellerfassung und vereinheitlichte Suche als gebündeltes Funktionsmodul (ADR 0009).",
+  "version": "1.0.0",
+  "kind": "functional",
+  "source": "bundled",
+  "extensionApi": "^1.0.0",
+  "contributes": [
+    {
+      "id": "trinity.group.capture.cap",
+      "point": "capability.register@1",
+      "mode": "additive",
+      "payload": "part_0.json"
+    },
+    {
+      "id": "trinity.group.capture.cmd",
+      "point": "command.register@1",
+      "mode": "additive",
+      "payload": "part_1.json"
+    }
+  ],
+  "permissions": [],
+  "activation": {
+    "setting": "capture.enabled"
+  },
+  "files": {
+    "part_0.json": "e1ae992f338524660decd5ec856826ce2306c2fcd2ae31cb5545359f5ab1e111",
+    "part_1.json": "e1d1d1747e657879575d3ccaf4ede0bee26545d3c059d62432d3f0e32fcede70"
+  }
+}

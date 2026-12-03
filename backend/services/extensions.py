@@ -170,6 +170,7 @@ class Extension:
     source: str = "local"             # local | bundled | catalog — vom Ort bestimmt, nie vom Manifest
     contributions: list = field(default_factory=list)   # extension_points.Contribution
     trust: str = ""                   # gebündelt: signed | unsigned (Entwicklung) — setzt nur scan_bundled()
+    activation_setting: str = ""      # ADR 0009 §2: gebündeltes Funktionsmodul -> settings-Schalter
 
     @property
     def manifest_version(self) -> int:
@@ -590,8 +591,12 @@ def _load_v2(ext: Extension, folder: Path, manifest: dict) -> Extension:
         _text_field(manifest, key, errors, ext.source == "catalog" and key in CATALOG_REQUIRED)
     kind = manifest["kind"]
     if kind == "functional":
-        # ADR 0005 §6, Marketplace §3.3: Code läuft nie im Backend-Prozess — nur aus dem signierten Katalog, nur im Host
-        if ext.source != "catalog":
+        # ADR 0005 §6, Marketplace §3.3, ADR 0009 §1: Katalog-Code-Module laufen nur im Extension Host;
+        # gebündelte Funktionsmodule (source == "bundled", ohne entry) beschreiben bestehende Backend-Gruppen.
+        if ext.source == "bundled":
+            if "entry" in manifest:
+                errors.append("Gebündelte Funktionsmodule haben kein „entry“ (ADR 0009)")
+        elif ext.source != "catalog":
             errors.append("Code-Module (kind functional) kommen nur aus dem signierten Katalog und laufen im "
                           "Extension Host")
     elif kind != "declarative":
@@ -655,7 +660,7 @@ def _load_v2(ext: Extension, folder: Path, manifest: dict) -> Extension:
             errors.append(f"Prüfsumme von {rel} passt nicht zum Manifest — Datei wurde verändert")
         else:
             checked[rel] = data
-    if kind == "functional":
+    if kind == "functional" and ext.source != "bundled":
         entry = manifest.get("entry")
         if not isinstance(entry, str) or "/" in entry or not entry.endswith(".py") or entry not in files:
             errors.append("„entry“ muss die .py-Datei auf oberster Ebene sein, mit der der Extension Host das Modul "
@@ -725,7 +730,15 @@ def _load_v2(ext: Extension, folder: Path, manifest: dict) -> Extension:
             errors.append(f"nicht benötigte Berechtigungen (Least Privilege): {label(declared - needed)}")
 
     activation = manifest["activation"]
-    if activation not in ACTIVATIONS:
+    if (isinstance(activation, dict) and set(activation) == {"setting"}
+            and ext.source == "bundled" and kind == "functional"):
+        setting_key = activation["setting"]
+        if not isinstance(setting_key, str) or not re.fullmatch(
+                r"[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*){1,3}", setting_key):
+            errors.append("„activation.setting“ muss ein gültiger Einstellungsschlüssel sein (z. B. capture.enabled)")
+        else:
+            ext.activation_setting = setting_key
+    elif activation not in ACTIVATIONS:
         errors.append(f"„activation“ muss {' oder '.join(ACTIVATIONS)} sein")
     elif activation == "on-install" and (declared or any(
             points.POINTS[c.point].mode != points.ADDITIVE for c in ext.contributions)):
@@ -1117,10 +1130,26 @@ class ExtensionManager:
             return {}
         return {k: v for k, v in slots.items() if isinstance(k, str) and isinstance(v, str)}
 
-    def _bundled_off(self) -> frozenset[str]:
-        """`extensions.bundled_off`: gebündelte Module, die der Nutzer abgeschaltet hat (sonst wirken sie)."""
+    def _bundled_off(self, extensions=None) -> frozenset[str]:
+        """`extensions.bundled_off` plus gebündelte Funktionsmodule mit `activation.setting != True` (ADR 0009 §2)."""
         off = config.get(self.settings, "extensions.bundled_off", [])
-        return frozenset(x for x in off if isinstance(x, str)) if isinstance(off, list) else frozenset()
+        result = {x for x in off if isinstance(x, str)} if isinstance(off, list) else set()
+        if extensions is not None:
+            for ext in extensions:
+                if ext.source == "bundled" and ext.activation_setting:
+                    if config.get(self.settings, ext.activation_setting, False) is not True:
+                        result.add(ext.id)
+        return frozenset(result)
+
+    def _sync_activation_setting(self, ext: Extension, enabled: bool) -> None:
+        """Schreibt den zugehörigen settings.json-Schalter für ein gebündeltes Funktionsmodul (ADR 0009 §2)."""
+        if not ext.activation_setting:
+            return
+        parts = ext.activation_setting.split(".")
+        patch: dict = {parts[-1]: bool(enabled)}
+        for key in reversed(parts[:-1]):
+            patch = {key: patch}
+        config.update_settings(patch)
 
     def scan(self) -> list[Extension]:
         try:
@@ -1147,7 +1176,7 @@ class ExtensionManager:
         ruhen („off“) — nie „braucht Entscheidung“. Ruhend heißt hier nicht abgeschaltet: `bundled_off` bleibt."""
         extensions = self.scan() if extensions is None else extensions
         slots = dict(self._slots() if slots is None else slots)
-        off = frozenset(self._bundled_off() if bundled_off is None else bundled_off)
+        off = frozenset(self._bundled_off(extensions) if bundled_off is None else bundled_off)
         themes = {e.id for e in extensions if e.source == "bundled" and e.valid and e.id in _THEME_IDS}
         choice = slots.get(THEME_KEY)
         if choice not in themes:
@@ -1386,7 +1415,7 @@ class ExtensionManager:
         „Stattdessen verwenden“ aktiviert wird."""
         given = self.scan() if extensions is None else extensions
         extensions = [e for e in given if e.id != ext.id] + [ext]
-        approved, slots, off = self._approved(), self._slots(), self._bundled_off()
+        approved, slots, off = self._approved(), self._slots(), self._bundled_off(extensions)
         before = self._live_ids(self.plan(given, approved, slots, off))   # wie es jetzt ist, mit dem alten Stand
         approved[ext.id] = ext.fingerprint       # gebündelt zählt statt der Freigabe nur bundled_off
         off = off - {ext.id}
@@ -1439,6 +1468,7 @@ class ExtensionManager:
             self._prune_previous(ext.id)
             _audit("module.update", ext.id, f"{plan['replaced'].version} -> {ext.version}")
         _audit("module.activate", ext.id, f"{ext.version}; Rechte: {', '.join(grant['permissions']) or 'keine'}")
+        self._sync_activation_setting(ext, True)
         message = f"„{ext.name}“ ist aktiv."
         if swapped is not None:
             message += f" Version {plan['replaced'].version} liegt als Vorversion bereit."
@@ -1501,7 +1531,7 @@ class ExtensionManager:
         elif fingerprint != ext.fingerprint:
             # freigegeben wird genau der Stand, den der Nutzer gesehen hat
             return f"„{ext.name}“ hat sich seit der Anzeige geändert — bitte die Details neu ansehen.", {}
-        approved, slots, off = self._approved(), self._slots(), self._bundled_off()
+        approved, slots, off = self._approved(), self._slots(), self._bundled_off(extensions)
         before = self._live_ids(self.plan(extensions, approved, slots, off))
         if replaced is not None:
             extensions = [ext if e.id == ext.id else e for e in extensions]
@@ -1540,8 +1570,9 @@ class ExtensionManager:
 
     def deactivate(self, ext_id: str) -> tuple[bool, str]:
         extensions = self.scan()
-        bundled = any(e.id == ext_id and e.source == "bundled" for e in extensions)
-        approved, off = self._approved(), self._bundled_off()
+        ext_obj = next((e for e in extensions if e.id == ext_id), None)
+        bundled = bool(ext_obj and ext_obj.source == "bundled")
+        approved, off = self._approved(), self._bundled_off(extensions)
         if (ext_id in off) if bundled else (ext_id not in approved):
             return True, "Die Erweiterung war schon aus."
         slots = self._slots()
@@ -1556,6 +1587,8 @@ class ExtensionManager:
                                  off if bundled else None):
             return False, "Konnte die Änderung nicht speichern (settings.json)."
         _audit("module.deactivate", ext_id)
+        if ext_obj is not None:
+            self._sync_activation_setting(ext_obj, False)
         note = f" Ohne sie ruhen auch: {', '.join(dependents)}." if dependents else ""
         back = sorted(e.name for e in extensions
                       if e.id in self._live_ids(self.plan(extensions)) - before - {ext_id})

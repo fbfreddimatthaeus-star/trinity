@@ -1,0 +1,4 @@
+{
+  "event": "trinity.daycycle.tick",
+  "description": "Reagiert auf Tageszyklus-Ticks für Briefings"
+}

@@ -1,0 +1,7 @@
+{
+  "label": "Proaktive Hinweise",
+  "description": "Geplante Briefings, Erinnerungen und Themenmeldungen.",
+  "permissions": [
+    "notify.user"
+  ]
+}

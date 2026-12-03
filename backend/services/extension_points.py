@@ -417,6 +417,41 @@ def _skill(data, where, errors):
     return clean, needed, tuple(f"chat.skill.keyword:{k}" for k in clean["keywords"])
 
 
+def _command(data, where, errors):
+    if not _fields(data, where, ("command", "label"), ("description",), errors):
+        return None
+    cmd = data["command"]
+    if not isinstance(cmd, str) or not CONTRIB_ID_RE.match(cmd):
+        errors.append(f"{where}: „command“ muss eine gültige ID sein")
+        return None
+    label = _text(data["label"], where, "label", errors, 80)
+    if label is None:
+        return None
+    clean = {"command": cmd, "label": label}
+    if "description" in data:
+        desc = _text(data["description"], where, "description", errors, 200)
+        if desc is None:
+            return None
+        clean["description"] = desc
+    return clean, set(), (f"command:{cmd}",)
+
+
+def _event(data, where, errors):
+    if not _fields(data, where, ("event",), ("description",), errors):
+        return None
+    ev = data["event"]
+    if not isinstance(ev, str) or not CONTRIB_ID_RE.match(ev):
+        errors.append(f"{where}: „event“ muss eine gültige ID sein")
+        return None
+    clean = {"event": ev}
+    if "description" in data:
+        desc = _text(data["description"], where, "description", errors, 200)
+        if desc is None:
+            return None
+        clean["description"] = desc
+    return clean, set(), (f"event:{ev}",)
+
+
 _POINTS = (
     Point("ui.theme.global@1", EXCLUSIVE, "Farben", _theme_global),
     Point("ui.theme.tokens@1", COMPOSABLE, "Farben einer Ansicht", _theme_tokens),
@@ -432,6 +467,8 @@ _POINTS = (
     Point("workflow.template@1", ADDITIVE, "Workflow-Vorlage", _template),
     Point("knowledge.source@1", ADDITIVE, "Wissensquelle", _knowledge),
     Point("chat.skill@1", ADDITIVE, "Skill", _skill),
+    Point("command.register@1", ADDITIVE, "Befehl", _command),
+    Point("event.subscribe@1", ADDITIVE, "Ereignis", _event),
 )
 POINTS = {p.id: p for p in _POINTS}
 
@@ -452,7 +489,8 @@ def slot_label(key: str) -> str:
         return SLOT_LABELS[key]
     kind, _, value = key.partition(":")
     names = {"hotkey": "Hotkey", "wakeword": "Wake-Word", "trigger": "Auslöser", "chat.skill.keyword": "Stichwort",
-             "ui.theme.tokens": "Farb-Token", "id": "Beitrag", "conflict": "Konflikt"}
+             "ui.theme.tokens": "Farb-Token", "command": "Befehl", "event": "Ereignis", "id": "Beitrag",
+             "conflict": "Konflikt"}
     return f"{names.get(kind, kind)} {value}".strip()
 
 

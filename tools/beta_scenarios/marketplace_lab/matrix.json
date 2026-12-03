@@ -18,8 +18,9 @@
       "backend/tests/test_marketplace_lab.py::test_install_order_never_changes_the_result"]},
     {"fall": "doppelte Modul-, Command-, View-, Event-, Capability-ID", "status": "abgedeckt", "tests": [
       "backend/tests/test_module_resolver.py::test_duplicate_and_invalid",
-      "backend/tests/test_module_manager.py::test_payload_id_must_match_the_contribution"],
-      "rest": "Schritt 11", "hinweis": "Commands und Events gibt es erst mit den Funktionsmodulen"},
+      "backend/tests/test_module_manager.py::test_payload_id_must_match_the_contribution",
+      "backend/tests/test_bundled_functional_modules.py::test_duplicate_command_and_event_ids_are_rejected"],
+      "hinweis": "inkl. command.register@1 und event.subscribe@1 (Schritt 11)"},
     {"fall": "zwei Module auf exklusivem Slot", "status": "abgedeckt", "tests": [
       "backend/tests/test_module_resolver.py::test_collision_without_choice_needs_decision",
       "backend/tests/test_module_resolver.py::test_slot_choice_blocks_the_other_with_reason",
@@ -62,7 +63,8 @@
     {"fall": "Modulansicht mit Laden, leer, Fehler, offline", "status": "abgedeckt",
       "tests": ["backend/tests/test_marketplace_ws.py::test_marketplace_get_states_none_ok_blocked_offline"],
       "electron": ["electron/test/marketplace-ui.test.js"]},
-    {"fall": "Provider fällt aus, Hardware fehlt", "status": "folgt", "schritt": "Schritt 11"},
+    {"fall": "Provider fällt aus, Hardware fehlt", "status": "abgedeckt", "tests": [
+      "backend/tests/test_bundled_functional_modules.py::test_provider_failure_and_missing_hardware_degrade_gracefully"]},
     {"fall": "Budget für CPU, RAM, Startzeit", "status": "abgedeckt", "tests": [
       "backend/tests/test_module_host.py::test_a_module_runs_in_a_job_with_limits_read_back",
       "backend/tests/test_module_host.py::test_memory_is_capped",
@@ -88,8 +90,9 @@
       "backend/tests/test_extensions.py::test_missing_folder_and_broken_manifest_never_raise"]},
     {"fall": "alle Module aus", "status": "abgedeckt", "tests": [
       "backend/tests/test_extensions.py::test_master_switch_disables_everything",
-      "backend/tests/test_bundled_themes.py::test_modules_off_means_fallback_theme"],
-      "rest": "Schritt 11", "hinweis": "Core antwortet ohne Funktionsmodule erst nach deren Überführung"}
+      "backend/tests/test_bundled_themes.py::test_modules_off_means_fallback_theme",
+      "backend/tests/test_bundled_functional_modules.py::test_bundled_functional_modules_follow_settings_and_core_answers_when_all_off"],
+      "hinweis": "gebündelte Funktionsmodule folgen settings.json; Core antwortet bei allen Modulen aus (Schritt 11)"}
   ],
   "11.3": [
     {"fall": "Datei außerhalb des Scopes", "status": "abgedeckt", "tests": [

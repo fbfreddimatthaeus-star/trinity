@@ -1,0 +1,6 @@
+{
+  "engine": "kokoro",
+  "language": "en",
+  "voice": "af_heart",
+  "format": "onnx"
+}

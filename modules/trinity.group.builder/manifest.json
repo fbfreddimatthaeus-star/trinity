@@ -1,0 +1,26 @@
+{
+  "manifestVersion": 2,
+  "id": "trinity.group.builder",
+  "publisher": "trinity",
+  "name": "Builder & Studio",
+  "description": "Werkbank, Projektionen, Skizzen und Bildgenerierung als gebündeltes Funktionsmodul (ADR 0009).",
+  "version": "1.0.0",
+  "kind": "functional",
+  "source": "bundled",
+  "extensionApi": "^1.0.0",
+  "contributes": [
+    {
+      "id": "trinity.group.builder.cap",
+      "point": "capability.register@1",
+      "mode": "additive",
+      "payload": "data.json"
+    }
+  ],
+  "permissions": [],
+  "activation": {
+    "setting": "builder.enabled"
+  },
+  "files": {
+    "data.json": "22b83c7c1f7030f64dfec134da1e4d27f7ba7889d47327c844627b9e9ee9839e"
+  }
+}

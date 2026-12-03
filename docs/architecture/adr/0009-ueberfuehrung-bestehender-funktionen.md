@@ -1,6 +1,6 @@
 # ADR 0009: Überführung bestehender Funktionen in Module
 
-- **Status:** GEPLANT, entschieden 2026-11-28 (Marketplace, Schritt 2). Der Bau folgt in Schritt 11. Weicht der Bau ab, wird dieses ADR im selben Commit nachgezogen.
+- **Status:** IMPLEMENTIERT (2026-12-03, Schritt 11 — gebündelte Funktionsmodule unter `modules/`, `activation.setting`, `command.register@1` / `event.subscribe@1`, Voice-Provider-Registry in `tts_service.py`).
 - **Zieldatei:** v7.2 §2.1, §3.2, §3.4. Marketplace-Plan v1.1 §3.3, §15.10.
 - **Entscheidungen:** Nutzer-Entscheidungen vom 2026-11-28. Zuordnung jeder Funktion in `docs/architecture/v7-abgleich.md`.
 

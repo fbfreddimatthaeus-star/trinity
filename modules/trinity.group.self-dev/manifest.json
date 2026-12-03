@@ -1,0 +1,26 @@
+{
+  "manifestVersion": 2,
+  "id": "trinity.group.self-dev",
+  "publisher": "trinity",
+  "name": "Selbstentwicklung",
+  "description": "Kontrollierte Codebase-Analyse und Änderungsvorschläge als gebündeltes Funktionsmodul (ADR 0009).",
+  "version": "1.0.0",
+  "kind": "functional",
+  "source": "bundled",
+  "extensionApi": "^1.0.0",
+  "contributes": [
+    {
+      "id": "trinity.group.self-dev.cap",
+      "point": "capability.register@1",
+      "mode": "additive",
+      "payload": "data.json"
+    }
+  ],
+  "permissions": [],
+  "activation": {
+    "setting": "self_dev.enabled"
+  },
+  "files": {
+    "data.json": "ec635a1ddd7f63a039de1c295786cfb1c8f7ef847d406f442fe86e72f1d4d086"
+  }
+}

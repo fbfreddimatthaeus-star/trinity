@@ -1,0 +1,6 @@
+{
+  "engine": "xtts",
+  "language": "de",
+  "voice": "xtts_default",
+  "format": "pth"
+}

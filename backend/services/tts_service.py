@@ -299,6 +299,24 @@ class TTSService:
                 self._pronunciation_map.items(), key=lambda kv: -len(kv[0])
             )
         ]
+        # ADR 0009 §3: Voice-Provider-Registry; pyttsx3 bleibt fester Core-Rückfall.
+        self._voice_providers = {
+            "piper": lambda t, ie: self._speak_piper(t, ie),
+            "kokoro": lambda t, ie: self._speak_kokoro(t, ie),
+            "xtts": lambda t, ie: self._speak_xtts(t, ie),
+            "pyttsx3": lambda t, ie: self._speak_pyttsx3(t, ie),
+        }
+
+    def register_voice_provider(self, name: str, fn) -> None:
+        """Registriert einen Stimmen-Provider (`interaction.voice.provider`); Core-Fallback `pyttsx3` bleibt fix."""
+        key = str(name or "").strip().lower()
+        if not key or key == "pyttsx3" or not callable(fn):
+            return
+        self._voice_providers[key] = fn
+
+    def voice_providers(self) -> tuple[str, ...]:
+        """Namen aller registrierten Stimmen-Provider (inkl. Core-Fallback `pyttsx3`)."""
+        return tuple(self._voice_providers.keys())
 
     def apply_voice(self, tts: dict) -> None:
         """Anhang D.7: Stimme, Tempo, Tonhöhe — beim Start aus settings.json und live für „Probe sprechen“.
@@ -739,42 +757,20 @@ class TTSService:
                 logger.info("Keine Stimme für %s geladen — Antwort nur als Text", reply_language)
                 return True
         text = self._apply_pronunciation_map(text)
-
-        if (engine or self.engine) == "piper":
-            try:
-                return self._speak_piper(text, interrupt_event)
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("Piper-Wiedergabe fehlgeschlagen (%s) — Rückfall Windows-Stimme", exc)
-            try:
-                return self._speak_pyttsx3(text, interrupt_event)
-            except Exception as exc:  # noqa: BLE001
-                logger.error("Auch pyttsx3-Rückfall fehlgeschlagen — Trinity bleibt stumm: %s", exc)
-                return False
-
-        if (engine or self.engine) == "kokoro":
-            try:
-                return self._speak_kokoro(text, interrupt_event)
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("kokoro-Wiedergabe fehlgeschlagen (%s) — Fallback pyttsx3", exc)
-            try:
-                return self._speak_pyttsx3(text, interrupt_event)
-            except Exception as exc:  # noqa: BLE001
-                logger.error("Auch pyttsx3-Fallback fehlgeschlagen — Trinity bleibt stumm: %s", exc)
-                return False
-
-        if (engine or self.engine) == "pyttsx3":
-            # Bewusst gewählter Testmodus (tts.engine in settings.json) —
-            # XTTS wird gar nicht erst versucht, kein Kaltstart-Laden.
+        selected = str(engine or self.engine or "xtts").strip().lower()
+        if selected == "pyttsx3":
+            # Bewusst gewählter Testmodus (tts.engine in settings.json) — kein Kaltstart-Laden.
             try:
                 return self._speak_pyttsx3(text, interrupt_event)
             except Exception as exc:  # noqa: BLE001
                 logger.error("pyttsx3 (tts.engine=pyttsx3) fehlgeschlagen — Trinity bleibt stumm: %s", exc)
                 return False
 
+        provider = self._voice_providers.get(selected) or (lambda t, ie: self._speak_xtts(t, ie))
         try:
-            return self._speak_xtts(text, interrupt_event)
+            return provider(text, interrupt_event)
         except Exception as exc:  # noqa: BLE001
-            logger.warning("XTTS-Wiedergabe fehlgeschlagen (%s) — Fallback pyttsx3", exc)
+            logger.warning("%s-Wiedergabe fehlgeschlagen (%s) — Fallback pyttsx3", selected, exc)
 
         try:
             return self._speak_pyttsx3(text, interrupt_event)

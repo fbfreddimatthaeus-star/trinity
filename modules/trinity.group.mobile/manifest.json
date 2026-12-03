@@ -1,0 +1,26 @@
+{
+  "manifestVersion": 2,
+  "id": "trinity.group.mobile",
+  "publisher": "trinity",
+  "name": "Mobile & Geräte",
+  "description": "Trinity Connect und Web-Dashboard als gebündeltes Funktionsmodul (ADR 0009).",
+  "version": "1.0.0",
+  "kind": "functional",
+  "source": "bundled",
+  "extensionApi": "^1.0.0",
+  "contributes": [
+    {
+      "id": "trinity.group.mobile.cap",
+      "point": "capability.register@1",
+      "mode": "additive",
+      "payload": "data.json"
+    }
+  ],
+  "permissions": [],
+  "activation": {
+    "setting": "connect.enabled"
+  },
+  "files": {
+    "data.json": "d25d8c28730ed0b610453beb8c19a340085681c0193fb9db91bbe64b9df93882"
+  }
+}

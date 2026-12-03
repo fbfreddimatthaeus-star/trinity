@@ -1,0 +1,23 @@
+{
+  "manifestVersion": 2,
+  "id": "trinity.voice.kokoro",
+  "publisher": "trinity",
+  "name": "Stimme: Kokoro",
+  "description": "Mitgeliefertes Sprachpaket für Kokoro-ONNX.",
+  "version": "1.0.0",
+  "kind": "declarative",
+  "extensionApi": "^1.0.0",
+  "contributes": [
+    {
+      "id": "trinity.voice.kokoro.voice",
+      "point": "interaction.voice.provider@1",
+      "mode": "additive",
+      "payload": "data.json"
+    }
+  ],
+  "permissions": [],
+  "activation": "on-install",
+  "files": {
+    "data.json": "c9a07ae580e301a4bf824c30c7e083142f1462101affb7a3e78479ebad3837db"
+  }
+}

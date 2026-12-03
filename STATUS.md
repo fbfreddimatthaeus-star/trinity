@@ -4,6 +4,19 @@
 >
 > **Seit 2026-11-07 ist diese Datei ein Überblick über den aktuellen Stand** (Nutzer-Anweisung). Die ausführliche Historie vom 07.09. bis 07.11. (4.900 Zeilen, mit allen Messungen und Befunden) steht in Git: `git show 4a3882a:STATUS.md`. Neue Einträge kommen kurz unter „Verlauf“: Datum, Änderung, Tests, offen, nächster Schritt. Überholtes fliegt raus, statt sich zu stapeln.
 
+## Stand 2026-12-03, sechzehnter Auftrag (Marketplace Schritt 11 — ADR 0009)
+
+- **Gebündelte Funktionsmodule, Voice-Registry und Fallback-Tests (Schritt 11):** `IMPLEMENTIERT`.
+  - Extension Points (`backend/services/extension_points.py`): `command.register@1` und `event.subscribe@1` (mit eindeutigen exklusiven Schlüsseln `command:<id>` / `event:<id>`) ergänzt.
+  - Module Manager (`backend/services/extensions.py`): gebündelte Funktionsmodule (`kind: "functional"`, `source: "bundled"`, ohne `entry`) und `activation.setting` (Single Source of Truth in `settings.json`, synchronisiert bei `activate`/`deactivate`) umgesetzt.
+  - Gebündelte Manifeste v2 unter `modules/`: `trinity.voice.piper-kerstin`, `trinity.voice.kokoro`, `trinity.voice.xtts`, `trinity.input.wake-word`, `trinity.group.capture`, `trinity.group.proactivity`, `trinity.group.self-dev`, `trinity.group.builder`, `trinity.group.mobile`.
+  - Voice-Provider-Registry (`backend/services/tts_service.py`): `register_voice_provider()` / `voice_providers()` mit festem, nicht abschaltbarem `pyttsx3`-Core-Rückfall.
+  - ADR 0009 (`docs/architecture/adr/0009-ueberfuehrung-bestehender-funktionen.md`) auf `IMPLEMENTIERT` gesetzt; Lab-Matrix (`tools/beta_scenarios/marketplace_lab/matrix.json`) in §11.1 & §11.2 vollständig auf `abgedeckt` aktualisiert.
+- **Verifikation:**
+  - Backend Schritt-11-Suite (`BypassSandbox: true`: `test_bundled_functional_modules.py`, `test_bundled_modules.py`, `test_bundled_themes.py`, `test_module_resolver.py`, `test_extensions.py`, `test_tts_service.py`, `test_marketplace_lab.py`, `test_marketplace_ws.py`): **202/202** bestanden.
+  - Electron (`npm --prefix electron test`): **800/800** bestanden (167 Suites, 0 fehlgeschlagen).
+  - `scan_files.py`: **0 Funde** auf allen 26 geänderten/neuen Schritt-11-Dateien und `STATUS.md`. `config/settings.json` SHA-256 unverändert (`5BFA764218E5D113DFB2815E524D1FCDD16A9E09924517960FFB5B442C0F3DDA`).
+
 ## Stand 2026-12-03, fünfzehnter Auftrag (Katalog-Refresh, Host-Pytest & Marketplace Schritt 10)
 
 - **Phase 1 (Katalog-Refresh & voller Host-Pytest):**

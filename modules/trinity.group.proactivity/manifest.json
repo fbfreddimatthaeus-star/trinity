@@ -1,0 +1,38 @@
+{
+  "manifestVersion": 2,
+  "id": "trinity.group.proactivity",
+  "publisher": "trinity",
+  "name": "Proaktivität & Planung",
+  "description": "Briefing, Erinnerungen und proaktive Hinweise als gebündeltes Funktionsmodul (ADR 0009).",
+  "version": "1.0.0",
+  "kind": "functional",
+  "source": "bundled",
+  "extensionApi": "^1.0.0",
+  "contributes": [
+    {
+      "id": "trinity.group.proactivity.cap",
+      "point": "capability.register@1",
+      "mode": "additive",
+      "payload": "part_0.json"
+    },
+    {
+      "id": "trinity.group.proactivity.event",
+      "point": "event.subscribe@1",
+      "mode": "additive",
+      "payload": "part_1.json"
+    }
+  ],
+  "permissions": [
+    {
+      "id": "notify.user",
+      "purpose": "Proaktive Hinweise und Briefings im HUD anzeigen"
+    }
+  ],
+  "activation": {
+    "setting": "proactive.enabled"
+  },
+  "files": {
+    "part_0.json": "666fb94151524d0ee56c465ee80c0ad6278f1d3217f1daedf7856b576b49e625",
+    "part_1.json": "376b58eadc1770badd7f61e158f7c862751b19f8c7bfe746dca4ad9bf2336a5c"
+  }
+}

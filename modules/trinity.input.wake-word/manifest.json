@@ -1,0 +1,28 @@
+{
+  "manifestVersion": 2,
+  "id": "trinity.input.wake-word",
+  "publisher": "trinity",
+  "name": "Eingabe: Wake-Word",
+  "description": "Mitgeliefertes Wake-Word-Profil für die Core-Sprachaktivierung.",
+  "version": "1.0.0",
+  "kind": "declarative",
+  "extensionApi": "^1.0.0",
+  "contributes": [
+    {
+      "id": "trinity.input.wake-word.trinity",
+      "point": "interaction.input.provider@1",
+      "mode": "additive",
+      "payload": "data.json"
+    }
+  ],
+  "permissions": [
+    {
+      "id": "hardware.microphone",
+      "purpose": "Mikrofon für die Wake-Word-Erkennung abhören"
+    }
+  ],
+  "activation": "user-selected",
+  "files": {
+    "data.json": "3aa2b97896ae3fe30502d099f12d683b6082e01a7bbfcf82d14c568881051c30"
+  }
+}
