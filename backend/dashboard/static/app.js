@@ -419,6 +419,9 @@
       });
       const data = await r.json().catch(() => ({}));
       msg.textContent = data.message || (r.ok ? "Entschieden." : "Nicht entschieden.");
+      if (r.ok && dockBridge && dockBridge.isEmbedded()) {
+        dockBridge.notify(data.message || "Freigabe entschieden.");
+      }
     } catch (err) {
       msg.textContent = "Keine Verbindung — nicht entschieden.";
     }
@@ -504,8 +507,49 @@
       })
       .catch(() => {});
   }
+  // ------------------------------------------------------------------
+  // Trinity Dock Protocol v1.0 (optional, nur im Workspace-Iframe aktiv)
+  // ------------------------------------------------------------------
+  let dockBridge = null;
+  const dockBanner = document.getElementById("dock-banner");
+  const dockContextLabel = document.getElementById("dock-context-label");
+  const dockUserLabel = document.getElementById("dock-user-label");
+
+  function renderDockContext(ctx) {
+    if (!dockBanner || !ctx) return;
+    const parts = [];
+    if (ctx.organization && ctx.organization.name) parts.push(ctx.organization.name);
+    if (ctx.activeContext && ctx.activeContext.label) parts.push(ctx.activeContext.label);
+    if (dockContextLabel) dockContextLabel.textContent = parts.join(" · ") || "Trinity Workspace";
+    if (dockUserLabel) {
+      dockUserLabel.textContent = ctx.user && ctx.user.displayName
+        ? (ctx.user.role ? `${ctx.user.displayName} (${ctx.user.role})` : ctx.user.displayName)
+        : "";
+    }
+    dockBanner.hidden = false;
+  }
+
+  async function initDock() {
+    if (!window.TrinityDock) return;
+    try {
+      const cfg = await fetch("/api/dock/config").then((r) => (r.ok ? r.json() : null));
+      if (!cfg || !cfg.workspace_origin) return;
+      dockBridge = window.TrinityDock.create({
+        expectedOrigin: cfg.workspace_origin,
+        win: window,
+        onContext: renderDockContext,
+      });
+      if (dockBridge.isEmbedded()) {
+        document.body.classList.add("dock-embedded");
+      }
+    } catch (err) {
+      // Standalone bleibt unberührt (Regel 4)
+    }
+  }
+
   connect();
   checkAuth();
+  initDock();
 
   // ------------------------------------------------------------------
   // PWA: Service Worker registrieren (Zieldatei 10.3.11) — bewusst nach

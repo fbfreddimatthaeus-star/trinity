@@ -14,17 +14,15 @@
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
 
-  // Eine Funktion, ein Ort (53.3). Schlüssel: data-panel; mit „#“ die ID von Knöpfen ohne Seiten-Panel.
+  // Eine Funktion, ein Ort (53.3, Zieldatei v7.2 §7: 7 Hauptbereiche). Schlüssel: data-panel; mit „#“ die ID von Knöpfen ohne Seiten-Panel.
   const AREAS = [
     { label: "Start", items: ["notices", "#nav2-inbox-btn"] },
     { label: "Assistent", items: ["#nav2-chat-btn"] },
-    { label: "Arbeitsbereich", items: ["goals", "learning"] },
+    { label: "Arbeitsbereich", items: ["goals", "learning", "#workspace-btn"] },
     { label: "Wissen", items: ["memory", "timeline", "graph", "sleep"] },
-    { label: "Agenten", items: ["agents", "skills", "traces", "ops"] },
-    { label: "Automationen", items: ["workflows"] },
-    { label: "Builder", items: ["#workspace-btn"] },
-    { label: "System", items: ["models", "connect", "privacy", "settings", "identity", "languages", "junior",
-      "extensions", "discover", "health"] },
+    { label: "Agenten & Automationen", items: ["agents", "skills", "traces", "ops", "workflows"] },
+    { label: "Marketplace", items: ["extensions", "discover"] },
+    { label: "System", items: ["models", "connect", "privacy", "settings", "identity", "languages", "junior", "health"] },
   ];
   // Zieldatei 58: nicht in 1.0. Der Code bleibt, die neue Navigation führt nicht hin.
   const DEFERRED = ["wallet"];
@@ -40,15 +38,28 @@
     if (!panel || !rail || panel.classList.contains("nav-v2")) return false;
     const groups = [...rail.querySelectorAll(".rail-scroll > .rail-group")];
     const navs = [...rail.querySelectorAll(".rail-scroll > .rail-nav")];
-    if (groups.length !== AREAS.length || navs.length !== AREAS.length) return false;   // Markup passt nicht: alte Leiste bleiben lassen
+    if (groups.length < AREAS.length || navs.length < AREAS.length || groups.length !== navs.length) return false;
 
     // erst alle Knöpfe suchen, dann einsortieren; appendChild verschiebt und setzt die Reihenfolge der Liste
     const placed = AREAS.map((area) => area.items.map((key) => find(rail, key)));
     AREAS.forEach((area, i) => {
+      groups[i].hidden = false;
       groups[i].textContent = area.label;
+      navs[i].hidden = false;
       navs[i].setAttribute("aria-label", area.label);
       for (const button of placed[i]) if (button) navs[i].appendChild(button);
     });
+    for (let i = AREAS.length; i < groups.length; i++) {
+      groups[i].hidden = true;
+      groups[i].textContent = "";
+      navs[i].hidden = true;
+    }
+    const extBtn = find(rail, "extensions");
+    if (extBtn) {
+      const extLabel = extBtn.querySelector?.(".rail-label");
+      if (extLabel) extLabel.textContent = "Marketplace";
+      extBtn.setAttribute("title", "Marketplace");
+    }
     for (const key of DEFERRED) {
       const button = find(rail, key);
       if (button) button.hidden = true;

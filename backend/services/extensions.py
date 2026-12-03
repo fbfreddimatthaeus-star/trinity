@@ -75,7 +75,7 @@ MODULE_INDEX_SIG = "index.json.sig"      # Ed25519 über die rohen Bytes von ind
 # Themes (Schritt 5): `appearance.preset` wählt eines der mitgelieferten Theme-Module, die anderen ruhen; das
 # aufgelöste Theme steht für Fenster, die nur settings.json lesen (Electron), in `appearance.theme`
 THEME_KEY = "ui.theme.global"
-BUNDLED_THEMES = {"titanium": "trinity.theme.titanium-copper", "nocturne": "trinity.theme.nocturne",
+BUNDLED_THEMES = {"titanium": "trinity.theme.titanium-copper",
                   "graphit": "trinity.theme.graphit", "nacht": "trinity.theme.nacht", "glut": "trinity.theme.glut"}
 DEFAULT_PRESET = "titanium"              # Neuinstallationen; bestehende behalten ihr Aussehen (Startmigration)
 _THEME_IDS = frozenset(BUNDLED_THEMES.values())
@@ -1245,17 +1245,16 @@ class ExtensionManager:
         self.sync_theme()
 
     def startup_theme(self) -> bool:
-        """Beim Start: eine bestehende Installation (Einrichtung fertig, nie ein Aussehen gewählt) behält Nocturne,
-        den Standard vor Schritt 5a — einmalig festgeschrieben. Dann `appearance.theme` abgleichen; das schreibt nur
-        bei Änderung (erster Start, Update eines mitgelieferten Themes). True = settings.json geschrieben."""
+        """Beim Start: falls noch das entfernte Preset „nocturne“ eingetragen ist, einmalig auf Titanium Copper
+        umstellen. Dann `appearance.theme` abgleichen; das schreibt nur bei Änderung (erster Start, Update eines
+        mitgelieferten Themes). True = settings.json geschrieben."""
         wrote = False
-        if (config.get(self.settings, "setup.completed") is True
-                and not isinstance(config.get(self.settings, "appearance.preset"), str)):
-            wrote = bool(config.update_settings({"appearance": {"preset": "nocturne"}}))
+        if config.get(self.settings, "appearance.preset") == "nocturne":
+            wrote = bool(config.update_settings({"appearance": {"preset": DEFAULT_PRESET}}))
             if wrote:
                 if not isinstance(self.settings.get("appearance"), dict):
                     self.settings["appearance"] = {}
-                self.settings["appearance"]["preset"] = "nocturne"
+                self.settings["appearance"]["preset"] = DEFAULT_PRESET
         return self.sync_theme() or wrote
 
     def layout(self, state=None) -> dict:
@@ -2070,10 +2069,14 @@ class ExtensionManager:
                       else SOURCES.get(ext.source, ext.source))
             items.append({
                 "id": ext.id, "name": ext.name, "version": str(m.get("version") or ""),
+                "kind": str(m.get("kind") or ("declarative" if ext.manifest_version == 2 else "v1")),
                 "type": ext.type, "type_label": TYPE_LABELS.get(ext.type, ext.type or "?"),
                 "origin": origin, "source": ext.source, "publisher": ext.publisher,
+                "license": str(m.get("license") or ""),
                 "manifest_version": ext.manifest_version,
                 "bundled": ext.source == "bundled", "unsigned": ext.trust == "unsigned",
+                "runnable": bool(config.get(self.settings, "extensions.code_modules", False) is True
+                                 and not isinstance(self.runnable(ext.id), str)),
                 "description": str(m.get("description") or ""),
                 "permissions": self._permission_items(ext),
                 "data_access": [], "network": [],
@@ -2098,3 +2101,71 @@ class ExtensionManager:
                 "packages": self.packages() if self.enabled else [],
                 "theme_vars": self.theme_vars(state) if self.enabled else {},
                 "layout": self.layout(state) if self.enabled else {}, "folder": str(EXTENSIONS_DIR)}
+
+    def catalog_info(self, refresh_result: dict | None = None) -> dict:
+        """Marketplace Schritt 10: Katalogstand für das UI — Status (off/none/empty/offline/blocked/ok),
+        geprüfte Einträge für den aktiven Kanal und Abgleich mit bereits installierten Modulen."""
+        channel = self.channel()
+        code_modules = bool(config.get(self.settings, "extensions.code_modules", False) is True)
+        if not self.enabled:
+            return {"enabled": False, "channel": channel, "code_modules_enabled": code_modules,
+                    "sources_configured": False, "status": "off",
+                    "message": "Erweiterungen sind abgeschaltet (Settings → Erweiterungen).",
+                    "verified_at": None, "notices": [], "entries": []}
+        client = self.catalog()
+        sources_configured = len(client.sources) > 0
+        state = client.state()
+        blocked = state.get("blocked") if isinstance(state.get("blocked"), dict) else None
+        verified_at = state.get("verified_at")
+        if isinstance(refresh_result, dict) and refresh_result.get("status"):
+            status = str(refresh_result["status"])
+            message = str(refresh_result.get("text") or "")
+        elif not sources_configured:
+            status = "none"
+            message = "Kein Katalog eingerichtet (marketplace.sources)."
+        elif blocked:
+            status = "blocked"
+            message = str(blocked.get("text") or "Katalog gesperrt.")
+        elif verified_at:
+            status = "ok"
+            message = ""
+        else:
+            status = "empty"
+            message = "Katalog noch nicht abgerufen — auf „Aktualisieren“ klicken."
+
+        installed_map = {e["id"]: e for e in self.info()["items"]}
+        entries = []
+        for raw in (self.catalog_entries() if sources_configured else []):
+            eid = str(raw.get("id") or "")
+            ver = str(raw.get("version") or "")
+            inst = installed_map.get(eid)
+            inst_ver = inst["version"] if inst else None
+            update_avail = bool(inst_ver and ver and module_resolver.parse_version(ver) > module_resolver.parse_version(inst_ver))
+            same_ver = bool(inst_ver and ver and inst_ver == ver)
+            entries.append({
+                "id": eid,
+                "name": str(raw.get("name") or eid),
+                "version": ver,
+                "publisher": str(raw.get("publisher") or ""),
+                "channel": str(raw.get("channel") or channel),
+                "length": int(raw.get("length") or 0),
+                "sha256": str(raw.get("sha256") or ""),
+                "kind": str(raw.get("kind") or ""),
+                "description": str(raw.get("description") or ""),
+                "license": str(raw.get("license") or ""),
+                "installed_version": inst_ver,
+                "installed_status": inst["status"] if inst else None,
+                "update_available": update_avail,
+                "can_install": status not in ("blocked", "offline", "off", "none") and not same_ver,
+            })
+        return {
+            "enabled": True,
+            "channel": channel,
+            "code_modules_enabled": code_modules,
+            "sources_configured": sources_configured,
+            "status": status,
+            "message": message,
+            "verified_at": verified_at,
+            "notices": list(state.get("notices") or []),
+            "entries": entries,
+        }

@@ -249,6 +249,27 @@ def modules(bundled: dict, now: datetime) -> dict:
     return item("modules", label, OK, _iso(now), "Keine mitgelieferten Module")
 
 
+def dock(status: dict, now: datetime) -> dict:
+    """Trinity Dock Protocol v1.0: Verbindungszustand zu Trinity Workspace (nur aktiv wenn konfiguriert)."""
+    label = "Trinity Workspace (Dock)"
+    if not status.get("enabled"):
+        return item("dock", label, INFO, _iso(now), "nicht aktiviert")
+    if status.get("halted"):
+        return item("dock", label, INFO, _iso(now), "pausiert (Not-Aus)")
+    state = status.get("state")
+    if not status.get("paired"):
+        cause = status.get("last_error") or "Es liegt noch kein Dock-Token vor."
+        return item("dock", label, WARNING, _iso(now), "nicht gekoppelt", cause,
+                    "Events und Workspace-Kontext.", "TRINITY_DOCK_PAIRING_CODE oder TRINITY_DOCK_TOKEN prüfen.")
+    if state == "degraded" or status.get("last_error"):
+        return item("dock", label, WARNING, status.get("last_heartbeat_at") or _iso(now),
+                    "eingeschränkt (degraded)", status.get("last_error") or "Heartbeat fehlgeschlagen.",
+                    "Workspace-Sync und Inbox-Events.", "Erreichbarkeit von TRINITY_WORKSPACE_URL prüfen.")
+    org = status.get("organization_name")
+    val = f"verbunden · {org}" if org else "verbunden"
+    return item("dock", label, OK, status.get("last_heartbeat_at") or _iso(now), val)
+
+
 def report(items: list[dict], now: datetime) -> dict:
     ordered = sorted(items, key=lambda i: ORDER.index(i["level"]))
     counts = {level: sum(1 for i in ordered if i["level"] == level) for level in ORDER}

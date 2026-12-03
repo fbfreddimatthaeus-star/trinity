@@ -4,6 +4,41 @@
 >
 > **Seit 2026-11-07 ist diese Datei ein Überblick über den aktuellen Stand** (Nutzer-Anweisung). Die ausführliche Historie vom 07.09. bis 07.11. (4.900 Zeilen, mit allen Messungen und Befunden) steht in Git: `git show 4a3882a:STATUS.md`. Neue Einträge kommen kurz unter „Verlauf“: Datum, Änderung, Tests, offen, nächster Schritt. Überholtes fliegt raus, statt sich zu stapeln.
 
+## Stand 2026-12-03, fünfzehnter Auftrag (Katalog-Refresh, Host-Pytest & Marketplace Schritt 10)
+
+- **Phase 1 (Katalog-Refresh & voller Host-Pytest):**
+  - `tools/make_modules.py --refresh` erfolgreich ausgeführt (`Neu signiert: snapshot.json, timestamp.json`).
+  - Voller Backend-Pytest außerhalb der Sandbox (`BypassSandbox: true`, Baseline vor Schritt-10-UI): **4.445 bestanden**, **1 übersprungen**, **27 fehlgeschlagen** — davon **26** in `test_module_host.py` (22) & `test_module_run.py` (4) ausschließlich durch `exit_code: 3221225794` (`0xC0000142`, `STATUS_DLL_INIT_FAILED` bei Windows Low-Integrity Restricted-Token-Kindprozessen in der `Administrator`-Agent-Session; kein Code-Defekt) sowie **1** in `test_main.py::test_the_real_startup_path_announces_problems` (im anschließenden Einzellauf bestanden). Alle zuvor Sandbox-gesperrten Suites (`git`, `CredWriteW`, Loopback/Proxy, Dashboard, Catalog) bestanden.
+- **Phase 2 (Marketplace Schritt 10 & Navigation v7.2):** `IMPLEMENTIERT`.
+  - Backend: `confirm_gate.py` (`marketplace_install` Stufe A), `junior.py` (`marketplace_install` → `extensions`), `extensions.py` (`info()` um `kind`, `license`, `runnable` erweitert; `catalog_info()`), `main.py` (`marketplace_get`, `marketplace_refresh`, `marketplace_install` in `PANEL_WS_HANDLERS`).
+  - Navigation v7.2: `navigation-v2.js` & `index.html` auf die 7 Bereiche nach Zieldatei v7.2 §7 umgestellt (`#addons-btn` → „Marketplace“, 8. Gruppe ausgeblendet).
+  - Marketplace-UI: `electron/renderer/marketplace-view.js` (UMD-Helfer für Suche/Filter, 4+ Katalogzustände, §13-Detailmodell inkl. Rechte-Diff, untrusted `formatModuleResult`) + Upgrade von `electron/renderer/panel-extensions.js` (Suche/Filter, `marketplace_refresh`, `marketplace_install`, §13-Details, `module_run`-Button mit untrusted Klartext-Ausgabe).
+  - Lab-Matrix §11.2 (`tools/beta_scenarios/marketplace_lab/matrix.json`): beide Schritt-10-Zeilen auf `abgedeckt` abgeschlossen (`34 Zeilen abgedeckt, 1 folgen`).
+- **Verifikation:**
+  - Electron (`npm --prefix electron test`): **800/800** bestanden (167 Suites, 0 fehlgeschlagen, inkl. `electron/test/marketplace-ui.test.js` und aktualisierter `electron/test/navigation-v2.test.js`).
+  - Gezielte Backend-Suite (`test_marketplace_ws.py`, `test_marketplace_lab.py`, `test_main_panels.py`, `test_confirm_gate.py`, `test_catalog.py`, Host): **86/86** bestanden.
+  - Playwright-Verifikation (`electron/renderer/index.html` über `file://` mit Mock-WS/IPC): 7 sichtbare Bereiche (`Marketplace`), Lade-/Bereit-/Such-/§13-Detail-/Ausführen(`untrusted`)-/`offline`-/`blocked`-Zustände geprüft, **0 JS-Fehler** (`page_errors: []`).
+  - `scan_files.py`: 0 Funde. `config/settings.json` SHA-256 unverändert (`5BFA764218E5D113DFB2815E524D1FCDD16A9E09924517960FFB5B442C0F3DDA`).
+
+## Stand 2026-12-03, vierzehnter Auftrag (Titanium Copper Standard, Trinity Dock Protocol v1.0)
+
+- **Nocturne vollständig entfernt / Titanium Copper überall Standard:** `IMPLEMENTIERT`.
+  - Gebündeltes Modul `modules/trinity.theme.nocturne` gelöscht.
+  - `extensions.py`: `nocturne` aus `BUNDLED_THEMES` entfernt; `startup_theme()` migriert ein altes `appearance.preset == "nocturne"` einmalig auf `titanium`. `main.py` (`PANEL_SETTINGS`), `appearance.js`, `panels.js`, `main.js`, `setup-window.js`, `core.js`, `waveform.js`, `projection-view.js`, `index.html`, `setup.html`, `shell.html` und `backend/dashboard/static/index.html` auf Titanium Copper umgestellt.
+- **Trinity Dock Protocol v1.0 (Client-Seite in Trinity Personal):** `IMPLEMENTIERT`.
+  - Konfiguration & Secret-Schutz: `.env` / `.env.*` in `.gitignore`, `.env.example` angelegt, `dock`-Block (`enabled: false`) in `config/settings.example.json`, `dock.token` und `dock.webhook_secret` in `keystore.FIXED_SECRET_PATHS`, `trp_`/`trd_`/`whsec_`-Muster in `data_gate._SECRET_PATTERNS`.
+  - Backend-Client (`backend/services/dock_client.py`): `.env`-Reader, Discovery (`GET /api/v1/dock/manifest`), einmaliger Pairing-Handshake (`POST /api/v1/dock/handshake`) mit sicherer Persistenz über `config.update_settings` / `keystore`, Bearer-Auth, Heartbeat (`POST /api/v1/dock/heartbeat`, initial + periodisch alle 60 s), HMAC-SHA256-signierte Events (`POST /api/v1/dock/events` mit `X-Trinity-Dock-Signature: sha256=...` über exakte Raw-Bytes), Workspace-Kontext (`GET /api/v1/dock/context`).
+  - Verdrahtung (`backend/main.py`, `agent_runner.py`, `workflows.py`, `health.py`): Events `trinity.agent.completed` und `trinity.workflow.completed` (ohne private Chat-/Vault-Inhalte), Anbindung an `stop_all`/`resume_all`, Audit-Protokollierung ohne Klartext-Secrets, Health-Punkt `dock`. Im Standalone-Betrieb ohne `TRINITY_WORKSPACE_URL` / `dock.enabled` komplett inaktiv.
+  - Dashboard-Embedding (`backend/dashboard/server.py`, `dock-bridge.js`, `index.html`, `app.js`, `service-worker.js` `trinity-shell-v8`): `Content-Security-Policy: frame-ancestors` für validierte Workspace-Origins (kein `X-Frame-Options: DENY`), `GET /api/dock/config` ohne Secrets, `postMessage`-Bridge (`trinity-dock:ready`, strikte `event.origin`-Prüfung für `trinity-dock:context`, `notify`, `navigate` nur für relative Pfade `/...`, `open-task`) und kompaktes Dock-Banner im Embedded-Modus.
+  - Doku: `docs/architecture/dock-protocol-client.md`.
+- **Verifikation:**
+  - Electron (`npm test`): **794/794** bestanden (inkl. `electron/test/dock-bridge.test.js`).
+  - Gezielte Backend-Tests (`test_dock_client.py` + `test_dashboard_server.py`): **52/52** bestanden; Theme-/Routing-Suite (`test_bundled_themes.py`, `test_bundled_modules.py`, `test_main_routing.py`, `test_dashboard_server.py`): **85/85** bestanden.
+  - Voller Backend-Lauf in der Terminal-Sandbox (`pytest`): **4.388 bestanden**, **1 übersprungen**; 57 fehlgeschlagen / 27 Fehler ausschließlich in Sandbox-gesperrten OS-/Git-/Loopback-/Desktop-Suites (`git` dubious-ownership, `CredWriteW`, `CreateRestrictedToken`/Junctions, `C:\Users\Administrator`, Sandbox-Proxy).
+  - Live-HTTP-Probe & Playwright-Iframe-E2E-Probe gegen das Dashboard: `200 OK`, `CSP: frame-ancestors 'self' http://127.0.0.1:3000 http://localhost:3000`, `trinity-dock:ready` → `trinity-dock:context` → `#dock-banner` sichtbar, `body.dock-embedded` aktiv, 0 JS-Fehler.
+  - `scan_files.py`: 0 Funde. `config/settings.json` SHA-256 unverändert.
+- **Nächster Schritt:** Vor dem 2026-12-06 `tools/make_modules.py --refresh` ausführen (Ablauf des Katalog-`timestamp`), danach Marketplace Schritt 10 fortsetzen.
+
 ## Stand 2026-11-28, dreizehnter Auftrag (Zieldatei v7.2 und Marketplace v1.1)
 
 - **Dein Auftrag:** „plane wie du die TRINITY_Zieldatei.md und TRINITY_Marketplace_Architektur_und_Testplan_v1.1.md umsetzt“. Danach hast du den Plan freigegeben. Der Plan folgt Marketplace §15.1–12 und umfasst 13 Schritte (0–12).

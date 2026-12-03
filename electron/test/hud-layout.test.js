@@ -15,11 +15,11 @@ const appSrc = fs.readFileSync(path.join(ROOT, "renderer", "app.js"), "utf-8");
 const Hud = require(path.join(ROOT, "renderer", "hud-layout.js"));
 const withoutComments = (src) => src.replace(/<!--[\s\S]*?-->/g, "").replace(/\/\*[\s\S]*?\*\//g, "");
 
-describe("Design-Tokens: Aufbau aus dem PDF (Seite 5), Werte Nocturne (2026-11-16)", () => {
+describe("Design-Tokens: Aufbau aus dem PDF (Seite 5), Werte Titanium Copper", () => {
   const tokens = {
-    "--bg": "#161826", "--surface": "#1C1E2B", "--surface-2": "#232532", "--elevated": "#2B2D3B", "--border": "#3F424D",
-    "--text": "#E9E9ED", "--text-muted": "#A3A7BA", "--text-meta": "#8A8EA3", "--text-faint": "#6E7287",
-    "--accent": "#9184D9", "--accent-hi": "#A79DE1",
+    "--bg": "#10100F", "--surface": "#191816", "--surface-2": "#211F1B", "--elevated": "#29251F", "--border": "#39332C",
+    "--text": "#ECE8E1", "--text-muted": "#A49D93", "--text-meta": "#8E887F", "--text-faint": "#716D66",
+    "--accent": "#C68D61", "--accent-hi": "#D1A481",
   };
   for (const [name, value] of Object.entries(tokens)) {
     it(`${name} = ${value}`, () => assert.match(html, new RegExp(`${name}:${value};`)));
@@ -49,7 +49,7 @@ describe("Design-Tokens: Aufbau aus dem PDF (Seite 5), Werte Nocturne (2026-11-1
   it("das Setup lädt die lokalen Schriften (font-src 'self') und nutzt dieselben Tokens", () => {
     assert.match(setupHtml, /font-src 'self'/);
     assert.match(setupHtml, /<link rel="stylesheet" href="fonts\/fonts\.css" \/>/);
-    assert.match(setupHtml, /--accent:#9184D9;/);
+    assert.match(setupHtml, /--accent:#C68D61;/);
   });
 });
 
@@ -229,13 +229,13 @@ describe("Stufe 5 — Shell und Dashboard im selben Design", () => {
     dashboard: fs.readFileSync(path.join(ROOT, "..", "backend", "dashboard", "static", "index.html"), "utf-8"),
   };
   for (const [name, src] of Object.entries(windows)) {
-    it(`${name}: Nocturne-Tokens (Dashboard: neutral plus /theme.css), Inter, kein Cyan und kein Kupfer fest, keine alten Schriften`, () => {
+    it(`${name}: Titanium Copper (Dashboard: neutral plus /theme.css), Inter, kein Cyan, keine alten Schriften`, () => {
       // Marketplace 5a: das Dashboard holt die Theme-Farben vom Server (theme_css), fest steht nur das neutrale Fallback
       if (name === "dashboard") assert.match(src, /--accent:\s?#A0A0A0;[\s\S]*<link href="\/theme\.css" rel="stylesheet" \/>/i);
-      else assert.match(src, /--accent:\s?#9184D9;/i);
+      else assert.match(src, /--accent:\s?#C68D61;/i);
       assert.match(src, /Inter/);
       const code = withoutComments(src);
-      assert.ok(!/#00d4ff|0,\s*212,\s*255|#050a0e|#C68D61|#10100F/i.test(code), "alte Farbe gefunden");
+      assert.ok(!/#00d4ff|0,\s*212,\s*255|#050a0e|#9184D9|#161826/i.test(code), "alte Farbe gefunden");
       assert.ok(!/Orbitron|Rajdhani|IBM Plex|Space Grotesk/.test(code), "alte Schrift gefunden");
     });
   }
@@ -252,7 +252,7 @@ describe("Stufe 5 — Shell und Dashboard im selben Design", () => {
 
   it("Diagramme im Workspace: Akzent zuerst, keine Cyan-Achsen", () => {
     const pv = read("renderer/projection-view.js");
-    assert.match(pv, /range: \{ category: \["#9184D9"/);
+    assert.match(pv, /range: \{ category: \["#C68D61"/);
     assert.ok(!/#00d4ff|#a0c8e0|0xa0c8e0/i.test(pv));
   });
 });

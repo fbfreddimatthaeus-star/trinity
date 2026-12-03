@@ -38,7 +38,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, StrictBool
 
 from backend.dashboard import approvals, auth
-from backend.services import self_optimize, token_log
+from backend.services import dock_client, self_optimize, token_log
 
 logger = logging.getLogger("trinity.dashboard")
 
@@ -233,9 +233,26 @@ def _build_snapshot(core) -> dict[str, Any]:
     return status
 
 
+def _dock_frontend_config(core) -> dict[str, Any]:
+    dock = getattr(core, "dock", None)
+    if dock is not None and hasattr(dock, "frontend_config"):
+        return dock.frontend_config()
+    return dock_client.DockClient(getattr(core, "settings", None)).frontend_config()
+
+
 def create_app(core, port: int = 8080) -> FastAPI:
     app = FastAPI(title="Trinity Dashboard", docs_url=None, redoc_url=None)
     app.state.core = core
+
+    @app.middleware("http")
+    async def _dock_frame_headers(request: Request, call_next):
+        response = await call_next(request)
+        cfg = _dock_frontend_config(core)
+        ancestors = dock_client.allowed_frame_ancestors(cfg.get("workspace_origin", ""))
+        response.headers["Content-Security-Policy"] = f"frame-ancestors {' '.join(ancestors)}"
+        if response.headers.get("X-Frame-Options", "").upper() == "DENY":
+            del response.headers["X-Frame-Options"]
+        return response
 
     async def _require_auth(request: Request) -> None:
         """Zieldatei 10.4 (GATE): schützt sicherheitsrelevante Endpunkte
@@ -397,6 +414,11 @@ def create_app(core, port: int = 8080) -> FastAPI:
     @app.get("/theme.css")
     async def get_theme_css():
         return Response(content=theme_css(core.settings), media_type="text/css", headers={"Cache-Control": "no-cache"})
+
+    # Trinity Dock Protocol v1.0: liefert nur Workspace-Origin und Status für die postMessage-Bridge, keine Secrets
+    @app.get("/api/dock/config")
+    async def get_dock_config():
+        return _dock_frontend_config(core)
 
     # Statische Dateien (app.js, manifest.json, Service Worker, Icons) —
     # NACH den API-Routen gemounted, sonst würde /api/* als Dateipfad

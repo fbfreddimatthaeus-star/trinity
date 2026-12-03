@@ -30,7 +30,14 @@ logger = logging.getLogger("trinity.keystore")
 
 REF = "@keystore"
 TARGET_PREFIX = "Trinity/"
-FIXED_SECRET_PATHS = ("anthropic.api_key", "telegram.bot_token", "trinity_connect_master_token", "colibri.api_key")
+FIXED_SECRET_PATHS = (
+    "anthropic.api_key",
+    "telegram.bot_token",
+    "trinity_connect_master_token",
+    "colibri.api_key",
+    "dock.token",
+    "dock.webhook_secret",
+)
 _MAX_BLOB = 2560          # CRED_MAX_CREDENTIAL_BLOB_SIZE
 
 

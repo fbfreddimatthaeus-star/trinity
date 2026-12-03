@@ -64,6 +64,7 @@ from backend.services import (
     trinity_connect,
     wallet,
     day_cycle,
+    dock_client,
     sleep_review,
 )
 
@@ -100,6 +101,7 @@ _REDIRECTED_FILES = (
     (notice_store, "STATE_PATH", "notices.json"),                 # 2026-11-14: Meldungs-Verlauf (Anhang E.7)
     (policy_engine, "AUDIT_PATH", "audit.jsonl"),                 # 2026-11-18: Audit-Protokoll (ADR 0003, 18.5)
     (agent_runner, "RUNS_PATH", "agent_runs.json"),              # 2026-11-21: Laufprotokoll der Agenten (28.5)
+    (dock_client, "ENV_PATH", ".env"),                           # Dock Protocol v1.0: nie echte .env im Test
 )
 
 
@@ -170,6 +172,17 @@ def _never_touch_real_project_files(tmp_path_factory, monkeypatch):
     for module, attribute, filename in _REDIRECTED_FILES:
         monkeypatch.setattr(module, attribute, sandbox / filename)
     monkeypatch.setattr(run_supervised, "LOG_DIR", sandbox / "logs")
+    for env_key in (
+        "TRINITY_WORKSPACE_URL",
+        "TRINITY_WORKSPACE_WEB_ORIGIN",
+        "TRINITY_DOCK_PAIRING_CODE",
+        "TRINITY_DOCK_TOKEN",
+        "TRINITY_DOCK_WEBHOOK_SECRET",
+        "TRINITY_DOCK_BASE_URL",
+        "TRINITY_DOCK_EMBED_URL",
+        "TRINITY_DOCK_INSTANCE_NAME",
+    ):
+        monkeypatch.delenv(env_key, raising=False)
 
     handlers_before = list(run_supervised._file_logger.handlers)
     threads_before = set(threading.enumerate())

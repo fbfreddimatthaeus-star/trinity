@@ -78,6 +78,7 @@ from backend.services.config import get as cfg_get
 from backend.services.config import load_settings, migrate_secrets, settings_file_is_invalid, update_settings
 from backend.services.control_service import ControlService
 from backend.services.decisions import PLAN_EXTRA_LISTS, DecisionEngine, RoutingDecision
+from backend.services import dock_client
 from backend.services import extensions as extensions_module
 from backend.services.extensions import ExtensionManager
 from backend.services.fugu_router import FuguRouter
@@ -389,7 +390,7 @@ PANEL_SETTINGS: dict[str, tuple] = {
     "apps.browser": (("", "chrome", "brave", "edge"), True, ""),
     # 2026-11-09 (Anhang D.6, Aussehen Stufe 1): wirkt sofort in HUD und Shell (electron/appearance-main.js
     # beobachtet settings.json); die Werte prüft auch electron/renderer/appearance.js
-    "appearance.preset": (("titanium", "nocturne", "graphit", "nacht", "glut"), True, "titanium"),
+    "appearance.preset": (("titanium", "graphit", "nacht", "glut"), True, "titanium"),
     "appearance.accent": (re.compile(r"(?:#[0-9a-fA-F]{6})?"), True, ""),
     # 2026-11-11 (Setup-Installation): wo die latest.json liegt — nur https://, leer = Updates von Hand (updater.py)
     "update.url": (re.compile(r'(?:https://[^\s\x00-\x1f<>"]{4,300})?'), True, ""),
@@ -545,6 +546,10 @@ PANEL_WS_HANDLERS = {
     "extension_delete": "_ws_extension_delete",
     "extension_install": "_ws_extension_install",
     "extension_rollback": "_ws_extension_rollback",
+    # 2026-12-03 — Marketplace Schritt 10: Katalog über WebSocket
+    "marketplace_get": "_ws_marketplace_get",
+    "marketplace_refresh": "_ws_marketplace_refresh",
+    "marketplace_install": "_ws_marketplace_install",
     # 2026-11-29 — Marketplace Schritt 9b: ein freigegebenes Code-Modul im Extension Host starten
     "module_run": "_ws_module_run",
     # 2026-11-10 — Wallet (Zieldatei 4.6): Antwort auf eine Rückfrage, Ziel-Budget
@@ -998,11 +1003,19 @@ class TrinityCore:
         # Vorschlag c (2026-11-16): Kontext Personal/Work (ADR 0001) und Workflow-Pilot (ADR 0004). Der Kontext gilt
         # nur für Workflows (Gespräch und Stimme bleiben Personal), wird nicht gespeichert und startet als Personal.
         self.context = "personal"
+        # Trinity Dock Protocol v1.0 (optional, inaktiv ohne TRINITY_WORKSPACE_URL / dock.enabled).
+        from backend.services import updater as _updater_mod
+
+        self.dock = dock_client.DockClient(
+            settings,
+            version_fn=lambda: str((_updater_mod.installed() or {}).get("version") or "1.0.0"),
+        )
         # Schritt 20 (27.3, 28.1): eigene Agenten auf Knopfdruck und nach Zeitplan, als Aufgabe im TaskManager.
         self.agent_runner = agent_runner.AgentRunner(
             lambda: self.settings, self.task_manager, self.local, self.cloud, log_fn=self_optimize.log_event,
             on_change=lambda: self.broadcast({"type": "agent_runs", "runs": self.agent_runner.runs(),
-                                              "run_log": self.agent_runner.run_log()}))
+                                              "run_log": self.agent_runner.run_log()}),
+            on_complete=self._on_agent_completed)
         self.workflows = workflows.WorkflowService(
             settings, self.task_manager,
             research_fn=lambda topic, progress: self.web_research_agent.find_and_summarize(
@@ -1010,6 +1023,7 @@ class TrinityCore:
             on_change=lambda: self.broadcast(self._workflows_message()),
             log_fn=self_optimize.log_event,
             research_enabled=lambda: bool(getattr(self.web_research_agent, "enabled", False)),
+            on_complete=self._on_workflow_completed,
         )
         # Zieldatei 27.5 (PROTOTYP 2026-11-17): Allowlist-Backup ohne Geheimnisse, Probe nach jedem Erstellen.
         self.backup = backup_service.BackupService(
@@ -3901,6 +3915,8 @@ class TrinityCore:
             pending[0].set()                # offene Rückfragen = nein
         for host in list(getattr(self, "_module_hosts", {}).values()):
             host.stop()                     # Code-Module: Prozess sofort beenden (Marketplace Schritt 9b)
+        if getattr(self, "dock", None) is not None:
+            self.dock.stop()
         self.stop_speech()
         still = [status.description for task_id in result["still_running"]
                  if (status := self.task_manager.get_status(task_id)) is not None]
@@ -3918,6 +3934,8 @@ class TrinityCore:
 
     def resume_all(self, source: str) -> str:
         was_halted = self.task_manager.release()
+        if getattr(self, "dock", None) is not None:
+            self.dock.resume()
         if was_halted:
             logger.info("Kill Switch aufgehoben (%s)", source)
             self_optimize.log_event("kill_switch", action="resume", source=source)
@@ -6051,6 +6069,38 @@ class TrinityCore:
             ws, "install", data, lambda f: mgr.check_package(self._text_field(f, "file")),
             lambda f, extra: mgr.install_package(str(extra.get("token") or ""), str(extra.get("fingerprint") or "")))
 
+    async def _ws_marketplace_get(self, ws, data) -> None:  # noqa: ARG002
+        info = await self._in_executor(self.extensions.catalog_info)
+        await self._reply(ws, {"type": "marketplace_info", **info})
+
+    async def _ws_marketplace_refresh(self, ws, data) -> None:  # noqa: ARG002
+        res = await self._in_executor(self.extensions.catalog_refresh)
+        if res.get("stopped"):
+            self.broadcast(await self._in_executor(self.extensions.info))
+        info = await self._in_executor(self.extensions.catalog_info, res)
+        await self._reply(ws, {"type": "marketplace_info", **info})
+
+    async def _ws_marketplace_install(self, ws, data) -> None:
+        fields = confirm_gate.target("marketplace_install", data)
+        name = self._text_field(fields, "name")
+        if _halted(self):
+            return await self._reply(ws, {"type": "extension_result", "action": "marketplace_install", "id": name,
+                                          "ok": False, "message": "Not-Aus aktiv — erst „weiter“, dann geht das wieder."})
+        mgr = self.extensions
+        ok, info = await self._critical(ws, "marketplace_install", data, lambda: mgr.catalog_check(name))
+        if ok:
+            result_ok, message = await self._in_executor(
+                mgr.install_package, str(info.get("token") or ""), str(info.get("fingerprint") or ""))
+            self_optimize.log_event("extension", action="marketplace_install", id=name[:48], ok=result_ok)
+            await self._reply(ws, {"type": "extension_result", "action": "marketplace_install", "id": name,
+                                   "ok": result_ok, "message": message})
+            self.broadcast(await self._in_executor(mgr.info))
+            cat = await self._in_executor(mgr.catalog_info)
+            await self._reply(ws, {"type": "marketplace_info", **cat})
+        elif info:
+            await self._reply(ws, {"type": "extension_result", "action": "marketplace_install", "id": name,
+                                   "ok": False, "message": info})
+
     async def _ws_extension_rollback(self, ws, data) -> None:
         mgr = self.extensions
         await self._extension_confirmed(
@@ -6554,6 +6604,31 @@ class TrinityCore:
                              "latest": latest.get("version") or latest.get("build"), "error": info.get("error"),
                              "incompatible": bool(info.get("incompatible"))}
 
+    def _emit_dock_event(self, event_type: str, summary: str, payload: dict) -> None:
+        dock = getattr(self, "dock", None)
+        if dock is None or not dock.enabled or dock.halted:
+            return
+        loop = getattr(self, "_event_loop", None)
+        if loop is not None and not loop.is_closed() and loop.is_running():
+            loop.run_in_executor(None, dock.push_event, event_type, summary, payload, True)
+        else:
+            dock.push_event(event_type, summary, payload, notify_inbox=True)
+
+    def _on_agent_completed(self, info: dict) -> None:
+        status = info.get("status") or "completed"
+        agent_id = info.get("agent_id") or "agent"
+        summary = f"Agent „{agent_id}“ abgeschlossen ({status})"
+        self._emit_dock_event("trinity.agent.completed", summary, {"source": "trinity", **info})
+
+    def _on_workflow_completed(self, info: dict) -> None:
+        title = info.get("title") or info.get("id") or "Workflow"
+        summary = f"Workflow abgeschlossen: {title}"
+        self._emit_dock_event(
+            "trinity.workflow.completed",
+            summary,
+            {"source": "trinity", "id": info.get("id"), "context": info.get("context"), "status": info.get("status")},
+        )
+
     def _health_report(self) -> dict:
         """46.7 (PROTOTYP): nur lesende Prüfungen, kein Modell laden, kein Cloud-Aufruf, kein Key in der Antwort."""
         from backend.services import updater
@@ -6573,6 +6648,8 @@ class TrinityCore:
             health_view.connections(self.ws_token_active, self.dashboard_local_reason, now),
             health_view.modules(self.extensions.bundled_report(), now),
         ]
+        if getattr(self, "dock", None) is not None and self.dock.enabled:
+            items.append(health_view.dock(self.dock.status(), now))
         return health_view.report(items, now)
 
     async def _ws_health_get(self, ws, data) -> None:  # noqa: ARG002
@@ -7268,6 +7345,25 @@ async def _start_dashboard_server(core: TrinityCore, settings: dict):
         return None
 
 
+async def _dock_loop(core: TrinityCore) -> None:
+    """Periodischer Heartbeat für Trinity Dock Protocol v1.0 (nur aktiv wenn konfiguriert)."""
+    loop = asyncio.get_running_loop()
+    try:
+        await loop.run_in_executor(None, core.dock.startup)
+    except Exception as exc:  # noqa: BLE001 — Regel 4
+        logger.debug("Dock-Start fehlgeschlagen: %s", exc)
+    while True:
+        await asyncio.sleep(core.dock.heartbeat_interval)
+        if not core.dock.enabled or core.dock.halted:
+            continue
+        try:
+            degraded = core.local.enabled and not await loop.run_in_executor(None, core.local.is_reachable)
+            status = "degraded" if degraded else "connected"
+            await loop.run_in_executor(None, core.dock.send_heartbeat, status)
+        except Exception as exc:  # noqa: BLE001 — Regel 4
+            logger.debug("Dock-Heartbeat fehlgeschlagen: %s", exc)
+
+
 async def _start_trinity_connect(core: TrinityCore) -> bool:
     """Aufgabe 3 (2026-09-23): Trinity Connect auf Port 8766 (trinity_connect.
     port) als weiterer asyncio-Task — gleiche Muster wie _start_dashboard_
@@ -7804,6 +7900,8 @@ async def main_async() -> None:
 
     dashboard_zeroconf = await _start_dashboard_server(core, settings)
     await _start_trinity_connect(core)
+    if core.dock.enabled:
+        asyncio.create_task(_dock_loop(core))
 
     try:
         await server.wait_closed()

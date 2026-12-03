@@ -6,8 +6,7 @@
      Notifications/Quick-Access aktuell nur via textContent (nie innerHTML)
      befüllt werden. Nur lokale Skripte, keine Remote-Ressourcen, WS nur zu
      localhost. 2026-11-09: Designsystem „Titanium Copper“, Schriften lokal aus fonts/,
-     der Linien-Core (core.js) statt der Waveform in der Mitte.
-     Nocturne (2026-11-16): gleiche Rollen, Werte Blau-Lila wie im HUD (index.html), Text in Inter. -->
+     der Linien-Core (core.js) statt der Waveform in der Mitte. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src ws://localhost:8765;" />
 <link rel="stylesheet" href="fonts/fonts.css" />
 <link rel="stylesheet" href="tokens.css" />
@@ -15,9 +14,9 @@
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   :root {
-    --bg:#161826; --surface:#1C1E2B; --surface-2:#232532; --elevated:#2B2D3B; --line-card:#2A2C3A; --border:#3F424D;
-    --text:#E9E9ED; --text-muted:#A3A7BA; --text-meta:#8A8EA3; --text-faint:#6E7287;
-    --accent:#9184D9; --accent-hi:#A79DE1; --danger:#D98A7A;
+    --bg:#10100F; --surface:#191816; --surface-2:#211F1B; --elevated:#29251F; --line-card:#2B2723; --border:#39332C;
+    --text:#ECE8E1; --text-muted:#A49D93; --text-meta:#8E887F; --text-faint:#716D66;
+    --accent:#C68D61; --accent-hi:#D1A481; --danger:#D98A7A;
     --font-sans:'Inter','Segoe UI',sans-serif; --font-mono:'Geist Mono','Cascadia Mono',Consolas,monospace;
     --ease:cubic-bezier(.2,0,0,1);
   }
@@ -34,7 +33,7 @@
      trinity-shell.js setIgnoreMouseEvents). */
   #backdrop {
     position: fixed; inset: 0;
-    background: radial-gradient(ellipse 70% 60% at 50% 48%, rgba(28, 30, 43, 0.96) 0%, rgba(22, 24, 38, 0.95) 70%);
+    background: radial-gradient(ellipse 70% 60% at 50% 48%, rgba(25, 24, 22, 0.96) 0%, rgba(16, 16, 15, 0.95) 70%);
   }
 
   #clock { position: fixed; top: 28px; right: 40px; text-align: right; }

@@ -30,6 +30,7 @@ TIER = {
     # Marketplace Schritt 4b (Lifecycle §7): Installation und Berechtigungen getrennt bestätigt
     "extension_activate": "A",
     "extension_install": "A",
+    "marketplace_install": "A",
     "extension_rollback": "A",
     "backup_restore": "B",
     "update_install": "B",
@@ -41,6 +42,7 @@ TARGET_FIELDS = {
     "extension_delete": ("id", "with_data"),
     "extension_activate": ("id", "fingerprint", "choose"),
     "extension_install": ("file",),
+    "marketplace_install": ("name",),
     "extension_rollback": ("id",),
     "backup_restore": ("name", "areas"),
     "update_install": ("target",),

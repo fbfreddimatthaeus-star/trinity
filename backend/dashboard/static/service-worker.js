@@ -8,8 +8,8 @@
 // v2 (2026-10-28): app.js schickt die Sitzung jetzt auch für Verlauf und WebSocket — neuer Name, damit der alte
 // Cache samt alter app.js beim nächsten Start verworfen wird
 // v3 (2026-11-09): Schriften lokal statt Google Fonts — die alte Seite mit dem Google-Link soll nicht aus dem Cache kommen
-const CACHE_NAME = "trinity-shell-v7";   // v7 (2026-11-29): Farben aus /theme.css (Marketplace 5a); v6 (2026-11-16): Werkbank-Layout; v5: Nocturne-Palette und Inter; v4: Freigaben im Dashboard
-const SHELL_FILES = ["/", "/app.js", "/manifest.json", "/icon-192.png", "/icon-512.png"];
+const CACHE_NAME = "trinity-shell-v8";   // v8 (2026-12-03): Dock-Bridge; v7: Farben aus /theme.css (Marketplace 5a); v6: Werkbank-Layout; v4: Freigaben im Dashboard
+const SHELL_FILES = ["/", "/dock-bridge.js", "/app.js", "/manifest.json", "/icon-192.png", "/icon-512.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

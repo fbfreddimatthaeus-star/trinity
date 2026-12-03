@@ -568,21 +568,54 @@ def test_theme_css_follows_the_resolved_theme():
     assert "--bg:#050a0e;" in v1 and "--evil" not in v1
     # neutral: kein Theme, Modul defekt/aus, anderes Preset, kaputte oder böse Werte
     for settings in ({}, {"appearance": {}}, {"appearance": {"preset": "titanium", "theme": {"for": "titanium", "tokens": None}}},
-                     {"appearance": {"preset": "nocturne", "theme": _theme()}},
+                     {"appearance": {"preset": "graphit", "theme": _theme()}},
                      {"appearance": {"preset": "titanium", "theme": _theme(bg="red;}body{display:none")}},
                      {"appearance": {"preset": "titanium", "theme": _theme(text={"normal": "x"})}}, None):
         assert theme_css(settings) == ""
     assert theme_css({"appearance": {"preset": "titanium", "accent": "red;}", "theme": _theme()}}).count("}") == 1
     page = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
     assert page.index('<link href="/theme.css" rel="stylesheet" />') > page.index("</style>")
-    assert "#161826" not in page and "--bg:#121212;" in page   # Grundfarbe neutral, nicht mehr Nocturne fest
+    assert "#161826" not in page and "--bg:#121212;" in page   # Grundfarbe neutral, nicht hartcodiert
 
 
 def test_theme_css_is_served_without_login_and_never_cached_stale():
     core = make_core(dashboard={"auth": {"enabled": True}})
-    core.settings["appearance"] = {"preset": "nocturne", "theme": _theme("nocturne")}
+    core.settings["appearance"] = {"preset": "graphit", "theme": _theme("graphit")}
     tc = TestClient(create_app(core))
     assert tc.post("/api/chat", json={"text": "Hallo"}).status_code == 401
     res = tc.get("/theme.css")
     assert res.status_code == 200 and res.headers["content-type"].startswith("text/css")
-    assert "--bg:#161826;" in res.text and res.headers["cache-control"] == "no-cache"
+    assert "--bg:#0F1011;" in res.text and res.headers["cache-control"] == "no-cache"
+
+
+def test_dock_frame_headers_and_config_endpoint(monkeypatch):
+    monkeypatch.setenv("TRINITY_WORKSPACE_URL", "http://127.0.0.1:8000")
+    monkeypatch.setenv("TRINITY_WORKSPACE_WEB_ORIGIN", "http://127.0.0.1:3000")
+    monkeypatch.setenv("TRINITY_DOCK_TOKEN", "trd_geheim_123456")
+    monkeypatch.setenv("TRINITY_DOCK_WEBHOOK_SECRET", "whsec_geheim_123456")
+    core = make_core()
+    tc = TestClient(create_app(core))
+
+    page = tc.get("/")
+    assert page.status_code == 200
+    csp = page.headers.get("content-security-policy", "")
+    assert "frame-ancestors 'self' http://127.0.0.1:3000 http://localhost:3000" == csp
+    assert page.headers.get("x-frame-options", "").upper() != "DENY"
+
+    cfg = tc.get("/api/dock/config")
+    assert cfg.status_code == 200
+    assert cfg.json() == {
+        "enabled": True,
+        "workspace_origin": "http://127.0.0.1:3000",
+        "connected": True,
+    }
+    assert "trd_geheim" not in cfg.text and "whsec_geheim" not in cfg.text
+
+
+def test_dock_frame_headers_reject_invalid_origin_and_default_to_self(monkeypatch):
+    monkeypatch.setenv("TRINITY_WORKSPACE_URL", "http://127.0.0.1:8000")
+    monkeypatch.setenv("TRINITY_WORKSPACE_WEB_ORIGIN", "http://evil.com; script-src *")
+    core = make_core()
+    tc = TestClient(create_app(core))
+    page = tc.get("/")
+    assert page.headers.get("content-security-policy") == "frame-ancestors 'self'"

@@ -97,13 +97,15 @@ class WorkflowService:
 
     def __init__(self, settings: dict, task_manager, research_fn: Callable[..., dict | None],
                  on_change: Callable[[], None] | None = None, log_fn: Callable[..., None] | None = None,
-                 research_enabled: Callable[[], bool] | None = None):
+                 research_enabled: Callable[[], bool] | None = None,
+                 on_complete: Callable[[dict], None] | None = None):
         self.settings = settings
         self.tasks = task_manager
         self.research_fn = research_fn
         self.on_change = on_change
         self.log_fn = log_fn
         self.research_enabled = research_enabled or (lambda: True)
+        self._on_complete = on_complete
         self._items: OrderedDict[str, dict] = OrderedDict()
         self._lock = threading.RLock()
         task_manager.add_listener(self._on_task)
@@ -288,6 +290,7 @@ class WorkflowService:
 
     def decide(self, wid: str, accept: bool, reason: str = "") -> dict | None:
         """Nur aus `review`: annehmen -> completed, zurückweisen -> rejected (17.4: begründet)."""
+        snapshot = None
         with self._lock:
             item = self._items.get(wid)
             if item is None or item["status"] != "review":
@@ -297,7 +300,13 @@ class WorkflowService:
             else:
                 self._transition(item, "rejected", "nutzer", " ".join(str(reason or "").split())[:200]
                                  or "vom Nutzer zurückgewiesen")
-            return self.public(item)
+            snapshot = self.public(item)
+        if accept and snapshot is not None and self._on_complete is not None:
+            try:
+                self._on_complete(snapshot)
+            except Exception:  # noqa: BLE001 — Regel 4
+                pass
+        return snapshot
 
     def cancel(self, wid: str) -> bool:
         """Laufend oder blockiert -> cancelled. Eine noch laufende Aufgabe bricht der TaskManager ab."""

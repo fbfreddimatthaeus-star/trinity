@@ -59,7 +59,7 @@ describe("Theme-Module und eingebaute Kopie (Marketplace 5a)", () => {
     assert.equal(own["--accent"], "#5B9BD5");
     assert.equal(own["--text"], "#FFFFFF");
     // eben ein anderes Preset gewählt, das Backend hat noch nicht abgeglichen: eingebaute Kopie
-    assert.deepEqual(A.varsFor({ preset: "nocturne", theme: moduleTheme("titanium", blau) }), A.varsFor({ preset: "nocturne" }));
+    assert.deepEqual(A.varsFor({ preset: "graphit", theme: moduleTheme("titanium", blau) }), A.varsFor({ preset: "graphit" }));
     // Modul defekt oder aus (tokens null) und kaputte Tokens: neutral
     const neutral = A.varsFor({ preset: "titanium", theme: { for: "titanium", tokens: null } });
     assert.equal(neutral["--bg"], A.FALLBACK.bg);
@@ -74,9 +74,9 @@ describe("Theme-Module und eingebaute Kopie (Marketplace 5a)", () => {
   it("sanitize behält nur ein geprüftes appearance.theme", () => {
     assert.equal(A.sanitize({ theme: { for: "unbekannt", tokens: null } }).theme, undefined);
     assert.equal(A.sanitize({ theme: "x" }).theme, undefined);
-    const th = A.sanitize({ theme: { for: "nocturne", tokens: { bg: "#000000" },
+    const th = A.sanitize({ theme: { for: "graphit", tokens: { bg: "#000000" },
       vars: { "--bg": "#050a0e", "--accent": "#0df", "--evil": "#ffffff", "--text": "url(x)" } } }).theme;
-    assert.deepEqual(th, { for: "nocturne", tokens: null, vars: { "--bg": "#050a0e", "--accent": "#0df" } });
+    assert.deepEqual(th, { for: "graphit", tokens: null, vars: { "--bg": "#050a0e", "--accent": "#0df" } });
   });
 
   it("ein lokales v1-Theme liegt über den Tokens, auch über der eigenen Akzentfarbe — nur für sein Preset", () => {
@@ -84,13 +84,13 @@ describe("Theme-Module und eingebaute Kopie (Marketplace 5a)", () => {
     const vars = A.varsFor({ preset: "titanium", accent: "#AABBCC", theme });
     assert.equal(vars["--accent"], "#00d4ff");
     assert.equal(vars["--bg"], "#050a0e");
-    assert.equal(A.varsFor({ preset: "nocturne", theme })["--bg"], A.PRESETS.nocturne.bg);
+    assert.equal(A.varsFor({ preset: "graphit", theme })["--bg"], A.PRESETS.graphit.bg);
   });
 
   it("das Setup schreibt nie appearance.theme, das gehört dem Module Manager", () => {
     const { buildPatch } = require(path.join(__dirname, "..", "setup-logic.js"));
-    const { patch } = buildPatch({ appearance: { preset: "nocturne", theme: { for: "nocturne", tokens: null } } });
-    assert.equal(patch.appearance.preset, "nocturne");
+    const { patch } = buildPatch({ appearance: { preset: "graphit", theme: { for: "graphit", tokens: null } } });
+    assert.equal(patch.appearance.preset, "graphit");
     assert.equal("theme" in patch.appearance, false);
   });
 });

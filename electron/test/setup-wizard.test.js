@@ -132,7 +132,7 @@ describe("API-Key: Platzhalter, Format, Vorbelegung", () => {
     assert.ok(!JSON.stringify(values).includes("GEHEIM"));
   });
 
-  it("currentValues liefert sinnvolle Vorgaben (Standard-Vault, pyttsx3, Standard-Mikrofon, Du/locker, Nocturne)", () => {
+  it("currentValues liefert sinnvolle Vorgaben (Standard-Vault, pyttsx3, Standard-Mikrofon, Du/locker, Titanium Copper)", () => {
     const values = logic.currentValues({});
     assert.deepEqual(values, {
       hasKey: false, providerKeys: { groq: false, gemini: false, openrouter: false }, operatingMode: "local",

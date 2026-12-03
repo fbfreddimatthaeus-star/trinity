@@ -5,6 +5,9 @@ __pycache__/
 *.pyo
 
 # Secrets / local config
+.env
+.env.*
+!.env.example
 config/settings.json
 # Der Setup-Wizard legt vor dem Ueberschreiben eine Sicherheitskopie an
 # (settings.json.bak) und schreibt atomar ueber .tmp — beide enthalten dieselben

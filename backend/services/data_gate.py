@@ -91,6 +91,7 @@ _SECRET_PATTERNS = [
     re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._\-]{20,}"),
     re.compile(r"(?i)[\"']?(?:api_?key|bot_token|access_token|secret|password|passwort|pin)[\"']?\s*[:=]\s*[\"'][^\"']{4,}[\"']"),
     re.compile(r"\b0x[0-9a-fA-F]{64}\b"),         # 4.6: privater Wallet-Schlüssel (auch Transaktions-Hashes — lieber zu viel)
+    re.compile(r"\b(?:trp|trd|whsec)_[A-Za-z0-9_\-]{12,}"),  # Trinity Dock Protocol Tokens & Webhook Secret
 ]
 # 4.6 (2026-11-10): Geheimnisse, die nicht in settings.json stehen (Wiederherstellungs-Wörter, Wallet-Schlüssel). Ihr
 # Dienst meldet sie hier an, sobald er sie lädt — ab dann schwärzt jede Schleuse sie wortgenau.

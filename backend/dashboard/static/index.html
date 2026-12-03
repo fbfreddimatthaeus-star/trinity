@@ -15,8 +15,7 @@
 <link href="/fonts/fonts.css" rel="stylesheet" />
 <style>
   /* 2026-11-09 (Nutzer-Auftrag, PDF „Trinity · HUD Redesign“): Dashboard im Designsystem „Titanium Copper“ wie
-     das HUD — Titanflächen, Kupfer nur für Bedeutung und die eine Primäraktion (Senden), Geist/Geist Mono.
-     Nocturne (2026-11-16): gleiche Rollen, Werte Blau-Lila wie im HUD (index.html), Text in Inter. */
+     das HUD — Titanflächen, Kupfer nur für Bedeutung und die eine Primäraktion (Senden), Inter/Geist Mono. */
   * { box-sizing: border-box; margin: 0; padding: 0; }
   :root {
     /* Marketplace 5a: neutrales Rückfall-Theme (appearance.js FALLBACK), die Farben des gewählten Themes kommen aus /theme.css */
@@ -97,9 +96,23 @@
   .alert-item .alert-meta { font: 400 10.5px/14px var(--font-mono); letter-spacing: .06em; color: var(--text-meta); margin-bottom: 3px; text-transform: uppercase; }
   .empty-hint { color: var(--text-faint); font-size: 12px; }
 
+  /* Trinity Dock Protocol v1.0 (Embedded-Modus im Workspace-Iframe) */
+  #dock-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px;
+    padding: 8px 14px; background: var(--surface); border: 1px solid var(--line-card); border-radius: 10px; }
+  #dock-banner[hidden] { display: none; }
+  .dock-banner-meta { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .dock-pill { font: 400 10.5px/14px var(--font-mono); letter-spacing: .08em; text-transform: uppercase;
+    padding: 3px 8px; border-radius: 999px; border: 1px solid var(--accent-line); color: var(--accent-hi); }
+  #dock-context-label { font-size: 13px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #dock-user-label { font: 400 11.5px/16px var(--font-mono); color: var(--text-meta); white-space: nowrap; }
+  body.dock-embedded { padding: 14px 16px 40px; }
+  body.dock-embedded header { display: none; }
+  body.dock-embedded .wb-nav { display: none; }
+  body.dock-embedded #workbench { grid-template-columns: minmax(0, 1fr) 320px; }
+
   /* Zieldatei 10.4 (GATE) — Sperr-Overlay. Bleibt permanent [hidden], solange dashboard.auth.enabled serverseitig
      false ist (Default). */
-  #lock-overlay { position: fixed; inset: 0; background: rgba(22, 24, 38, 0.92); backdrop-filter: blur(16px); display: flex; align-items: center; justify-content: center; z-index: 50; padding: 20px; }
+  #lock-overlay { position: fixed; inset: 0; background: rgba(16, 16, 15, 0.92); backdrop-filter: blur(16px); display: flex; align-items: center; justify-content: center; z-index: 50; padding: 20px; }
   /* Ohne diese Regel gewinnt #lock-overlay { display:flex } gegen [hidden] — das Overlay bliebe klickbar
      (live per Playwright gefunden, STATUS.md Phase 10). */
   #lock-overlay[hidden] { display: none !important; }
@@ -136,6 +149,13 @@
 <link href="/theme.css" rel="stylesheet" />
 </head>
 <body>
+  <div id="dock-banner" hidden>
+    <div class="dock-banner-meta">
+      <span class="dock-pill">Workspace Dock</span>
+      <span id="dock-context-label">Trinity Workspace</span>
+    </div>
+    <span id="dock-user-label"></span>
+  </div>
   <header>
     <h1>Trinity</h1>
     <div style="display: flex; align-items: center; gap: 8px;">
@@ -235,6 +255,7 @@
     </div>
   </div>
 
+  <script src="/dock-bridge.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

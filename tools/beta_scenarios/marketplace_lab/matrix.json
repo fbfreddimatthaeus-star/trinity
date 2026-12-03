@@ -59,7 +59,9 @@
       "backend/tests/test_bundled_themes.py::test_v1_theme_keeps_its_vars_on_the_preset_tokens"]}
   ],
   "11.2": [
-    {"fall": "Modulansicht mit Laden, leer, Fehler, offline", "status": "folgt", "schritt": "Schritt 10"},
+    {"fall": "Modulansicht mit Laden, leer, Fehler, offline", "status": "abgedeckt",
+      "tests": ["backend/tests/test_marketplace_ws.py::test_marketplace_get_states_none_ok_blocked_offline"],
+      "electron": ["electron/test/marketplace-ui.test.js"]},
     {"fall": "Provider fällt aus, Hardware fehlt", "status": "folgt", "schritt": "Schritt 11"},
     {"fall": "Budget für CPU, RAM, Startzeit", "status": "abgedeckt", "tests": [
       "backend/tests/test_module_host.py::test_a_module_runs_in_a_job_with_limits_read_back",
@@ -73,7 +75,8 @@
     {"fall": "tote UI-Aktion, unregistrierte Fähigkeit", "status": "abgedeckt", "tests": [
       "backend/tests/test_module_resolver.py::test_template_needs_capability",
       "backend/tests/test_marketplace_lab.py::test_paket_4_template_waits_for_its_capability"],
-      "rest": "Schritt 10", "hinweis": "tote UI-Aktionen prüft erst die Marketplace-Oberfläche"},
+      "electron": ["electron/test/marketplace-ui.test.js"],
+      "hinweis": "tote UI-Aktionen und Katalogzustände durch Marketplace-UI (Schritt 10) abgedeckt"},
     {"fall": "Modul aus", "status": "abgedeckt", "tests": [
       "backend/tests/test_bundled_themes.py::test_deactivated_preset_module_falls_back_and_select_brings_it_back",
       "backend/tests/test_bundled_modules.py::test_bundled_switch_off_and_on_without_approval",

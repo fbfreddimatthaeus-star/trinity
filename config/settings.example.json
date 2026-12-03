@@ -350,6 +350,18 @@
     "allowed_origins": []
   },
   "trinity_connect_master_token": "",
+  "dock": {
+    "enabled": false,
+    "workspace_url": "",
+    "web_origin": "",
+    "instance_name": "Trinity Core",
+    "base_url": "",
+    "embed_url": "",
+    "heartbeat_interval_seconds": 60,
+    "timeout_seconds": 10,
+    "token": "",
+    "webhook_secret": ""
+  },
   "shell_enabled": false,
   "shell": {
     "autostart": false,

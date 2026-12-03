@@ -58,13 +58,15 @@ def _load_log() -> dict[str, list[dict]]:
 
 class AgentRunner:
     def __init__(self, settings_fn: Callable[[], dict], task_manager, local, cloud,
-                 log_fn: Callable[..., None] | None = None, on_change: Callable[[], None] | None = None):
+                 log_fn: Callable[..., None] | None = None, on_change: Callable[[], None] | None = None,
+                 on_complete: Callable[[dict], None] | None = None):
         self._settings = settings_fn
         self.tasks = task_manager
         self.local = local
         self.cloud = cloud
         self._log = log_fn or (lambda *a, **k: None)
         self._on_change = on_change or (lambda: None)
+        self._on_complete = on_complete
         self._lock = threading.Lock()
         self._last: dict[str, dict] = {}
         # shortcut: Tageskosten nach Neustart nur aus den letzten MAX_RUNS Läufen, genau erst mit Wallet je Agent
@@ -253,6 +255,18 @@ class AgentRunner:
         self._log("agent_run_finished", agent=agent_id, outcome=status.status, task_id=status.task_id,
                   model=model, seconds=round(status.seconds(), 1), acceptance=acceptance)
         self._on_change()
+        if self._on_complete is not None:
+            try:
+                self._on_complete({
+                    "agent_id": agent_id,
+                    "status": status.status,
+                    "model": model,
+                    "seconds": round(status.seconds(), 1),
+                    "task_id": status.task_id,
+                    "acceptance": acceptance,
+                })
+            except Exception:  # noqa: BLE001 — Regel 4
+                pass
 
     def _save_log(self) -> None:
         """Unter self._lock, atomar (tmp + replace). Ein Schreibfehler kostet nur das Protokoll, nie den Lauf."""

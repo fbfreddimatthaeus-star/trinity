@@ -84,10 +84,10 @@ function memoryStore(initial = {}) {
   return { data, getItem: (k) => (k in data ? data[k] : null), setItem: (k, v) => { data[k] = String(v); } };
 }
 
-describe("Bereiche (53.3: eine Funktion, ein Ort)", () => {
-  it("acht Bereiche in der Reihenfolge der Nutzer-Entscheidung", () => {
+describe("Bereiche (53.3 & v7.2 §7: eine Funktion, ein Ort)", () => {
+  it("sieben Bereiche nach Zieldatei v7.2 §7", () => {
     assert.deepEqual(Nav.AREAS.map((a) => a.label),
-      ["Start", "Assistent", "Arbeitsbereich", "Wissen", "Agenten", "Automationen", "Builder", "System"]);
+      ["Start", "Assistent", "Arbeitsbereich", "Wissen", "Agenten & Automationen", "Marketplace", "System"]);
     assert.deepEqual(Nav.DEFERRED, ["wallet"]);
   });
 
@@ -100,20 +100,23 @@ describe("Bereiche (53.3: eine Funktion, ein Ort)", () => {
     assert.deepEqual([...inMarkup].sort(), [...planned].sort());
   });
 
-  it("die alte Leiste hat genau acht Gruppen, die apply() umbenennt (keine zweite Navigation, 53.5)", () => {
+  it("die alte Leiste hat acht Gruppen; apply() nutzt sieben Bereiche und blendet die achte aus (53.5)", () => {
     const { groups, navs } = fakeDocument();
-    assert.equal(groups.length, Nav.AREAS.length);
-    assert.equal(navs.length, Nav.AREAS.length);
+    assert.equal(groups.length, 8);
+    assert.equal(navs.length, 8);
+    assert.ok(groups.length >= Nav.AREAS.length);
   });
 });
 
 describe("apply — Leiste umbauen", () => {
-  it("benennt um, verschiebt in Bereichsreihenfolge, blendet Wallet aus und die neuen Einträge ein", () => {
+  it("benennt um, verschiebt in Bereichsreihenfolge, blendet Wallet und achte Gruppe aus", () => {
     const { doc, panel, groups, navs, byId, railButtons } = fakeDocument();
     const before = railButtons().length;
     assert.equal(Nav.apply(doc, { storage: memoryStore() }), true);
-    assert.deepEqual(groups.map((g) => g.textContent), Nav.AREAS.map((a) => a.label));
-    assert.deepEqual(navs.map((n) => n.attrs["aria-label"]), Nav.AREAS.map((a) => a.label));
+    assert.deepEqual(groups.slice(0, Nav.AREAS.length).map((g) => g.textContent), Nav.AREAS.map((a) => a.label));
+    assert.deepEqual(navs.slice(0, Nav.AREAS.length).map((n) => n.attrs["aria-label"]), Nav.AREAS.map((a) => a.label));
+    assert.equal(groups[7].hidden, true);
+    assert.equal(navs[7].hidden, true);
     Nav.AREAS.forEach((area, i) => {
       const keys = navs[i].children.map(keyOf).filter((k) => !Nav.DEFERRED.includes(k));
       assert.deepEqual(keys, area.items, area.label);
@@ -136,8 +139,8 @@ describe("apply — Leiste umbauen", () => {
     assert.deepEqual(navs.map((n) => n.children.map(keyOf).join()), snapshot);
   });
 
-  it("passt das Markup nicht (andere Gruppenzahl), bleibt die alte Leiste", () => {
-    const cut = html.replace('<div class="rail-group meta">Workflows</div>', "");
+  it("passt das Markup nicht (zu wenig Gruppen), bleibt die alte Leiste", () => {
+    const cut = html.replace('<div class="rail-group meta">Workflows</div>', "").replace('<div class="rail-group meta">Marktplatz</div>', "");
     const { doc, panel, groups } = fakeDocument(cut);
     assert.equal(Nav.apply(doc, { storage: memoryStore() }), false);
     assert.equal(groups[0].textContent, "Übersicht");

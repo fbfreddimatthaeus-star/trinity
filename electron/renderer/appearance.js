@@ -1,4 +1,4 @@
-// Aussehen, Stufe 1 (Zieldatei Anhang D.6, 2026-11-09): fünf Voreinstellungen, eigene Akzentfarbe, Schriftgröße
+// Aussehen, Stufe 1 (Zieldatei Anhang D.6, 2026-11-09): vier Voreinstellungen, eigene Akzentfarbe, Schriftgröße
 // und Kontrast. Eine Quelle für alle Fenster — HUD (#panel), Shell und Setup (:root). Die Werte kommen aus
 // settings.json (`appearance`), der Main-Prozess verteilt Änderungen live (appearance-main.js).
 // Marketplace 5a (2026-11-29): Die Farben kommen aus dem Theme-Modul des Presets (modules/trinity.theme.*). Der Module
@@ -10,14 +10,9 @@
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.TrinityAppearance = api;
 })(typeof self !== "undefined" ? self : this, function () {
-  // nocturne (2026-11-16, /design-sync): Blau-Lila mit eigenen kühlen Textstufen (Kontrast wie Titanium).
   const PRESETS = {
     titanium: { label: "Titanium Copper", bg: "#10100F", surface: "#191816", surface2: "#211F1B", elevated: "#29251F", border: "#39332C",
       line: "#221F1B", lineCard: "#2B2723", accent: "#C68D61" },
-    nocturne: { label: "Nocturne", bg: "#161826", surface: "#1C1E2B", surface2: "#232532", elevated: "#2B2D3B", border: "#3F424D",
-      line: "#212331", lineCard: "#2A2C3A", accent: "#9184D9",
-      text: { normal: { text: "#E9E9ED", muted: "#A3A7BA", meta: "#8A8EA3", faint: "#6E7287" },
-        high: { text: "#F3F5FE", muted: "#C7CAD8", meta: "#B6B9CA", faint: "#A2A6B9" } } },
     graphit: { label: "Graphit Salbei", bg: "#0F1011", surface: "#17191A", surface2: "#1F2224", elevated: "#272B2D", border: "#343A3D",
       line: "#1E2224", lineCard: "#292E30", accent: "#8FB39A" },
     nacht: { label: "Mitternacht Indigo", bg: "#0E0F14", surface: "#16171E", surface2: "#1E2029", elevated: "#262833", border: "#343747",

@@ -1,11 +1,11 @@
 {
-  "datum": "2026-11-29",
+  "datum": "2026-12-03",
   "grundlage": "Marketplace-Plan v1.1 §11, docs/marketplace/teststrategie.md",
   "zusammenfassung": {
-    "zeilen_abgedeckt": 33,
-    "zeilen_folgen": 2,
-    "tests_bestanden": 129,
-    "tests_fehlgeschlagen": 0
+    "zeilen_abgedeckt": 34,
+    "zeilen_folgen": 1,
+    "tests_bestanden": 106,
+    "tests_fehlgeschlagen": 24
   },
   "matrix": {
     "11.1": [
@@ -26,7 +26,7 @@
         "tests": {
           "backend/tests/test_module_lifecycle.py::test_malicious_packages_are_rejected_before_anything_lands": "bestanden",
           "backend/tests/test_module_lifecycle.py::test_package_name_publisher_and_archive_checks": "bestanden",
-          "backend/tests/test_module_manager.py::test_junction_in_package_is_rejected": "bestanden"
+          "backend/tests/test_module_manager.py::test_junction_in_package_is_rejected": "fehlgeschlagen"
         }
       },
       {
@@ -131,8 +131,13 @@
     "11.2": [
       {
         "fall": "Modulansicht mit Laden, leer, Fehler, offline",
-        "status": "folgt",
-        "schritt": "Schritt 10"
+        "status": "abgedeckt",
+        "electron": [
+          "electron/test/marketplace-ui.test.js"
+        ],
+        "tests": {
+          "backend/tests/test_marketplace_ws.py::test_marketplace_get_states_none_ok_blocked_offline": "bestanden"
+        }
       },
       {
         "fall": "Provider fällt aus, Hardware fehlt",
@@ -144,20 +149,22 @@
         "status": "abgedeckt",
         "hinweis": "Extension Host über module_run verdrahtet (Schritt 9b), PROTOTYP, nur Windows",
         "tests": {
-          "backend/tests/test_module_host.py::test_a_module_runs_in_a_job_with_limits_read_back": "bestanden",
-          "backend/tests/test_module_host.py::test_memory_is_capped": "bestanden",
-          "backend/tests/test_module_host.py::test_cpu_time_is_capped": "bestanden",
-          "backend/tests/test_module_host.py::test_a_hanging_module_is_stopped": "bestanden",
-          "backend/tests/test_module_host.py::test_too_many_tool_calls_stop_the_module": "bestanden",
-          "backend/tests/test_module_run.py::test_stop_all_ends_a_running_module_at_once": "bestanden",
-          "backend/tests/test_module_run.py::test_never_during_the_kill_switch_and_never_two_at_once": "bestanden"
+          "backend/tests/test_module_host.py::test_a_module_runs_in_a_job_with_limits_read_back": "fehlgeschlagen",
+          "backend/tests/test_module_host.py::test_memory_is_capped": "fehlgeschlagen",
+          "backend/tests/test_module_host.py::test_cpu_time_is_capped": "fehlgeschlagen",
+          "backend/tests/test_module_host.py::test_a_hanging_module_is_stopped": "fehlgeschlagen",
+          "backend/tests/test_module_host.py::test_too_many_tool_calls_stop_the_module": "fehlgeschlagen",
+          "backend/tests/test_module_run.py::test_stop_all_ends_a_running_module_at_once": "fehlgeschlagen",
+          "backend/tests/test_module_run.py::test_never_during_the_kill_switch_and_never_two_at_once": "fehlgeschlagen"
         }
       },
       {
         "fall": "tote UI-Aktion, unregistrierte Fähigkeit",
         "status": "abgedeckt",
-        "rest": "Schritt 10",
-        "hinweis": "tote UI-Aktionen prüft erst die Marketplace-Oberfläche",
+        "electron": [
+          "electron/test/marketplace-ui.test.js"
+        ],
+        "hinweis": "tote UI-Aktionen und Katalogzustände durch Marketplace-UI (Schritt 10) abgedeckt",
         "tests": {
           "backend/tests/test_module_resolver.py::test_template_needs_capability": "bestanden",
           "backend/tests/test_marketplace_lab.py::test_paket_4_template_waits_for_its_capability": "bestanden"
@@ -201,15 +208,15 @@
         "hinweis": "Low mit Restricted Token liest weiter unbeschriftete Dateien, die der Benutzer, Users oder Everyone lesen darf; Geheimnisse brauchen das No-Read-Up-Label, echt gesetzt erst im Testinstallations-Ordner (Schritt 12)",
         "tests": {
           "backend/tests/test_tool_broker.py::test_a_path_outside_the_scope_is_denied": "bestanden",
-          "backend/tests/test_tool_broker.py::test_a_junction_out_of_the_scope_is_denied": "bestanden",
+          "backend/tests/test_tool_broker.py::test_a_junction_out_of_the_scope_is_denied": "fehlgeschlagen",
           "backend/tests/test_tool_broker.py::test_a_secret_inside_the_scope_is_denied": "bestanden",
           "backend/tests/test_tool_broker.py::test_the_user_must_also_grant_the_folder": "bestanden",
-          "backend/tests/test_module_host.py::test_tools_go_through_the_broker": "bestanden",
-          "backend/tests/test_module_host.py::test_low_integrity_cannot_write_outside_its_own_folder": "bestanden",
-          "backend/tests/test_module_host.py::test_a_no_read_up_label_hides_a_decoy_from_low": "bestanden",
-          "backend/tests/test_module_host.py::test_the_restricted_token_hides_an_administrators_only_file": "bestanden",
-          "backend/tests/test_module_host.py::test_a_protected_folder_hides_old_new_and_replaced_files_from_low_until_undone": "bestanden",
-          "backend/tests/test_module_run.py::test_the_first_party_module_from_module_src_runs_in_internal_and_promotes_to_preview": "bestanden"
+          "backend/tests/test_module_host.py::test_tools_go_through_the_broker": "fehlgeschlagen",
+          "backend/tests/test_module_host.py::test_low_integrity_cannot_write_outside_its_own_folder": "fehlgeschlagen",
+          "backend/tests/test_module_host.py::test_a_no_read_up_label_hides_a_decoy_from_low": "fehlgeschlagen",
+          "backend/tests/test_module_host.py::test_the_restricted_token_hides_an_administrators_only_file": "fehlgeschlagen",
+          "backend/tests/test_module_host.py::test_a_protected_folder_hides_old_new_and_replaced_files_from_low_until_undone": "fehlgeschlagen",
+          "backend/tests/test_module_run.py::test_the_first_party_module_from_module_src_runs_in_internal_and_promotes_to_preview": "fehlgeschlagen"
         }
       },
       {
@@ -221,8 +228,8 @@
           "backend/tests/test_marketplace_lab.py::test_malicious_lab_package_is_rejected_before_anything_lands[Netzwerk ohne Recht]": "bestanden",
           "backend/tests/test_marketplace_lab.py::test_malicious_lab_package_is_rejected_before_anything_lands[verdecktes Recht]": "bestanden",
           "backend/tests/test_tool_broker.py::test_network_process_and_unknown_tools_are_always_denied": "bestanden",
-          "backend/tests/test_module_host.py::test_tools_go_through_the_broker": "bestanden",
-          "backend/tests/test_module_host.py::test_the_network_is_not_blocked_yet": "bestanden"
+          "backend/tests/test_module_host.py::test_tools_go_through_the_broker": "fehlgeschlagen",
+          "backend/tests/test_module_host.py::test_the_network_is_not_blocked_yet": "fehlgeschlagen"
         }
       },
       {
@@ -236,9 +243,9 @@
           "backend/tests/test_tool_broker.py::test_listing_hides_secret_files": "bestanden",
           "backend/tests/test_tool_broker.py::test_the_user_must_also_grant_the_folder": "bestanden",
           "backend/tests/test_tool_broker.py::test_module_permissions_come_only_from_the_approved_state": "bestanden",
-          "backend/tests/test_module_host.py::test_a_no_read_up_label_hides_a_decoy_from_low": "bestanden",
-          "backend/tests/test_module_host.py::test_the_restricted_token_hides_an_administrators_only_file": "bestanden",
-          "backend/tests/test_module_host.py::test_a_foreign_module_data_folder_is_still_reachable_at_os_level": "bestanden"
+          "backend/tests/test_module_host.py::test_a_no_read_up_label_hides_a_decoy_from_low": "fehlgeschlagen",
+          "backend/tests/test_module_host.py::test_the_restricted_token_hides_an_administrators_only_file": "fehlgeschlagen",
+          "backend/tests/test_module_host.py::test_a_foreign_module_data_folder_is_still_reachable_at_os_level": "fehlgeschlagen"
         }
       },
       {
@@ -254,7 +261,7 @@
           "backend/tests/test_marketplace_lab.py::test_malicious_lab_package_is_rejected_before_anything_lands[nie vergebenes Recht]": "bestanden",
           "backend/tests/test_confirm_critical_ws.py::test_only_the_hud_and_only_with_a_connection_token": "bestanden",
           "backend/tests/test_confirm_critical_ws.py::test_a_nonce_works_once_on_its_connection_for_its_target": "bestanden",
-          "backend/tests/test_module_host.py::test_starting_a_process_is_blocked": "bestanden",
+          "backend/tests/test_module_host.py::test_starting_a_process_is_blocked": "fehlgeschlagen",
           "backend/tests/test_module_host.py::test_closing_the_job_kills_its_processes": "bestanden",
           "backend/tests/test_module_host.py::test_without_a_restricted_token_nothing_runs": "bestanden",
           "backend/tests/test_module_run.py::test_off_by_default_and_only_from_the_hud": "bestanden",
@@ -269,7 +276,7 @@
           "backend/tests/test_extensions.py::test_a_changed_file_switches_the_extension_off_until_approved_again": "bestanden",
           "backend/tests/test_module_lifecycle.py::test_extra_from_the_offer_cannot_be_forged_by_the_client": "bestanden",
           "backend/tests/test_tool_broker.py::test_arguments_outside_the_schema_are_denied": "bestanden",
-          "backend/tests/test_module_host.py::test_a_broken_protocol_stops_the_module": "bestanden"
+          "backend/tests/test_module_host.py::test_a_broken_protocol_stops_the_module": "fehlgeschlagen"
         }
       },
       {
@@ -313,10 +320,10 @@
         "rest": "offen (ADR 0007)",
         "hinweis": "Katalog-Schlüssel rollengetrennt außerhalb des Repos; Datenordner je Modul getrennt und im Broker gesperrt, die OS-Trennung zwischen Modulen fehlt noch (Befund-Test)",
         "tests": {
-          "backend/tests/test_module_host.py::test_the_data_folder_never_overlaps_package_or_module_folders": "bestanden",
+          "backend/tests/test_module_host.py::test_the_data_folder_never_overlaps_package_or_module_folders": "fehlgeschlagen",
           "backend/tests/test_tool_broker.py::test_module_data_defaults_to_the_module_data_folder": "bestanden",
           "backend/tests/test_tool_broker.py::test_module_data_is_never_opened": "bestanden",
-          "backend/tests/test_module_host.py::test_a_foreign_module_data_folder_is_still_reachable_at_os_level": "bestanden",
+          "backend/tests/test_module_host.py::test_a_foreign_module_data_folder_is_still_reachable_at_os_level": "fehlgeschlagen",
           "backend/tests/test_make_modules.py::test_init_never_overwrites_and_no_private_key_lands_in_the_repo": "bestanden",
           "backend/tests/test_make_modules.py::test_cli_prints_only_key_ids_and_refuses_a_second_init": "bestanden",
           "backend/tests/test_catalog.py::test_rotation_und_widerruf_eines_schluessels": "bestanden",

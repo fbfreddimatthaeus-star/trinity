@@ -15,7 +15,7 @@ from backend.tests.test_main_panels import ask, make_core
 from backend.tests.test_module_manager import activate, write_theme
 
 REAL_MODULES = extensions.PROJECT_ROOT / "modules"
-BG = {"titanium": "#10100F", "nocturne": "#161826", "graphit": "#0F1011", "glut": "#110F0E"}
+BG = {"titanium": "#10100F", "graphit": "#0F1011", "nacht": "#0E0F14", "glut": "#110F0E"}
 
 
 @pytest.fixture
@@ -56,7 +56,7 @@ def test_real_theme_modules_are_valid_and_readable(themes):
                 assert points.contrast(data["text"][level]["text"], data[surface]) >= minimum, (mod_id, level)
 
 
-@pytest.mark.parametrize("preset, expected", [(None, "titanium"), ("nocturne", "nocturne"), ("bogus", "titanium")])
+@pytest.mark.parametrize("preset, expected", [(None, "titanium"), ("graphit", "graphit"), ("bogus", "titanium")])
 def test_preset_picks_the_theme_module_the_others_rest(themes, preset, expected):
     mgr = manager(preset)
     st = statuses(mgr)
@@ -71,9 +71,9 @@ def test_preset_picks_the_theme_module_the_others_rest(themes, preset, expected)
 
 
 def test_sync_writes_only_on_change(themes):
-    mgr = manager("nocturne")
+    mgr = manager("graphit")
     assert mgr.sync_theme() is True
-    assert saved()["appearance"]["theme"]["tokens"]["bg"] == BG["nocturne"]
+    assert saved()["appearance"]["theme"]["tokens"]["bg"] == BG["graphit"]
     before = config.SETTINGS_PATH.read_bytes()
     assert mgr.sync_theme() is False and config.SETTINGS_PATH.read_bytes() == before
 
@@ -94,38 +94,38 @@ def test_deactivated_preset_module_falls_back_and_select_brings_it_back(themes):
     mgr = manager("graphit")
     assert mgr.deactivate(BUNDLED_THEMES["graphit"])[0] is True
     assert saved()["appearance"]["theme"] == {"for": "graphit", "tokens": None, "vars": None}
-    mgr.settings["appearance"]["preset"] = "nocturne"
+    mgr.settings["appearance"]["preset"] = "nacht"
     mgr.select_theme()
-    assert saved()["appearance"]["theme"]["tokens"]["bg"] == BG["nocturne"]
+    assert saved()["appearance"]["theme"]["tokens"]["bg"] == BG["nacht"]
 
 
 def test_broken_preset_module_shows_the_fallback_and_start_continues(themes):
-    (themes["bundled"] / BUNDLED_THEMES["nocturne"] / "data.json").write_text("{}", encoding="utf-8")
-    mgr = manager("nocturne")
-    assert statuses(mgr)[BUNDLED_THEMES["nocturne"]][0] == "broken"
+    (themes["bundled"] / BUNDLED_THEMES["graphit"] / "data.json").write_text("{}", encoding="utf-8")
+    mgr = manager("graphit")
+    assert statuses(mgr)[BUNDLED_THEMES["graphit"]][0] == "broken"
     assert mgr.theme_snapshot()["tokens"] is None
     mgr.select_theme()                                # kein Absturz, Rückfall bleibt
     assert saved()["appearance"]["theme"]["tokens"] is None
 
 
 def test_modules_off_means_fallback_theme(themes):
-    mgr = ExtensionManager({"extensions": {"enabled": False}, "appearance": {"preset": "nocturne"}})
-    assert mgr.theme_snapshot() == {"for": "nocturne", "tokens": None, "vars": None}
+    mgr = ExtensionManager({"extensions": {"enabled": False}, "appearance": {"preset": "graphit"}})
+    assert mgr.theme_snapshot() == {"for": "graphit", "tokens": None, "vars": None}
     assert mgr.info()["theme_vars"] == {}
 
 
 def test_local_theme_needs_a_choice_and_the_preset_takes_the_slot_back(themes):
     write_theme(themes["local"])
-    mgr = manager("nocturne")
+    mgr = manager("graphit")
     assert "Stattdessen verwenden" in activate(mgr, "acme.theme.blau")[1]       # blockieren statt still abschalten
     assert activate(mgr, "acme.theme.blau", choose=True)[0] is True
     st = statuses(mgr)
-    assert st["acme.theme.blau"][0] == "active" and st[BUNDLED_THEMES["nocturne"]][0] != "active"
+    assert st["acme.theme.blau"][0] == "active" and st[BUNDLED_THEMES["graphit"]][0] != "active"
     assert saved()["appearance"]["theme"]["tokens"]["bg"] == "#101418"
     assert mgr.info()["theme_vars"]["--bg"] == "#101418"                        # nur noch Diagnose: Fenster lesen appearance.theme (5a)
-    mgr.select_theme()                                                            # Panel „Aussehen“: Nocturne
-    assert statuses(mgr)[BUNDLED_THEMES["nocturne"]][0] == "active"
-    assert saved()["appearance"]["theme"]["tokens"]["bg"] == BG["nocturne"]
+    mgr.select_theme()                                                            # Panel „Aussehen“: Graphit
+    assert statuses(mgr)[BUNDLED_THEMES["graphit"]][0] == "active"
+    assert saved()["appearance"]["theme"]["tokens"]["bg"] == BG["graphit"]
 
 
 def test_v1_theme_keeps_its_vars_on_the_preset_tokens(themes):
@@ -143,11 +143,11 @@ def test_v1_theme_keeps_its_vars_on_the_preset_tokens(themes):
     assert set(snap["vars"]) == set(extensions.THEME_VARS)
 
 
-def test_startup_keeps_nocturne_for_existing_installs_once(themes):
-    mgr = manager(setup={"completed": True})
+def test_startup_migrates_legacy_nocturne_to_titanium_once(themes):
+    mgr = manager("nocturne", setup={"completed": True})
     assert mgr.startup_theme() is True
     stored = saved()["appearance"]
-    assert stored["preset"] == "nocturne" and stored["theme"]["tokens"]["bg"] == BG["nocturne"]
+    assert stored["preset"] == "titanium" and stored["theme"]["tokens"]["bg"] == BG["titanium"]
     before = config.SETTINGS_PATH.read_bytes()
     assert mgr.startup_theme() is False and config.SETTINGS_PATH.read_bytes() == before
 
