@@ -115,6 +115,8 @@ from backend.services.stt_service import STTService, list_audio_devices, list_in
 from backend.services.task_manager import (CANCELLED, COMPLETED, FAILED, TaskCancelled, TaskManager, UsageExecutor,
                                            failure_text)
 from backend.services.telegram_service import TelegramService
+from backend.services.link_client import LinkClient
+from backend.services.link_manager import LinkManager
 from backend.services.trinity_connect import TrinityConnectService
 from backend.services import tts_service
 from backend.services.tts_service import TTSService
@@ -400,17 +402,49 @@ PANEL_SETTINGS: dict[str, tuple] = {
     "appearance.font_scale": (("normal", "large"), True, "normal"),
     "appearance.contrast": (("normal", "high"), True, "normal"),
     "appearance.core_style": (("particles", "lines", "off"), True, "particles"),   # Anhang E.1: Core-Darstellung
+    # Vollständige Settings-UI ohne settings.json (RAM/Modell-Profil, Budget, versteckte Schalter)
+    "local_llm.model_profile": (("compact_7b", "standard_14b", "custom"), True, "compact_7b"),
+    "memory_guard.auto_fallback": (bool, True, True),
+    "budget.daily_limit_usd": ({"type": "float", "min": 0.0, "max": 500.0}, True, 2.0),
+    "apps.search_url": (re.compile(r'(?:https://[^\s\x00-\x1f<>"]*\{query\}[^\s\x00-\x1f<>"]*)?'), True, ""),
+    "deep_local.enabled": (bool, True, False),
+    "colibri.enabled": (bool, True, False),
+    "fugu.ensemble.number_check": (bool, True, True),
+    "attachments.max_file_mb": ({"type": "int", "min": 1, "max": 200}, True, 20),
+    "attachments.max_total_mb": ({"type": "int", "min": 1, "max": 500}, True, 30),
+    "code_agent.enabled": (bool, True, True),
+    "tour.enabled": (bool, False, True),
+    "learn.contact": (re.compile(r'[^\x00-\x1f<>"|?*]{0,120}'), True, ""),
+    "memory_explorer.enabled": (bool, True, True),
+    "agents.run_log_enabled": (bool, True, True),
+    "logs.retention_days": ({"type": "int", "min": 0, "max": 3650}, False, 0),
 }
 
 
 def panel_setting_value(key: object, value: object) -> tuple[bool, object]:
     """Prüft einen Wert wie das Settings-Panel: (gültig, bereinigter Wert). Auch für Backups (27.5)."""
     spec = PANEL_SETTINGS.get(key) if isinstance(key, str) else None
-    if spec is not None and isinstance(spec[0], re.Pattern) and isinstance(value, str):
+    if spec is None:
+        return False, value
+    rule = spec[0]
+    if isinstance(rule, dict):
+        kind = rule.get("type")
+        if isinstance(value, bool):
+            return False, value
+        try:
+            num = int(value) if kind == "int" else float(value)
+        except (TypeError, ValueError):
+            return False, value
+        if kind == "int" and isinstance(value, float) and not value.is_integer():
+            return False, value
+        if num != num or num < rule["min"] or num > rule["max"]:
+            return False, value
+        return True, (int(num) if kind == "int" else round(float(num), 4))
+    if isinstance(rule, re.Pattern) and isinstance(value, str):
         value = value.strip()
-        return spec[0].fullmatch(value) is not None, value
-    return spec is not None and (
-        isinstance(value, bool) if spec[0] is bool else (isinstance(value, str) and value in spec[0])), value
+        return rule.fullmatch(value) is not None, value
+    return (
+        isinstance(value, bool) if rule is bool else (isinstance(value, str) and value in rule)), value
 
 
 # Security-Review 2026-11-17: Diese Ein-Schalter kommen aus einem Archiv auch mit „true“ zurück (reine Darstellung).
@@ -473,6 +507,11 @@ PANEL_WS_HANDLERS = {
     "connect_status": "_ws_connect_status",
     "connect_remove_device": "_ws_connect_remove_device",
     "connect_test_push": "_ws_connect_test_push",
+    "link_status": "_ws_link_status",
+    "link_pair_instance": "_ws_link_pair_instance",
+    "link_set_scopes": "_ws_link_set_scopes",
+    "link_disconnect": "_ws_link_disconnect",
+    "link_halt": "_ws_link_halt",
     "contacts_get": "_ws_contacts_get",   # 2026-11-14 (Anhang E.2): Kontakte im Vault, Zugriff "keiner"
     "contact_save": "_ws_contact_save",
     "contact_delete": "_ws_contact_delete",
@@ -518,6 +557,7 @@ PANEL_WS_HANDLERS = {
     "discover_get": "_ws_discover_get",
     "provenance_get": "_ws_provenance_get",       # Produktreife 5c: Ansicht „Grundlage“ einer Antwort
     "traces_get": "_ws_traces_get",               # Vorschlag a (2026-11-16): Antwort-Traces im Bereich Verlauf
+    "observability_get": "_ws_observability_get", # Produktive Observability (Laufzeit, Tokens, Budget, Routen)
     "context_get": "_ws_context_get",             # Vorschlag c (2026-11-16): Kontext Personal/Work (ADR 0001)
     "context_set": "_ws_context_set",
     "area_set": "_ws_area_set",                   # 2026-11-21 (Zieldatei 37): persönliche Lebensbereiche
@@ -556,6 +596,8 @@ PANEL_WS_HANDLERS = {
     "payment_decide": "_ws_payment_decide",
     "budget_decide": "_ws_budget_decide",
     "budget_set": "_ws_budget_set",
+    "budget_prices_get": "_ws_budget_prices_get",
+    "budget_prices_update": "_ws_budget_prices_update",
     "wallet_budgets_get": "_ws_wallet_budgets_get",
     "wallet_get": "_ws_wallet_get",
     "wallet_create": "_ws_wallet_create",
@@ -571,6 +613,9 @@ PANEL_WS_HANDLERS = {
     "dev_mode_get": "_ws_dev_mode_get",
     "dev_mode_enable": "_ws_dev_mode_enable",
     "dev_mode_disable": "_ws_dev_mode_disable",
+    "selfdev_pending_get": "_ws_selfdev_pending_get",
+    "selfdev_approve": "_ws_selfdev_approve",
+    "selfdev_reject": "_ws_selfdev_reject",
     # 2026-11-11 — Coding im Terminal (backend/cli.py) und Dateizugriff (Settings → Dateizugriff)
     "code_open": "_ws_code_open",
     "code_start": "_ws_code_start",
@@ -1036,7 +1081,14 @@ class TrinityCore:
             self.fugu.task_manager = self.task_manager
         # 2026-09-23 — Trinity Connect (Aufgabe 3): Geräte/Apps auf Port 8766.
         # Hier nur konstruiert; Server-Start + Master-Token in main_async().
-        self.connect = TrinityConnectService(settings, on_message=self.handle_connect_message, broadcast_fn=self.broadcast)
+        self.link_manager = LinkManager(settings, on_chat=self.handle_connect_message)
+        self.link_client = LinkClient(self.link_manager)
+        self.connect = TrinityConnectService(
+            settings,
+            on_message=self.handle_connect_message,
+            broadcast_fn=self.broadcast,
+            link_manager=self.link_manager,
+        )
         # Zieldatei 42 (2026-11-21): Entscheidungs-Akten in Entscheidungen/ — nur lokal, nur im Kontext Personal
         self.decision_records = DecisionRecords(settings, self.memory, self.router, context_fn=lambda: self.context)
         self.orchestrator.decision_records = self.decision_records
@@ -1713,7 +1765,19 @@ class TrinityCore:
                     return                      # ein Spiel läuft — der Spielmodus wärmt nach dem Spiel selbst vor
             except Exception:  # noqa: BLE001 — Regel 4: dann eben ohne Spiel-Prüfung
                 pass
-            self.local.warm_up(model)
+            self._schedule_broadcast({
+                "type": "startup_progress",
+                "stage": "llm_warmup",
+                "progress_pct": 40,
+                "message": f"Lade lokales Modell {model} …",
+            })
+            ok = self.local.warm_up(model)
+            self._schedule_broadcast({
+                "type": "startup_progress",
+                "stage": "llm_warmup",
+                "progress_pct": 100 if ok else 0,
+                "message": f"Modell {model} bereit." if ok else f"Modell {model} wird bei Bedarf geladen.",
+            })
 
         threading.Thread(target=run, name="warmup", daemon=True).start()
 
@@ -4263,7 +4327,11 @@ class TrinityCore:
         items = [
             {"key": key, "value": cfg_get(current, key, default),
              "options": list(allowed) if isinstance(allowed, tuple) else None, "live": live,
-             "kind": "text" if isinstance(allowed, re.Pattern) else ("choice" if isinstance(allowed, tuple) else "bool")}
+             "kind": ("number" if isinstance(allowed, dict)
+                      else ("text" if isinstance(allowed, re.Pattern)
+                            else ("choice" if isinstance(allowed, tuple) else "bool"))),
+             **({"min": allowed["min"], "max": allowed["max"],
+                 "step": 1 if allowed["type"] == "int" else 0.1} if isinstance(allowed, dict) else {})}
             for key, (allowed, live, default) in PANEL_SETTINGS.items()
         ]
         # 2026-11-22: das Ausgabegerät prüft die Text-Regel, im Panel steht aber die Geräteliste („“ = Windows-Standard)
@@ -4332,6 +4400,27 @@ class TrinityCore:
         elif key == "apps.browser":
             # ControlService liest apps.browser bei jedem „Öffne den Browser“ aus diesem Dict
             self.settings.setdefault("apps", {})["browser"] = value
+        elif key == "budget.daily_limit_usd":
+            self.settings.setdefault("budget", {})["daily_limit_usd"] = value
+            if hasattr(self, "budget_guard") and self.budget_guard is not None:
+                self.budget_guard.daily_limit = float(value)
+        elif key == "memory_guard.auto_fallback":
+            self.settings.setdefault("memory_guard", {})["auto_fallback"] = bool(value)
+        elif key == "local_llm.model_profile":
+            self.settings.setdefault("local_llm", {})["model_profile"] = value
+            if value == "compact_7b":
+                self.settings["local_llm"]["primary_model"] = "qwen2.5:7b"
+                self.settings["local_llm"]["code_model"] = "qwen2.5:7b"
+            elif value == "standard_14b":
+                self.settings["local_llm"]["primary_model"] = "qwen2.5:14b"
+                self.settings["local_llm"]["code_model"] = "qwen2.5-coder:14b"
+        else:
+            # Generisches Live-Nachführen in self.settings für einfache Schalter/Zahlen
+            node = self.settings
+            parts = key.split(".")
+            for part in parts[:-1]:
+                node = node.setdefault(part, {})
+            node[parts[-1]] = value
 
     async def _ws_settings_update(self, ws, data) -> None:
         key, value = data.get("key"), data.get("value")
@@ -4347,6 +4436,13 @@ class TrinityCore:
         for part in parts[:-1]:
             node = node.setdefault(part, {})
         node[parts[-1]] = value
+        if key == "local_llm.model_profile":
+            if value == "compact_7b":
+                patch.setdefault("local_llm", {})["primary_model"] = "qwen2.5:7b"
+                patch["local_llm"]["code_model"] = "qwen2.5:7b"
+            elif value == "standard_14b":
+                patch.setdefault("local_llm", {})["primary_model"] = "qwen2.5:14b"
+                patch["local_llm"]["code_model"] = "qwen2.5-coder:14b"
         ok = await self._in_executor(update_settings, patch)
         if ok and spec[1]:
             self._apply_live_setting(key, value)
@@ -4355,6 +4451,57 @@ class TrinityCore:
             "type": "settings_saved", "key": key, "value": value, "ok": bool(ok), "restart_needed": bool(ok and not spec[1]),
             "message": ("Gespeichert." if spec[1] else "Gespeichert — wirkt nach einem Backend-Neustart.") if ok
             else "Konnte settings.json nicht schreiben (siehe Log).",
+        })
+
+    _PRICE_TEMPLATES = {
+        "openrouter_free": {"label": "OpenRouter Free ($0 / $0)", "provider": "openrouter", "input_per_1m": 0.0, "output_per_1m": 0.0},
+        "groq_oss": {"label": "Groq GPT-OSS 120B ($0.15 / $0.75)", "provider": "groq", "input_per_1m": 0.15, "output_per_1m": 0.75},
+        "gemini_flash": {"label": "Gemini Flash ($0.10 / $0.40)", "provider": "gemini", "input_per_1m": 0.10, "output_per_1m": 0.40},
+        "openai_4o": {"label": "OpenAI GPT-4o ($2.50 / $10.00)", "provider": "openai", "input_per_1m": 2.50, "output_per_1m": 10.00},
+        "anthropic_sonnet": {"label": "Anthropic Sonnet ($3.00 / $15.00)", "provider": "anthropic", "input_per_1m": 3.00, "output_per_1m": 15.00},
+    }
+
+    async def _ws_budget_prices_get(self, ws, data) -> None:  # noqa: ARG002
+        prices = cfg_get(self.settings, "budget.prices", {}) or {}
+        limit = float(cfg_get(self.settings, "budget.daily_limit_usd", 2.0) or 0.0)
+        await self._reply(ws, {
+            "type": "budget_prices_info",
+            "daily_limit_usd": limit,
+            "prices": prices,
+            "templates": self._PRICE_TEMPLATES,
+        })
+
+    async def _ws_budget_prices_update(self, ws, data) -> None:
+        raw = (data or {}).get("prices")
+        if not isinstance(raw, dict):
+            await self._reply(ws, {"type": "budget_prices_saved", "ok": False, "message": "Ungültiges Preisformat."})
+            return
+        cleaned: dict[str, dict[str, float]] = {}
+        for prov, entry in raw.items():
+            if not isinstance(prov, str) or not re.fullmatch(r"[a-z0-9_.-]{1,40}", prov.strip()):
+                await self._reply(ws, {"type": "budget_prices_saved", "ok": False, "message": f"Ungültiger Anbietername: {prov}"})
+                return
+            if not isinstance(entry, dict):
+                await self._reply(ws, {"type": "budget_prices_saved", "ok": False, "message": f"Preise für {prov} fehlen."})
+                return
+            try:
+                inp = float(entry.get("input_per_1m", 0.0))
+                out = float(entry.get("output_per_1m", 0.0))
+            except (TypeError, ValueError):
+                await self._reply(ws, {"type": "budget_prices_saved", "ok": False, "message": f"Ungültige Zahlen für {prov}."})
+                return
+            if inp < 0 or out < 0 or inp > 1000 or out > 1000 or inp != inp or out != out:
+                await self._reply(ws, {"type": "budget_prices_saved", "ok": False, "message": f"Preis außerhalb 0..1000 für {prov}."})
+                return
+            cleaned[prov.strip()] = {"input_per_1m": round(inp, 4), "output_per_1m": round(out, 4)}
+        ok = await self._in_executor(update_settings, {"budget": {"prices": cleaned}})
+        if ok:
+            self.settings.setdefault("budget", {})["prices"] = cleaned
+        await self._reply(ws, {
+            "type": "budget_prices_saved",
+            "ok": bool(ok),
+            "prices": cleaned,
+            "message": "Anbieterpreise gespeichert." if ok else "Konnte settings.json nicht schreiben.",
         })
 
     # --- Memory (Vault + RAG) ---------------------------------------------
@@ -4727,6 +4874,45 @@ class TrinityCore:
         if info:
             await self._reply(ws, {"type": "backup_result", "action": "restore", "ok": False, "error": info,
                                    **await self._in_executor(self._backup_state)})
+
+    async def _ws_selfdev_pending_get(self, ws, data) -> None:
+        items = await self._in_executor(self.self_dev.pending_approvals)
+        await self._reply(ws, {"type": "selfdev_pending_list", "items": items})
+
+    async def _ws_selfdev_approve(self, ws, data) -> None:
+        """Direkte Freigabe aus der App-Inbox (Stufe B via Electron Main)."""
+        fields = confirm_gate.target("selfdev_approve", data)
+        sid = str(fields.get("suggestion_id") or "").strip()
+
+        def describe():
+            if not sid:
+                return "Vorschlags-ID fehlt."
+            pending = self.self_dev.pending_approvals()
+            match = next((p for p in pending if p.get("suggestion_id") == sid), None)
+            if not match:
+                return "Dieser Vorschlag wartet nicht mehr auf eine Freigabe."
+            kind = "Erweiterung" if match.get("category") == "new_extension" else "Kern-Änderung (Entwicklermodus)"
+            targets = ", ".join(match.get("target_files") or []) or "siehe Vorschlag"
+            return (
+                f"Selbstentwicklung freigeben?\n\n"
+                f"Art: {kind}\n"
+                f"Vorschlag: {match.get('title') or sid}\n"
+                f"Ziel: {targets}\n\n"
+                f"ID: {sid}"
+            ), {"tier": "B"}
+
+        ok, info = await self._critical(ws, "selfdev_approve", data, describe)
+        if ok:
+            res = await self._in_executor(self.self_dev.decide_from_app, sid, True, "app_inbox")
+            await self._reply(ws, {"type": "selfdev_decision_result", **res, "items": await self._in_executor(self.self_dev.pending_approvals)})
+            return
+        if info:
+            await self._reply(ws, {"type": "selfdev_decision_result", "ok": False, "suggestion_id": sid, "message": info})
+
+    async def _ws_selfdev_reject(self, ws, data) -> None:
+        sid = str((data or {}).get("suggestion_id") or "").strip()
+        res = await self._in_executor(self.self_dev.decide_from_app, sid, False, "app_inbox")
+        await self._reply(ws, {"type": "selfdev_decision_result", **res, "items": await self._in_executor(self.self_dev.pending_approvals)})
 
     # --- Models / Cloud-Provider (Aufgabe 2) ------------------------------
     def _providers_info(self) -> dict:
@@ -5285,7 +5471,70 @@ class TrinityCore:
             "chat_id_known": bool(self.telegram.chat_id),
         }
         status["dashboard"] = {"running": self.dashboard_running, "port": self.dashboard_port}
+        link_state = self.link_manager.status()
+        link_state["saved_instances"] = self.link_client.list_instances()
+        status["link"] = link_state
         await self._reply(ws, {"type": "connect_status", **status})
+
+    async def _ws_link_status(self, ws, data) -> None:
+        link_state = self.link_manager.status()
+        link_state["saved_instances"] = self.link_client.list_instances()
+        await self._reply(ws, {"type": "link_status", **link_state})
+
+    async def _ws_link_pair_instance(self, ws, data) -> None:
+        url = str(data.get("url") or "").strip()
+        master_token = str(data.get("master_token") or "").strip()
+        name = str(data.get("name") or "Remote Trinity").strip()
+        trust_tier = str(data.get("trust_tier") or "paired").strip()
+        scopes = data.get("scopes") if isinstance(data.get("scopes"), list) else ["chat", "tools"]
+        if not url or not master_token:
+            await self._reply(ws, {"type": "link_pair_result", "ok": False, "error": "URL und Pairing-/Master-Token erforderlich."})
+            return
+        try:
+            entry = await self._in_executor(
+                lambda: self.link_client.pair_and_save(url, master_token, name=name, trust_tier=trust_tier, requested_scopes=scopes)
+            )
+            full_cfg = next((i for i in self.link_client._load() if i.get("instance_id") == entry["instance_id"]), None)
+            if full_cfg is not None:
+                self.link_client.start_instance(full_cfg, reconnect=True)
+            await self._reply(ws, {"type": "link_pair_result", "ok": True, "instance": entry})
+            await self._ws_connect_status(ws, data)
+        except Exception as exc:  # noqa: BLE001
+            await self._reply(ws, {"type": "link_pair_result", "ok": False, "error": str(exc)})
+
+    async def _ws_link_set_scopes(self, ws, data) -> None:
+        actor_id = str(data.get("actor_id") or "").strip()
+        trust_tier = data.get("trust_tier")
+        scopes = data.get("scopes") if isinstance(data.get("scopes"), list) else None
+        if not actor_id:
+            await self._reply(ws, {"type": "link_scopes_updated", "ok": False, "error": "actor_id fehlt."})
+            return
+        try:
+            grant = self.link_manager.set_peer_grant(actor_id, trust_tier=trust_tier, scopes=scopes)
+            await self._reply(ws, {"type": "link_scopes_updated", "ok": True, "actor_id": actor_id, "grant": grant})
+            await self._ws_connect_status(ws, data)
+        except ValueError as exc:
+            await self._reply(ws, {"type": "link_scopes_updated", "ok": False, "error": str(exc)})
+
+    async def _ws_link_disconnect(self, ws, data) -> None:
+        actor_id = str(data.get("actor_id") or "").strip()
+        remove = bool(data.get("remove", False))
+        ok = False
+        if actor_id.startswith("instance:"):
+            ok = await self.link_client.disconnect(actor_id.split(":", 1)[1], remove=remove)
+        elif actor_id:
+            ok = self.link_manager.unregister_session(actor_id)
+        await self._reply(ws, {"type": "link_disconnected", "ok": ok, "actor_id": actor_id})
+        await self._ws_connect_status(ws, data)
+
+    async def _ws_link_halt(self, ws, data) -> None:
+        if data.get("resume"):
+            self.link_manager.resume()
+            closed = 0
+        else:
+            closed = self.link_manager.halt_all()
+        await self._reply(ws, {"type": "link_halted", "halted": self.link_manager.halted, "closed": closed})
+        await self._ws_connect_status(ws, data)
 
     async def _ws_connect_remove_device(self, ws, data) -> None:
         device_id = data.get("device_id")
@@ -6462,6 +6711,65 @@ class TrinityCore:
         items = list(reversed(self._answer_traces)) if enabled else []
         await self._reply(ws, {"type": "traces_info", "enabled": enabled, "items": items})
 
+    def _observability_snapshot(self) -> dict:
+        """Echte Laufzeit-, Modell-, Token- und Budgetdaten für das Observability-Panel (ohne Geheimnisse)."""
+        weekly = token_log.weekly_report(days=7)
+        spent_today = round(float(self.budget_guard.spent_today()), 4)
+        daily_limit = float(cfg_get(self.settings, "budget.daily_limit_usd", 2.0) or 0.0)
+        spent_pct = round(float(self.budget_guard.spent_pct()), 1) if daily_limit > 0 else 0.0
+
+        traces = list(reversed(self._answer_traces[-25:]))
+        local_count = sum(1 for t in traces if t.get("where") == "lokal")
+        cloud_count = sum(1 for t in traces if t.get("where") == "cloud")
+
+        tasks_list = []
+        if getattr(self, "task_manager", None) is not None:
+            try:
+                tasks_list = list(self.task_manager.list_tasks())
+            except Exception:  # noqa: BLE001
+                tasks_list = []
+        active_tasks = sum(1 for t in tasks_list if t.get("status") in ("running", "queued", "paused"))
+
+        ram_info = {}
+        try:
+            hw = getattr(self, "_hardware_cache", None) or {}
+            ram_info = {
+                "ram_total_gb": hw.get("ram_total_gb"),
+                "ram_free_gb": hw.get("ram_free_gb"),
+                "vram_gb": hw.get("vram_gb"),
+                "gpu": hw.get("gpu_name"),
+            }
+        except Exception:  # noqa: BLE001
+            ram_info = {}
+
+        return {
+            "type": "observability_info",
+            "budget": {
+                "spent_today_usd": spent_today,
+                "daily_limit_usd": daily_limit,
+                "spent_pct": spent_pct,
+                "claude_allowed": bool(self.budget_guard.claude_allowed()),
+            },
+            "tokens_7d": weekly,
+            "routing": {
+                "local_count": local_count,
+                "cloud_count": cloud_count,
+                "primary_model": cfg_get(self.settings, "local_llm.primary_model", "qwen2.5:7b"),
+                "recent": traces[:12],
+            },
+            "runtime": {
+                "active_tasks": active_tasks,
+                "total_tasks": len(tasks_list),
+                "ws_port": getattr(self, "ws_port", cfg_get(self.settings, "websocket.port", 8765)),
+                "dashboard_port": getattr(self, "dashboard_port", cfg_get(self.settings, "dashboard.port", 8090)),
+                **ram_info,
+            },
+        }
+
+    async def _ws_observability_get(self, ws, data) -> None:  # noqa: ARG002
+        snap = await self._in_executor(self._observability_snapshot)
+        await self._reply(ws, snap)
+
     async def _ws_provenance_get(self, ws, data) -> None:
         """5c (46.5): die Grundlage einer Antwort, aufgelöst nach den Regeln von JETZT (Kontext, Lebensbereich,
         Datenklasse). Liest nur, ändert nichts."""
@@ -6488,12 +6796,27 @@ class TrinityCore:
         """Kontext und Datenraum fürs HUD — beim Work-Kontext nur der Ordnername, nie ein ganzer Pfad."""
         base = workflows.data_dir(self.settings, self.context)
         space = "Vault" if self.context == "personal" else (base.name if base else "nicht eingerichtet")
+        dock_info = {"enabled": False, "connected": False, "workspace_name": "", "mode": "local"}
+        if getattr(self, "dock_client", None) is not None:
+            try:
+                ds = self.dock_client.status()
+                conn = bool(ds.get("enabled") and ds.get("paired") and not ds.get("halted"))
+                ws_name = str(ds.get("organization_name") or ds.get("workspace_name") or "")
+                dock_info = {
+                    "enabled": bool(ds.get("enabled")),
+                    "connected": conn,
+                    "workspace_name": ws_name,
+                    "mode": "connected" if conn else "local",
+                }
+            except Exception:  # noqa: BLE001
+                pass
         return {"type": "context_info", "context": self.context, "label": workflows.CONTEXT_LABELS[self.context],
                 "data_space": space, "processing": workflows.processing(self.settings, self.context),   # 18.4
                 # 37: Lebensbereich innerhalb von Personal — nur Kennung und Name, gibt keine Rechte
                 "area": self.memory.area,
                 "area_label": personal_areas.label_of(self.memory.areas, self.memory.area) or "Allgemein",
-                "areas": [dict(a) for a in self.memory.areas]}
+                "areas": [dict(a) for a in self.memory.areas],
+                "dock": dock_info}
 
     def _workflows_message(self) -> dict:
         return {"type": "workflows_info", "enabled": self.workflows.enabled, "context": self.context,
@@ -7827,10 +8150,24 @@ async def main_async() -> None:
         core.notify(f"{migrated} Schlüssel aus config/settings.json liegen jetzt {where}; in der Datei steht nur noch "
                     "ein Verweis.", level="info")
 
+    import atexit
     import websockets
+    from backend.services import runtime_ports
 
     host = cfg_get(settings, "websocket.host", "localhost")
     port = cfg_get(settings, "websocket.port", 8765)
+    if not os.environ.get("TRINITY_SETTINGS_PATH"):
+        ports_file = PROJECT_ROOT / "config" / "runtime_ports.json"
+        resolved = runtime_ports.resolve_runtime_ports(settings, PROJECT_ROOT, ports_file)
+        port = resolved["ws_port"]
+        core.ws_port = resolved["ws_port"]
+        core.dashboard_port = resolved["dashboard_port"]
+        settings.setdefault("websocket", {})["port"] = resolved["ws_port"]
+        settings.setdefault("dashboard", {})["port"] = resolved["dashboard_port"]
+        settings.setdefault("trinity_connect", {})["port"] = resolved["connect_port"]
+        atexit.register(runtime_ports.cleanup_runtime_ports, ports_file)
+    else:
+        core.ws_port = port
 
     loop = asyncio.get_running_loop()
     # Kosten je Aufgabe (27.4): run_in_executor(None, …) gibt die laufende Aufgabe an den Worker weiter
@@ -7900,12 +8237,14 @@ async def main_async() -> None:
 
     dashboard_zeroconf = await _start_dashboard_server(core, settings)
     await _start_trinity_connect(core)
+    core.link_client.start_all()
     if core.dock.enabled:
         asyncio.create_task(_dock_loop(core))
 
     try:
         await server.wait_closed()
     finally:
+        await core.link_client.stop_all()
         core.telegram.stop_polling()
         if dashboard_zeroconf is not None:
             from backend.dashboard import mdns

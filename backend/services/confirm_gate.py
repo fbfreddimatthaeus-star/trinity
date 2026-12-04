@@ -34,6 +34,7 @@ TIER = {
     "extension_rollback": "A",
     "backup_restore": "B",
     "update_install": "B",
+    "selfdev_approve": "B",
 }
 # Nur diese Felder werden bestätigt UND danach ausgeführt — was nicht hier steht, kommt nicht an.
 TARGET_FIELDS = {
@@ -46,6 +47,7 @@ TARGET_FIELDS = {
     "extension_rollback": ("id",),
     "backup_restore": ("name", "areas"),
     "update_install": ("target",),
+    "selfdev_approve": ("suggestion_id",),
 }
 
 

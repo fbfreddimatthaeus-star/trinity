@@ -1,6 +1,6 @@
 # Prompt Injection
 
-Status: GEPLANT (Marketplace, Schritt 2, 2026-11-28). Grundlage:
+Status: IMPLEMENTIERT (Marketplace, Schritt 12, 2026-12-04; Evals in `docs/evals/prompt-injection-suite.md`). Grundlage:
 Marketplace-Plan v1.1 §9.1, Zieldatei v7.2 §9.
 
 ## Regeln

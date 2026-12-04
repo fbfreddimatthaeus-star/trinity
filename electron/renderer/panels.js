@@ -102,6 +102,7 @@
     const panelEl = document.getElementById("side-panel");
     const titleEl = document.getElementById("side-panel-title");
     const subtitleEl = document.getElementById("side-panel-subtitle");
+    const tabsEl = document.getElementById("side-panel-tabs");
     const bodyEl = document.getElementById("side-panel-body");
     const closeBtn = document.getElementById("side-panel-close");
     // Zieldatei 27.7: „?“ im Panel-Kopf blendet den Hilfetext (panel-help.js) ein und aus
@@ -110,6 +111,7 @@
     const buttons = [...document.querySelectorAll(".rail [data-panel]")];
     let openId = null;
     let hideTimer = null;
+    const lastTabByGroup = new Map();
     // Anhang E.8: Fokus zurück an den Auslöser; Hinweis, wenn das Backend fehlt oder nicht antwortet
     const ANSWER_TIMEOUT_MS = 10000;
     let returnFocus = null;
@@ -145,10 +147,48 @@
     };
 
     function setActive(id) {
+      const grp = window.TrinityNavV2?.groupForPanel?.(id);
       for (const btn of buttons) {
-        const active = btn.dataset.panel === id;
+        const active = btn.dataset.panel === id || Boolean(grp && btn.dataset.panel === grp.key);
         btn.classList.toggle("active", active);
         btn.setAttribute("aria-pressed", active ? "true" : "false");
+      }
+    }
+
+    function renderTabs(id) {
+      if (!tabsEl) return;
+      clear(tabsEl);
+      const grp = window.TrinityNavV2?.groupForPanel?.(id);
+      if (!grp || grp.tabs.length <= 1) {
+        tabsEl.hidden = true;
+        return;
+      }
+      tabsEl.hidden = false;
+      const tabButtons = [];
+      for (const tab of grp.tabs) {
+        const selected = tab.id === id;
+        const btn = h("button", {
+          class: "sp-tab",
+          type: "button",
+          text: tab.label,
+          attrs: { role: "tab", "aria-selected": String(selected), tabindex: selected ? "0" : "-1" },
+          on: {
+            click: () => {
+              if (tab.id !== openId) openPanel(tab.id, { focus: false });
+            },
+            keydown: (e) => {
+              const at = tabButtons.indexOf(btn);
+              const nextIdx = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: tabButtons.length - 1 }[e.key];
+              if (nextIdx === undefined) return;
+              e.preventDefault();
+              const target = tabButtons[(nextIdx + tabButtons.length) % tabButtons.length];
+              target?.focus();
+              target?.click();
+            },
+          },
+        });
+        tabButtons.push(btn);
+        tabsEl.appendChild(btn);
       }
     }
 
@@ -213,7 +253,10 @@
       }
       clearTimeout(hideTimer);
       openId = id;
+      const grp = window.TrinityNavV2?.groupForPanel?.(id);
+      if (grp) lastTabByGroup.set(grp.id, id);
       setActive(id);
+      renderTabs(id);
       ctx.setTitle(def.title, def.subtitle);
       clear(bodyEl);
       helpText = window.TrinityPanelHelp?.text(id) || "";
@@ -250,8 +293,14 @@
     for (const btn of buttons) {
       btn.addEventListener("click", () => {
         const id = btn.dataset.panel;
-        if (openId === id) closePanel();
-        else openPanel(id, { focus: true });
+        const openGrp = window.TrinityNavV2?.groupForPanel?.(openId);
+        const btnGrp = window.TrinityNavV2?.groupForPanel?.(id);
+        if (openId === id || (openGrp && btnGrp && openGrp.id === btnGrp.id)) {
+          closePanel();
+        } else {
+          const targetId = (btnGrp && lastTabByGroup.get(btnGrp.id)) || id;
+          openPanel(targetId, { focus: true });
+        }
       });
     }
     // Anhang E.8: Pfeiltasten in der Rail, Tab bleibt im offenen Panel (Escape schließt es)
@@ -378,6 +427,7 @@
       langsam: "Langsam", schnell: "Schnell", tief: "Tief", hoch: "Hoch",
       schmal: "Schmal", breit: "Breit", kompakt: "Kompakt", geist: "Design-Schrift (Inter, Standard)", system: "Windows-Schrift",
       stable: "Stabil (Standard)", beta: "Beta (Vorabversionen)",
+      compact_7b: "Kompakt (7B, sparsamer RAM)", standard_14b: "Standard (14B, höhere Qualität)", custom: "Eigene Modellwahl",
     };
     const SETTING_LABELS = {
       "update.url": ["Update-Adresse", "HTTPS-Adresse der latest.json für Updates der Setup-Installation (leer: Updates von Hand)."],
@@ -408,6 +458,21 @@
       "trinity_connect.enabled": ["Trinity Connect", "Geräte-Schnittstelle auf Port 8766."],
       "ui.show_model_label": ["Modell unter Antworten", "z.B. „qwen2.5:7b · lokal“."],
       "ui.show_token_count": ["Token-Zahl unter Antworten", "Länge der Antwort in Tokens."],
+      "local_llm.model_profile": ["Lokales Modell-Profil (RAM)", "Kompakt (7B) für weniger RAM, Standard (14B) für volle Qualität."],
+      "memory_guard.auto_fallback": ["Automatischer RAM-Fallback", "Weicht bei knappem Arbeitsspeicher automatisch mit Hinweis auf das kleinere 7B-Modell aus."],
+      "budget.daily_limit_usd": ["Tagesbudget (USD)", "Maximale Cloud-Ausgaben pro Tag in US-Dollar (0 = keine Cloud-Eskalation)."],
+      "apps.search_url": ["Suchmaschine (URL)", "HTTPS-Adresse mit {query}, z. B. https://duckduckgo.com/?q={query} (leer = Standard)."],
+      "deep_local.enabled": ["Deep Local (SSD-Offloading)", "Experimentelles Laden größerer Modelle mit SSD-Auslagerung."],
+      "colibri.enabled": ["Colibri-Unterstützung", "Aktiviert das Colibri-Modell für schnelle lokale Hilfsaufgaben."],
+      "fugu.ensemble.number_check": ["Zahlen-Check (Fugu Ensemble)", "Prüft Zahlenwerte in Antworten zusätzlich gegen Verfälschung."],
+      "attachments.max_file_mb": ["Anhang-Limit je Datei (MB)", "Maximale Größe einer einzelnen Datei im Chat."],
+      "attachments.max_total_mb": ["Anhang-Limit gesamt (MB)", "Maximale Gesamtgröße aller Anhänge einer Nachricht."],
+      "code_agent.enabled": ["Code-Agent", "Ermöglicht mehrstufige Code-Aufgaben über den lokalen Code-Agenten."],
+      "tour.enabled": ["Kurztour beim Start", "Zeigt beim ersten Start die interaktive Einführung."],
+      "learn.contact": ["Wikimedia-Kontakt (optional)", "E-Mail oder URL für den Wikipedia-User-Agent gegen API-Drosselung."],
+      "memory_explorer.enabled": ["Memory Explorer", "Zeigt gespeicherte Notizen und Fakten direkt im Memory-Panel."],
+      "agents.run_log_enabled": ["Agenten-Laufprotokoll", "Speichert die letzten 20 Läufe eigener Agenten ohne Ergebnistext."],
+      "logs.retention_days": ["Log-Aufbewahrung (Tage)", "Wie lange normale Logs behalten werden (0 = unbegrenzt)."],
       // 2026-10-28 (Fähigkeiten-Test): diese fünf standen nur mit ihrem Schlüssel da
       "ui.feedback_buttons": ["Daumen unter Antworten", "Daumen hoch/runter bewerten Antworten — daraus lernt das Routing."],
       "ui.navigation_v2": ["Navigation nach Bereichen", "Linke Leiste mit acht Hauptbereichen. Aus: die bisherige Leiste mit Gruppen. Das HUD lädt dafür neu."],
@@ -684,7 +749,15 @@
         for (const item of data.settings || []) {
           const [label, desc] = SETTING_LABELS[item.key] || [item.key, ""];
           let control;
-          if (item.kind === "text") {
+          if (item.kind === "number") {
+            const input = h("input", {
+              class: "sp-input", type: "number", value: String(item.value ?? 0),
+              attrs: { "aria-label": label, min: String(item.min ?? 0), max: String(item.max ?? 9999), step: String(item.step ?? 1) },
+            });
+            const saveBtn = h("button", { class: "sp-btn", type: "button", text: "Speichern",
+              on: { click: () => ctx.send({ type: "settings_update", key: item.key, value: Number(input.value) }) } });
+            control = h("div", { class: "sp-row" }, [input, saveBtn]);
+          } else if (item.kind === "text") {
             // 2026-11-07 (Kriterium 8): Textwerte statt settings.json — das Backend prüft sie nach fester Regel
             const input = h("input", { class: "sp-input", type: "text", value: item.value || "", attrs: { "aria-label": label, maxlength: "260" } });
             const saveBtn = h("button", { class: "sp-btn", type: "button", text: "Speichern",

@@ -54,6 +54,7 @@ MIN_WARN_GB = 1.0
 class MemoryGuard:
     def __init__(self, settings: dict):
         self.enabled = bool(cfg_get(settings, "memory_guard.enabled", False))
+        self.auto_fallback = bool(cfg_get(settings, "memory_guard.auto_fallback", True))
         self.warn_free_gb = self._as_float(cfg_get(settings, "memory_guard.warn_free_gb", 4), 4.0)
         self.abort_free_gb = self._as_float(cfg_get(settings, "memory_guard.abort_free_gb", 2), 2.0)
         self.scale_by_model_size = bool(cfg_get(settings, "memory_guard.scale_by_model_size", True))
@@ -100,3 +101,26 @@ class MemoryGuard:
         if available < warn:
             return LOW, available
         return OK, available
+
+    def choose_model_for_ram(
+        self,
+        requested_model: str,
+        fallback_model: str = "qwen2.5:7b",
+        model_gb: float | None = None,
+        on_fallback=None,
+    ) -> tuple[str, bool]:
+        """Wählt bei knappem RAM (LOW/CRITICAL) das kleinere Modell, wenn `auto_fallback` aktiv ist.
+        Gibt `(gewaehltes_modell, wurde_heruntergestuft)` zurück."""
+        if not self.enabled or not self.auto_fallback:
+            return requested_model, False
+        if not requested_model or not fallback_model or requested_model == fallback_model:
+            return requested_model, False
+        st, avail = self.status(model_gb)
+        if st in (LOW, CRITICAL):
+            if on_fallback is not None:
+                try:
+                    on_fallback(requested_model, fallback_model, avail)
+                except Exception:  # noqa: BLE001
+                    pass
+            return fallback_model, True
+        return requested_model, False

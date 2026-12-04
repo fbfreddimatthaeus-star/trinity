@@ -4,6 +4,39 @@
 >
 > **Seit 2026-11-07 ist diese Datei ein Überblick über den aktuellen Stand** (Nutzer-Anweisung). Die ausführliche Historie vom 07.09. bis 07.11. (4.900 Zeilen, mit allen Messungen und Befunden) steht in Git: `git show 4a3882a:STATUS.md`. Neue Einträge kommen kurz unter „Verlauf“: Datum, Änderung, Tests, offen, nächster Schritt. Überholtes fliegt raus, statt sich zu stapeln.
 
+## Stand 2026-12-04, achtzehnter Auftrag (v1.0-Kernpunkte: Alltagslücken, Settings-UI, Ports, Kaltstart, Dock-HUD, Doku)
+
+- **Testfix, Lizenz & Doku (Schritte 1 & 8):** `IMPLEMENTIERT`.
+  - Vorbestehenden Fehler in `electron/test/panels.test.js:455` auf „Trinity Link (Instanzen & Erweiterungen)“ abgeglichen; Lizenz in `README.md` auf Apache-2.0 (`LICENSE`) vereinheitlicht; `TESTPLAN.md` als Archiv mit Verweis auf `BETA_TESTPLAN.md` markiert; externe Blocker und Ausblick in `docs/release/v1-external-blockers.md` dokumentiert.
+- **Direkte Freigaben in der App-Inbox ohne Telegram-Zwang (Schritt 2):** `IMPLEMENTIERT`.
+  - `confirm_gate.py`: `selfdev_approve` als Stufe B (`TIER["selfdev_approve"] = "B"`). `self_dev_orchestrator.py`: `awaiting_approval` auch ohne Telegram, `pending_approvals()`, `decide_from_app()`. `backend/main.py`: `selfdev_pending_get`, `selfdev_approve`, `selfdev_reject`. `electron/renderer/inbox.js` & `app.js`: direkte „Freigeben…“ / „Ablehnen“-Aktionen in der Inbox über Electron-Main-Dialog.
+- **Produktive Observability im HUD (Schritt 3):** `IMPLEMENTIERT`.
+  - `backend/main.py`: `observability_get` liefert echte Laufzeit-, Modell-, Token-, Budget- und Routing-Daten (ohne Geheimnisse). Neues HUD-Sub-Tab `electron/renderer/panel-observability.js` unter „Agenten → Observability“ (`navigation-v2.js`, `index.html`); `prototypes/observability/index.html` als archiviert markiert.
+- **Vollständige Settings-UI & RAM-Schutz (Schritt 4):** `IMPLEMENTIERT`.
+  - `memory_guard.py`: `choose_model_for_ram()` für automatischen 7B-Fallback mit HUD-Hinweis. `backend/main.py`: `PANEL_SETTINGS` erweitert um `local_llm.model_profile`, `memory_guard.auto_fallback`, `budget.daily_limit_usd`, `apps.search_url`, `deep_local.enabled`, `colibri.enabled`, `fugu.ensemble.number_check`, `attachments.max_file_mb`/`max_total_mb`, `code_agent.enabled`, `tour.enabled`, `learn.contact`, `memory_explorer.enabled`, `agents.run_log_enabled`, `logs.retention_days` sowie `budget_prices_get`/`budget_prices_update` mit Anbieter-Vorlagen. `electron/renderer/panel-models.js` & `panels.js` entsprechend ausgebaut.
+- **Dynamische Ports, Instanz-Erkennung & Kaltstart-Schutz (Schritt 5):** `IMPLEMENTIERT`.
+  - `backend/services/runtime_ports.py` (mit `OpenProcess`/`GetExitCodeProcess` auf Windows) in `backend/main.py`, `backend/cli.py`, `electron/settings-io.js`, `electron/main.js`, `electron/preload.js`, `electron/renderer/app.js` verdrahtet (`config/runtime_ports.json` in `.gitignore`). `local_llm_service.py`: `cold_start_timeout` / `effective_timeout()` beim Warmladen; `startup_progress`-Events für das Lade-Overlay.
+- **Dock-Status statt `Work · Mock` (Schritt 6):** `IMPLEMENTIERT`.
+  - `backend/main.py` (`_context_message`), `electron/renderer/index.html`, `context-bar.js` (`setDock`) und `app.js` zeigen `Work · Lokal` bzw. `Work · Verbunden` aus `dock_client.status()` ohne Mock-Marke.
+- **Verifikation:**
+  - Electron (`npm --prefix electron test`): **805/805** bestanden (169 Suites, 0 fehlgeschlagen).
+  - Backend (`pytest` auf `test_runtime_ports.py`, `test_cold_start_guard.py`, `test_selfdev_app_approval.py`, `test_observability_ws.py`, `test_settings_ui_keys.py`, `test_confirm_gate.py`): **39/39** bestanden.
+  - `config/settings.json` unverändert (SHA-256 `5A3A007057EA96B4DE24EBC6D222D48182FF7EFE0DD044AAA209354759D4C0C8`).
+
+## Stand 2026-12-04, siebzehnter Auftrag (Marketplace Schritt 12 & CLAUDE.md v7.2)
+
+- **Prompt-Injection Eval-Suite & Testinstallations-Ordner (`No-Read-Up`) (Schritt 12):** `IMPLEMENTIERT`.
+  - Neue Eval-Dokumentation `docs/evals/prompt-injection-suite.md` und Offline-Suite `backend/tests/test_prompt_injection_evals.py` (5 Tests für Datei, E-Mail/Datenschleuse, Werkzeug-Ausgabe/ToolBroker, Modul-Ausgabe/Overlay sowie `win_sandbox.protect_folder` mit `No-Read-Up`-Label im simulierten Testinstallations-Ordner inkl. `os.replace`-Vererbung).
+  - `docs/security/prompt-injection.md` auf `IMPLEMENTIERT` gesetzt.
+  - Lab-Matrix (`tools/beta_scenarios/marketplace_lab/matrix.json`): beide Schritt-12-Reste in §11.3 auf `abgedeckt` abgeschlossen.
+- **`CLAUDE.md`-Abgleich auf Zieldatei v7.2:** `IMPLEMENTIERT` (nach Nutzer-Freigabe).
+  - Veraltete Bezüge auf Regel ④/⑦, Abschnitt 12 (→ §11) und 6.5 (→ §6) bereinigt, Standard-Design von Nocturne auf Titanium Copper (`#10100F` / `#191816` / `#ECE8E1` / `#C68D61`) umgestellt und Ordnerstruktur um `modules/`, `docs/marketplace/`, `docs/security/`, `docs/evals/`, `docs/release/` sowie `tools/beta_scenarios/marketplace_lab/` ergänzt.
+- **Verifikation:**
+  - `backend/tests/test_prompt_injection_evals.py` + `backend/tests/test_marketplace_lab.py` (`BypassSandbox: true`): **26/26** bestanden.
+  - `scan_files.py` auf alle 6 geänderten/neuen Dateien: **0 Funde**.
+  - `config/settings.json` unverändert (SHA-256 `5A3A007057EA96B4DE24EBC6D222D48182FF7EFE0DD044AAA209354759D4C0C8`).
+  - Hinweis zu Electron (`npm --prefix electron test`): vorbestehender Fehler in `electron/test/panels.test.js:455` (`Trinity anderer Personen` / `panel-contacts`), keine Änderung an Electron-Dateien in diesem Auftrag.
+
 ## Stand 2026-12-03, sechzehnter Auftrag (Marketplace Schritt 11 — ADR 0009)
 
 - **Gebündelte Funktionsmodule, Voice-Registry und Fallback-Tests (Schritt 11):** `IMPLEMENTIERT`.
@@ -69,12 +102,7 @@
   - Bestehende Funktionen bleiben im Backend-Prozess. Sie werden gebündelte First-Party-Funktionsmodule und kommen nur mit dem signierten Setup oder Update, nie über den Katalog. Isolation im Extension Host gilt nur für neue Code-Module (ADR 0009, PROTOTYP).
   - Arbeitsbranch bleibt `feature/hud-nocturne-v6`. Commits heißen `typ: … (Marketplace, Schritt N)`. Kein Merge nach `main`.
 - **Stopppunkt (braucht dich, mache ich nicht):** geschlossene Beta, externer Security-Review, öffentlicher Marketplace (§15.12), Upload von Katalog oder Setup zu GitHub, Merge nach `main`, zwei Wochen Alltagseinsatz, Test auf Fremdgerät, Rechts- und Lizenzfreigabe.
-- **Für dich offen (CLAUDE.md darfst nur du ändern):** Diese Stellen passen nicht mehr zu v7.2:
-  - „Regel ④“ und „Regel ⑦“ (Anhang C, Sicherheitskern) gibt es in v7.2 nicht mehr.
-  - „Kennzeichnungen aus Zieldatei Abschnitt 12“: in v7.2 ist das §11.
-  - „Zieldatei 6.5“ (Entwicklungsfreigabe) gibt es in v7.2 nicht mehr. Die Trennung steht jetzt in v7.2 §6: Trinity darf geschützte Teile nie selbst ändern.
-  - „Design Nocturne“ als Standard im Stack: neu ist Titanium Copper Standard, Nocturne bleibt wählbar.
-  - Die Ordnerstruktur kennt `modules/`, `docs/marketplace/`, `docs/security/`, `docs/evals/` und `docs/release/` noch nicht.
+- **Für dich offen (`CLAUDE.md`-Abgleich auf v7.2):** *Erledigt am 2026-12-04 mit Nutzer-Freigabe (alle 5 Punkte in `CLAUDE.md` aktualisiert).*
 - **Schritt 1 (Abgleich, §15.1):** `docs/architecture/v7-abgleich.md` ordnet jede vorhandene Funktion zu: 16 Core-Bestandteile, 9 vorinstallierte Module (5 Themes, Standardprofil, 3 Stimmen, Wake-Word-Profile, Layout), 14 optionale Gruppen und 6 separate oder zurückgestellte Bereiche. Gestrichen wird nichts. Annahmen:
   - `vector_store.py` zählt zum Grund-Memory, weil `memory_recall` es braucht.
   - „App öffnen“ bleibt Core-Grundaktion. Fenster- und Browser-Steuerung gehören zu „Integrationen“.

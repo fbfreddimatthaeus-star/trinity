@@ -14,7 +14,7 @@ Persönlicher KI-Assistent als Windows Desktop-App. Electron Frontend + Python B
 
 ## Stack (nie ändern ohne explizite Anweisung)
 
-- **Frontend:** Electron (Windows), HTML/CSS/JS, Design Nocturne (Grund #161826, Fläche #232532, Text #e9e9ed, Akzent #9184d9 nur für Bedeutung; Inter für Text, Geist Mono für Zahlen und Code). Andere Paletten (z. B. Titanium Copper) bleiben im Panel „Aussehen“ wählbar.
+- **Frontend:** Electron (Windows), HTML/CSS/JS, Standard-Design Titanium Copper (Grund #10100F, Fläche #191816, Text #ECE8E1, Akzent #C68D61 nur für Bedeutung; Inter für Text, Geist Mono für Zahlen und Code). Andere Paletten (Graphit Salbei, Mitternacht Indigo, Glut) bleiben im Panel „Aussehen“ wählbar.
 - **Backend:** Python 3.11+, venv, WebSocket Server localhost:8765
 - **KI:** Lokaler Orchestrator entscheidet, kostenlose APIs als Spezialisten (OpenRouter, Gemini, Groq), siehe “Ziel-Architektur”. Anbindung nur über Cloud-Dienst mit Datenschleuse.
 - **Lokales LLM (primär):** Qwen 2.5 7B Instruct via Ollama (Orchestrator)
@@ -87,7 +87,13 @@ trinity/
 │       ├── goal_agent.py
 │       ├── fugu_coordinator.py
 │       └── web_research_agent.py
-├── tools/beta_scenarios/         # Prüf-Werkzeuge; linie_s/ = Benchmark, challenge/ = Trainingslager (beide für Trinity gesperrt)
+├── modules/                      # Gebündelte First-Party-Module (Themes, Stimmen, Gruppen)
+├── docs/
+│   ├── marketplace/              # Paketformat, Katalog-Pipeline, Teststrategie
+│   ├── security/                 # Übersicht, Bedrohungsmodell, Prompt Injection, Vorfälle
+│   ├── evals/                    # Offline-Eval-Suiten (z. B. Prompt Injection)
+│   └── release/                  # Release-Checklisten und -Hinweise
+├── tools/beta_scenarios/         # Prüf-Werkzeuge; linie_s/ = Benchmark, challenge/ = Trainingslager (gesperrt), marketplace_lab/ = Lab-Matrix
 ├── config/
 │   ├── settings.json             # NICHT in Git
 │   ├── settings.example.json
@@ -236,7 +242,7 @@ Sicherheitsregel: Keine destruktiven Aktionen (löschen, formatieren) ohne Panel
 Electron-Fenster das dauerhaft über dem Windows-Desktop liegt:
 - Fullscreen, always-on-top, kein Rahmen, kein Taskbar-Eintrag
 - Transparenter Hintergrund wo kein Trinity-Element liegt (`setIgnoreMouseEvents` mit `forward: true`)
-- Hintergrund: #161826 (Nocturne-Grund), ~95% opaque
+- Hintergrund: #10100F (Titanium-Copper-Grund), ~95% opaque
 - Aktivierbar via `shell_enabled: true` in settings.json
 - Zeigt: Uhrzeit (Inter, oben rechts), Datum (Geist Mono), Waveform-Animation, HUD-Overlays statt Windows-Toasts
 
@@ -250,7 +256,7 @@ Separates Electron-Fenster (`trinity-display.js`) für zweiten Monitor:
 - Kugel-Animation die auf State reagiert (idle/listening/thinking/speaking)
 - Vier Ecken: Uhr+Datum (oben links), Service-Status (oben rechts), Finanz (unten links), Kosten+Jobs (unten rechts)
 - Inhalte auf Bildschirm 2 via WS-Typ `stage`: Bilder, URLs, Videos, Vault-Notes
-- Farben: Grund #161826, Fläche #232532, Text #e9e9ed, Akzent #9184d9
+- Farben: Grund #10100F, Fläche #191816, Text #ECE8E1, Akzent #C68D61
 
 ---
 
@@ -304,7 +310,7 @@ C:\Users\Frederik\trinity-vault\
 
 1. Lies CLAUDE.md, STATUS.md und TRINITY_Zieldatei.md.
 2. Fasse in 3 Sätzen zusammen: was fertig ist, was offen ist, womit du weitermachst.
-3. Stelle EINMAL gebündelt alle Klärungsfragen, die du für den ganzen Auftrag brauchst (maximal 6), jede mit einem Vorschlag als Standardantwort. Dazu gehören Freigaben, die später nötig werden könnten (Downloads, Keys, Hardware-Zugriff, externe Dienste). Antwortet der Nutzer nicht, gilt der Vorschlag. Bei allem Unumkehrbaren, Kostenpflichtigen oder Außenwirksamen ist der Standard "nicht tun". Schweigen ist nie Zustimmung (Regel ④).
+3. Stelle EINMAL gebündelt alle Klärungsfragen, die du für den ganzen Auftrag brauchst (maximal 6), jede mit einem Vorschlag als Standardantwort. Dazu gehören Freigaben, die später nötig werden könnten (Downloads, Keys, Hardware-Zugriff, externe Dienste). Antwortet der Nutzer nicht, gilt der Vorschlag. Bei allem Unumkehrbaren, Kostenpflichtigen oder Außenwirksamen ist der Standard "nicht tun". Schweigen ist nie Zustimmung.
 4. Danach keine Rückfragen mehr, bis der Auftrag erledigt ist.
 
 **Während der Arbeit:**
@@ -313,7 +319,7 @@ C:\Users\Frederik\trinity-vault\
 - Jeden Schritt testen, bevor der nächste beginnt. Wenn etwas nicht funktioniert: fixen, kurz im STATUS vermerken, weiter.
 - Nach 3 erfolglosen Versuchen an derselben Stelle: Problem mit Befund dokumentieren, den Teil überspringen und mit den unabhängigen Schritten weitermachen. Nicht anhalten.
 - Unklarheit im Lauf: sinnvollste Annahme treffen und in STATUS.md festhalten. Sicherheitsrelevante Unklarheit: den betroffenen Teil nicht bauen, dokumentieren, weitermachen.
-- Weiche nie vom Stack ab. Ändere nie die Dateien, die nur der Nutzer ändern darf: Zieldatei, CLAUDE.md, Benchmark-Maßstab und den Sicherheitskern nach Regel ⑦.
+- Weiche nie vom Stack ab. Ändere nie die Dateien, die nur der Nutzer ändern darf: Zieldatei, CLAUDE.md, Benchmark-Maßstab und den geschützten Sicherheitskern (Zieldatei v7.2 §6).
 
 **Harte Haltepunkte (die einzigen):**
 
@@ -336,12 +342,12 @@ C:\Users\Frederik\trinity-vault\
 
 - Läuft ohne Fehler.
 - Hat automatisierten Test oder manuell verifizierbaren Beweis.
-- Ist in STATUS.md als abgeschlossen markiert, mit einer der Kennzeichnungen aus Zieldatei Abschnitt 12.
+- Ist in STATUS.md als abgeschlossen markiert, mit einer der Kennzeichnungen aus Zieldatei v7.2 §11 (IMPLEMENTIERT, PROTOTYP, GEPLANT, VISION, ZURÜCKGESTELLT).
 - Folgt allen Architektur-Regeln der Zieldatei.
 
 **Neu seit v5.x (aus der Zieldatei übernehmen):**
 
-- Entwicklungsfreigabe für Claude Code ist keine Erlaubnis für Trinity, sich selbst zu verändern (Zieldatei 6.5).
+- Entwicklungsfreigabe für Claude Code ist keine Erlaubnis für Trinity, sich selbst zu verändern (Zieldatei v7.2 §6).
 - Keine Aktion mit externem Anbieter ohne Opt-in des Nutzers und ohne Datenschleuse. Standard-Betriebsmodell ist Lokal.
 - Keys nie in Repo, Log, Testbericht oder Ausgabe.
 - Alte Datums-, Modell- und Benchmarkangaben gelten nicht als aktuell, sie werden gegen Repository und Tests geprüft.

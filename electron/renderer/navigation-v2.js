@@ -1,10 +1,6 @@
-// Produktreife Schritt 2 (Zieldatei 53, PROTOTYP, 2026-11-24): linke Navigation nach den acht Hauptbereichen,
-// Topbar mit Suche, Capture (geplant), Inbox-Zähler, Kontextleiste und Einstellungen.
-// Nur mit `ui.navigation_v2` (Standard an seit 2026-11-25, abschaltbar nach Regel 9). app.js ruft apply() einmal beim Start; das Umschalten im
-// Settings-Panel lädt das HUD neu, deshalb gibt es keinen Rückbau im laufenden Betrieb.
-// Die acht vorhandenen Gruppen (.rail-group + .rail-nav) werden umbenannt und die Knöpfe zwischen ihnen verschoben,
-// nicht kopiert: IDs, Handler, data-panel und Pfeiltasten bleiben, die Befehlspalette liest die neuen Namen
-// (53.5: keine zweite Navigation).
+// Produktreife Schritt 2 + HUD-Aufräumen: kompakte linke Navigation (8 Kern-Einträge statt 25),
+// Sub-Tabs im Seiten-Panel (panels.js), eingeklappte Kontextleiste rechts als Standard,
+// und Unterstützung für Stage / Split / Workspace in den Ansichten.
 (function (root, factory) {
   if (typeof module === "object" && module.exports) {
     module.exports = factory();
@@ -14,22 +10,102 @@
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
 
-  // Eine Funktion, ein Ort (53.3, Zieldatei v7.2 §7: 7 Hauptbereiche). Schlüssel: data-panel; mit „#“ die ID von Knöpfen ohne Seiten-Panel.
-  const AREAS = [
-    { label: "Start", items: ["notices", "#nav2-inbox-btn"] },
-    { label: "Assistent", items: ["#nav2-chat-btn"] },
-    { label: "Arbeitsbereich", items: ["goals", "learning", "#workspace-btn"] },
-    { label: "Wissen", items: ["memory", "timeline", "graph", "sleep"] },
-    { label: "Agenten & Automationen", items: ["agents", "skills", "traces", "ops", "workflows"] },
-    { label: "Marketplace", items: ["extensions", "discover"] },
-    { label: "System", items: ["models", "connect", "privacy", "settings", "identity", "languages", "junior", "health"] },
+  // 8 Kern-Einträge der linken Sidebar: Detail-Panels sind als Sub-Tabs im jeweiligen Seiten-Panel gebündelt
+  // und bleiben alle direkt über Strg+K erreichbar.
+  const PANEL_GROUPS = [
+    { id: "chat", label: "Gespräch", key: "#nav2-chat-btn", tabs: [] },
+    { id: "workspace", label: "Workspace", key: "#workspace-btn", tabs: [] },
+    { id: "inbox", label: "Meldungen", key: "notices", tabs: [{ id: "notices", label: "Meldungen" }] },
+    {
+      id: "goals",
+      label: "Ziele & Lernen",
+      key: "goals",
+      tabs: [
+        { id: "goals", label: "Ziele", keywords: "aufgabe erinnerung" },
+        { id: "learning", label: "Lernen", keywords: "lernauftrag fortbildung" },
+      ],
+    },
+    {
+      id: "knowledge",
+      label: "Wissen",
+      key: "memory",
+      tabs: [
+        { id: "memory", label: "Memory", keywords: "gedächtnis fakten vault lebensbereich" },
+        { id: "timeline", label: "Zeitleiste", keywords: "chronik verlauf" },
+        { id: "graph", label: "Zusammenhänge", keywords: "wissensgraph knoten" },
+        { id: "sleep", label: "Schlaf", keywords: "tageszyklus standby ruhe" },
+      ],
+    },
+    {
+      id: "agents",
+      label: "Agenten",
+      key: "agents",
+      tabs: [
+        { id: "agents", label: "Agenten", keywords: "subagent" },
+        { id: "skills", label: "Skills", keywords: "fähigkeiten" },
+        { id: "ops", label: "Operations", keywords: "operations center aufgaben" },
+        { id: "observability", label: "Observability", keywords: "verbrauch kosten tokens laufzeit metrik" },
+        { id: "traces", label: "Traces", keywords: "antwort verlauf" },
+        { id: "workflows", label: "Workflows", keywords: "abläufe" },
+      ],
+    },
+    {
+      id: "marketplace",
+      label: "Marketplace",
+      key: "extensions",
+      tabs: [
+        { id: "extensions", label: "Add-ons", keywords: "erweiterungen plugins" },
+        { id: "discover", label: "Entdecken", keywords: "suchen installieren" },
+      ],
+    },
+    {
+      id: "system",
+      label: "System",
+      key: "settings",
+      tabs: [
+        { id: "settings", label: "Einstellungen", keywords: "konfiguration theme" },
+        { id: "models", label: "Models", keywords: "ki ollama claude groq gemini" },
+        { id: "connect", label: "Connections", keywords: "kontakte geräte telegram" },
+        { id: "privacy", label: "Privacy", keywords: "datenschleuse datenschutz" },
+        { id: "languages", label: "Sprachen", keywords: "stimme tts stt" },
+        { id: "identity", label: "Identity", keywords: "identität persönlichkeit" },
+        { id: "junior", label: "Junior", keywords: "jugendschutz alter pin" },
+        { id: "health", label: "Systemzustand", keywords: "diagnose status" },
+      ],
+    },
   ];
-  // Zieldatei 58: nicht in 1.0. Der Code bleibt, die neue Navigation führt nicht hin.
+
+  // Kompakte Gruppen für die linke Rail (2 klare Abschnitte, insgesamt 8 sichtbare Einträge)
+  const AREAS = [
+    { label: "Trinity", items: ["#nav2-chat-btn", "#workspace-btn", "notices"] },
+    { label: "Bereiche", items: ["goals", "memory", "agents", "extensions", "settings"] },
+  ];
+
   const DEFERRED = ["wallet"];
   const RIGHT_KEY = "trinity.nav2.right";
 
   function find(rail, key) {
     return key.startsWith("#") ? rail.querySelector(key) : rail.querySelector(`.rail-btn[data-panel="${key}"]`);
+  }
+
+  function groupForPanel(panelId) {
+    if (!panelId) return null;
+    return PANEL_GROUPS.find((g) => g.tabs.some((t) => t.id === panelId)) || null;
+  }
+
+  function subPanelEntries(openPanel) {
+    const out = [];
+    for (const grp of PANEL_GROUPS) {
+      for (const tab of grp.tabs) {
+        out.push({
+          group: grp.label,
+          label: tab.label,
+          keywords: `${grp.label} ${tab.keywords || ""}`.trim(),
+          run: () => openPanel?.(tab.id),
+        });
+      }
+    }
+    return out;
   }
 
   function apply(doc, { onChat, onInbox, storage } = {}) {
@@ -40,37 +116,66 @@
     const navs = [...rail.querySelectorAll(".rail-scroll > .rail-nav")];
     if (groups.length < AREAS.length || navs.length < AREAS.length || groups.length !== navs.length) return false;
 
-    // erst alle Knöpfe suchen, dann einsortieren; appendChild verschiebt und setzt die Reihenfolge der Liste
+    const visibleKeys = new Set(AREAS.flatMap((a) => a.items));
+    const allButtons = [...rail.querySelectorAll(".rail-btn")];
+
+    // Erst alle Kern-Buttons einsortieren
     const placed = AREAS.map((area) => area.items.map((key) => find(rail, key)));
     AREAS.forEach((area, i) => {
       groups[i].hidden = false;
       groups[i].textContent = area.label;
       navs[i].hidden = false;
       navs[i].setAttribute("aria-label", area.label);
-      for (const button of placed[i]) if (button) navs[i].appendChild(button);
+      for (const button of placed[i]) {
+        if (!button) continue;
+        button.hidden = false;
+        navs[i].appendChild(button);
+      }
     });
+
+    // Überzählige Gruppen ausblenden
     for (let i = AREAS.length; i < groups.length; i++) {
       groups[i].hidden = true;
       groups[i].textContent = "";
       navs[i].hidden = true;
     }
-    const extBtn = find(rail, "extensions");
-    if (extBtn) {
-      const extLabel = extBtn.querySelector?.(".rail-label");
-      if (extLabel) extLabel.textContent = "Marketplace";
-      extBtn.setAttribute("title", "Marketplace");
+
+    // Sekundäre Detail-Buttons (die als Sub-Tabs im Panel leben) sowie DEFERRED in der Rail ausblenden
+    for (const btn of allButtons) {
+      if (btn.id === "rail-compact-btn") continue;
+      const p = btn.getAttribute("data-panel");
+      const id = btn.getAttribute("id");
+      const key = p || (id ? `#${id}` : "");
+      if (!visibleKeys.has(key) || DEFERRED.includes(p)) {
+        btn.hidden = true;
+      }
     }
-    for (const key of DEFERRED) {
-      const button = find(rail, key);
-      if (button) button.hidden = true;
+
+    // Kern-Labels präzisieren
+    const renames = {
+      goals: "Ziele & Lernen",
+      memory: "Wissen",
+      extensions: "Marketplace",
+      settings: "System",
+    };
+    for (const [panelKey, newLabel] of Object.entries(renames)) {
+      const btn = find(rail, panelKey);
+      if (!btn) continue;
+      const lbl = btn.querySelector?.(".rail-label");
+      if (lbl) lbl.textContent = newLabel;
+      btn.setAttribute("title", newLabel);
     }
-    for (const node of doc.querySelectorAll(".nav2-only")) node.hidden = false;
+
+    for (const node of doc.querySelectorAll(".nav2-only")) {
+      const nid = node.id || node.getAttribute?.("id") || "";
+      if (!nid || nid.startsWith("tb-") || nid === "nav2-chat-btn") node.hidden = false;
+    }
 
     doc.getElementById("nav2-chat-btn")?.addEventListener("click", () => onChat?.());
-    for (const id of ["nav2-inbox-btn", "tb-inbox"]) doc.getElementById(id)?.addEventListener("click", () => onInbox?.());
+    doc.getElementById("tb-inbox")?.addEventListener("click", () => onInbox?.());
     doc.getElementById("tb-settings")?.addEventListener("click", () => find(rail, "settings")?.click());
 
-    // 53.2: rechte Kontextleiste einklappbar, gemerkt. Eigene Klasse, weil TrinityLayout „layout-no-right“ neu setzt.
+    // Rechte Kontextleiste: standardmäßig eingeklappt (stored === "1" öffnet sie)
     const store = storage || doc.defaultView?.localStorage;
     const rightBtn = doc.getElementById("tb-right");
     const setRight = (on, remember) => {
@@ -82,36 +187,53 @@
     };
     let stored = null;
     try { stored = store?.getItem(RIGHT_KEY); } catch (_err) { stored = null; }
-    setRight(stored !== "0", false);
+    setRight(stored === "1", false);
     rightBtn?.addEventListener("click", () => setRight(panel.classList.contains("nav2-right-hidden"), true));
 
     const search = doc.getElementById("cmdk-btn");
     if (search) search.textContent = "Suche · Strg+K";
-    doc.getElementById("cmdk-input")?.setAttribute("placeholder", "Bereich, Aktion oder Inhalt suchen");   // 5b
+    doc.getElementById("cmdk-input")?.setAttribute("placeholder", "Bereich, Aktion oder Inhalt suchen");
     panel.classList.add("nav-v2");
     return true;
   }
 
-  // 53.4 (Abnahme 2026-11-25): fünf Ansichten über die vorhandenen Schalter, kein neues Layout. Es wechseln nur Klassen,
-  // darum bleiben Eingabe und Auswahl stehen. Kompakt merkt hud-layout.js unter trinity.hud.compact (der Breakpoint
-  // allein zählt nicht als Wunsch), die rechte Leiste apply() unter RIGHT_KEY.
-  const VIEWS = ["Normal", "Fokus", "Kompakt", "Build", "Monitoring"];
-  // Stichwörter je Ansicht: die Palette verlangt jedes Suchwort, gemeinsame Stichwörter ließen „Build“ auf alle passen
-  const VIEW_KEYWORDS = { Normal: "stage core standard", Fokus: "focus", Kompakt: "compact", Build: "builder werkbank",
-    Monitoring: "operations ops" };
-  function setView(doc, name, { storage, openPanel, focusInput } = {}) {
+  // Ansichten: Stage, Split, Workspace, Fokus, Kompakt
+  const VIEWS = ["Stage", "Split", "Workspace", "Fokus", "Kompakt"];
+  const VIEW_KEYWORDS = {
+    Stage: "stage core standard",
+    Split: "split geteilt neben",
+    Workspace: "workspace builder werkbank vollbild",
+    Fokus: "focus",
+    Kompakt: "compact",
+  };
+
+  function setView(doc, name, { storage, focusInput, setWorkspaceMode } = {}) {
     const panel = doc.getElementById("panel");
     const click = (id) => doc.getElementById(id)?.click();
-    if (name === "Build") return click("builder-link");
-    if (panel.classList.contains("builder-active")) click("mode-core-btn");
-    if (name === "Monitoring") return openPanel?.("ops");
+    if (name === "Workspace") {
+      if (setWorkspaceMode) return setWorkspaceMode("workspace");
+      return click("builder-link");
+    }
+    if (name === "Split") {
+      if (setWorkspaceMode) return setWorkspaceMode("split");
+      return click("mode-split-btn");
+    }
+    if (setWorkspaceMode) setWorkspaceMode("stage");
+    else if (panel.classList.contains("builder-active")) click("mode-core-btn");
+
     const store = storage || doc.defaultView?.localStorage;
     let compact = false;
     try { compact = store?.getItem("trinity.hud.compact") === "1"; } catch (_err) { compact = false; }
-    if (compact !== (name !== "Normal")) click("rail-compact-btn");
-    if (panel.classList.contains("nav2-right-hidden") !== (name === "Fokus")) click("tb-right");
-    if (name === "Fokus") focusInput?.();
+    if (name === "Stage") {
+      if (compact) click("rail-compact-btn");
+      return;
+    }
+    if (compact !== (name !== "Stage")) click("rail-compact-btn");
+    if (name === "Fokus") {
+      if (!panel.classList.contains("nav2-right-hidden")) click("tb-right");
+      focusInput?.();
+    }
   }
 
-  return { AREAS, DEFERRED, VIEWS, VIEW_KEYWORDS, apply, setView };
+  return { PANEL_GROUPS, AREAS, DEFERRED, VIEWS, VIEW_KEYWORDS, groupForPanel, subPanelEntries, apply, setView };
 });

@@ -559,28 +559,14 @@ class SelfDevOrchestrator:
                       else self._build_proof_text(suggestion, test_entry))
         message_id = self.telegram.send_approval_request(suggestion_id, proof_text)
         via_dashboard = False
-        if message_id is None and self.dashboard_approvals is not None:
+        if self.dashboard_approvals is not None:
             try:
                 via_dashboard = bool(self.dashboard_approvals())
             except Exception:  # noqa: BLE001 — Regel 4: dann eben kein zweiter Kanal
                 via_dashboard = False
-        if message_id is None and is_extension and not via_dashboard:
-            self._discard_staging(suggestion_id)
-            self_optimize.update_suggestion(suggestion_id, status="proposed", approval={"error": "Telegram nicht erreichbar"})
-            logger.warning("Genehmigungs-Anfrage für %s nicht zustellbar — zurück auf 'proposed'", suggestion_id)
-            return
-        if message_id is None and not via_dashboard:
-            # Telegram nicht erreichbar — KEIN Genehmigungskanal verfügbar,
-            # also auch keine Genehmigung möglich (Regel ④). Zurück auf
-            # 'proposed' statt eines Terminal-Zustands: ein späterer,
-            # erneuter Versuch (z.B. nächster Nightly-Lauf) ist sinnvoll,
-            # da ein kurzzeitig nicht erreichbares Telegram ein transientes
-            # Problem ist, kein grundsätzlich kaputter Vorschlag.
-            self.git_workspace.discard_worktree(suggestion_id)
-            self_optimize.update_suggestion(suggestion_id, status="proposed", approval={"error": "Telegram nicht erreichbar"})
-            logger.warning("Genehmigungs-Anfrage für %s nicht zustellbar — zurück auf 'proposed'", suggestion_id)
-            return
 
+        # App-Inbox (Stufe B via Electron Main) steht immer direkt zur Verfügung — kein Telegram-Zwang.
+        channel = "telegram+app" if message_id is not None else ("dashboard+app" if via_dashboard else "app_inbox")
         expires_at = (datetime.now(timezone.utc) + timedelta(hours=self.approval_timeout_hours)).isoformat()
         self_optimize.update_suggestion(
             suggestion_id,
@@ -588,14 +574,23 @@ class SelfDevOrchestrator:
             approval={
                 "requested_at": datetime.now(timezone.utc).isoformat(),
                 "telegram_message_id": message_id,
-                "channel": "dashboard" if via_dashboard else "telegram",
+                "channel": channel,
                 "expires_at": expires_at,
                 "decided_at": None,
                 "decision": None,
             },
         )
         self._safe_broadcast({"type": "message", "role": "trinity", "text": proof_text})
-        where = "im Dashboard (Freigaben)" if via_dashboard else "auf Telegram-Genehmigung"
+        self._safe_broadcast({
+            "type": "selfdev_approval_pending",
+            "suggestion_id": suggestion_id,
+            "title": str(suggestion.get("description") or suggestion_id),
+            "category": str(suggestion.get("category") or "core"),
+            "target_files": list(suggestion.get("target_files") or []),
+            "channel": channel,
+            "expires_at": expires_at,
+        })
+        where = "in der App-Inbox" if message_id is None else "in der App-Inbox & per Telegram"
         self._safe_broadcast({"type": "notify", "level": "info", "text": f"Neuer Selbst-Verbesserungsvorschlag wartet {where}"})
 
     @staticmethod
@@ -678,6 +673,54 @@ class SelfDevOrchestrator:
             reply = "❌ Abgelehnt — verworfen, keine Änderung vorgenommen."
             self.telegram.send_message_sync(reply)
             self._safe_broadcast({"type": "message", "role": "trinity", "text": reply})
+        self._safe_broadcast({"type": "selfdev_approval_resolved", "suggestion_id": suggestion_id, "decision": decision})
+
+    def pending_approvals(self) -> list[dict]:
+        """Strukturierte Liste aller Vorschläge im Zustand awaiting_approval für die App-Inbox."""
+        out: list[dict] = []
+        for entry in self_optimize.list_suggestions_by_status("awaiting_approval"):
+            approval = entry.get("approval") or {}
+            out.append({
+                "suggestion_id": str(entry.get("id") or ""),
+                "title": str(entry.get("description") or entry.get("suggestion") or entry.get("id") or ""),
+                "rationale": str(entry.get("rationale") or ""),
+                "category": str(entry.get("category") or "core"),
+                "target_files": list(entry.get("target_files") or []),
+                "requested_at": approval.get("requested_at"),
+                "expires_at": approval.get("expires_at"),
+                "channel": approval.get("channel") or "app_inbox",
+                "extension_fingerprint": entry.get("extension_fingerprint"),
+            })
+        return out
+
+    def decide_from_app(self, suggestion_id: str, approved: bool, actor: str = "app_inbox") -> dict:
+        """Direkte Genehmigung oder Ablehnung aus der App-Inbox (nach Server-Nonce / Stufe B)."""
+        sid = str(suggestion_id or "").strip()
+        if not sid:
+            return {"ok": False, "status": "invalid", "suggestion_id": "", "message": "Vorschlags-ID fehlt."}
+        suggestion = self_optimize.get_suggestion_by_id(sid)
+        if suggestion is None:
+            return {"ok": False, "status": "not_found", "suggestion_id": sid, "message": "Vorschlag nicht gefunden."}
+        if suggestion.get("status") != "awaiting_approval":
+            return {
+                "ok": False,
+                "status": str(suggestion.get("status") or "unknown"),
+                "suggestion_id": sid,
+                "message": "Vorschlag wartet nicht mehr auf Freigabe.",
+            }
+        decision = "approve" if approved else "reject"
+        self.handle_decision(sid, decision)
+        try:
+            from backend.services.audit_log import append as audit_append
+            audit_append("selfdev.approve_app" if approved else "selfdev.reject_app", actor=actor, target=sid, ok=True)
+        except Exception:  # noqa: BLE001
+            pass
+        return {
+            "ok": True,
+            "status": "approved" if approved else "rejected",
+            "suggestion_id": sid,
+            "message": "Vorschlag freigegeben und wird umgesetzt." if approved else "Vorschlag abgelehnt.",
+        }
 
     @staticmethod
     def _write_last_deploy_marker(commit_sha: str) -> None:

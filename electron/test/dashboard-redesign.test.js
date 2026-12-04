@@ -156,8 +156,8 @@ describe("app.js — Dashboard-Daten (WS `dashboard_data`) und Meldungen-Badge",
     assert.ok(!/rnList\.innerHTML\s*=/.test(appSrc));
   });
 
-  it("der Core-Tab (#mode-core-btn) ruft closeBuilderMode auf — Gegenstück zu #builder-link/openBuilderMode", () => {
-    assert.match(appSrc, /getElementById\(["']mode-core-btn["']\)\?\.addEventListener\(["']click["'],\s*closeBuilderMode\)/);
+  it("der Core-Tab (#mode-core-btn) wechselt zurück zu Stage — Gegenstück zu #builder-link/#mode-split-btn", () => {
+    assert.match(appSrc, /getElementById\(["']mode-core-btn["']\)\?\.addEventListener\(["']click["'],\s*\(\) => setWorkspaceMode\(["']stage["']\)\)/);
   });
 
   it("das Meldungen-Badge zählt echte aktive Systemmeldungen (kein hart kodierter Wert wie im Design-Mockup)", () => {

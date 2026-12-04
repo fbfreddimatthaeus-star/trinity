@@ -269,3 +269,47 @@ describe("Workspace — Verdrahtung und Grenzen", () => {
     assert.ok(!/download|saveAs|writeFile|clipboard|share|window\.open|trinityAPI/.test(wsSrc));
   });
 });
+
+describe("Workspace — Visuelle Brücke (Split-View, Chat-Karten, Dock-Pille)", () => {
+  it("MODULE_LABELS exportiert lesbare Namen", () => {
+    assert.equal(Workspace.MODULE_LABELS.builder, "Builder");
+    assert.equal(Workspace.MODULE_LABELS.diagram, "Diagramm");
+    assert.equal(Workspace.MODULE_LABELS["3d"], "3D");
+  });
+
+  it("neue Projektion bei geschlossenem Workspace öffnet Split-View und meldet Chat-Karte + Status", () => {
+    const splits = [];
+    const contents = [];
+    const states = [];
+    const fakeDoc = { createElement: () => ({ classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, attrs: {}, children: [], setAttribute(k, v) { this.attrs[k] = v; }, appendChild(c) { this.children.push(c); return c; }, addEventListener() {} }) };
+    const tabs = fakeDoc.createElement();
+    const modules = fakeDoc.createElement();
+    const back = fakeDoc.createElement();
+    const banner = fakeDoc.createElement();
+    const bannerText = fakeDoc.createElement();
+    const layout = fakeDoc.createElement();
+    const ws = Workspace.create({
+      doc: fakeDoc,
+      tabs,
+      modules,
+      layout,
+      banner,
+      bannerText,
+      back,
+      makeStage: () => ({ show() {}, clear() {} }),
+      isBuilderOpen: () => splits.length > 0,
+      openBuilder: () => {},
+      closeBuilder: () => {},
+      openSplit: (id) => splits.push(id),
+      onContent: (info) => contents.push(info),
+      onStateChange: (st) => states.push(st),
+    });
+    ws.handle({ type: "projection", content_type: "sketch", data: { title: "Systemarchitektur" } });
+    assert.deepEqual(splits, ["diagram"]);
+    assert.equal(ws.active(), "diagram");
+    assert.equal(contents.length, 1);
+    assert.equal(contents[0].moduleId, "diagram");
+    assert.equal(contents[0].title, "Systemarchitektur");
+    assert.equal(states[states.length - 1].active, "diagram");
+  });
+});

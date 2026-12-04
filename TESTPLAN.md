@@ -1,4 +1,6 @@
-j# TRINITY — Testplan (Block A/B/C, 2026-09-12)
+# TRINITY — Testplan (Archiviert: Block A/B/C, 2026-09-12)
+
+> **Hinweis (Archiv):** Dieser frühe Testplan wurde durch den aktuellen [BETA_TESTPLAN.md](BETA_TESTPLAN.md) abgelöst und bleibt nur als historische Referenz erhalten. Für aktuelle Tests und Beta-Abnahmen bitte ausschließlich `BETA_TESTPLAN.md` verwenden.
 
 > Für dich zum Selbst-Durchklicken. Jeder Punkt: Voraussetzung → Schritte → Erwartetes Ergebnis → Bestanden-Kriterium. Bei einem Fehlschlag: sag mir was genau passiert ist (Fehlermeldung, Verhalten) — nicht raten, ich schau mir das dann an.
 

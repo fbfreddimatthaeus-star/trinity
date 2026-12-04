@@ -195,7 +195,10 @@ class ToolBroker:
         return target, None
 
     def call(self, module_id: str, tool_name, args, *, context_id: str = "personal", task_id: str = "") -> dict:
-        actor = f"module:{module_id}"
+        if isinstance(module_id, str) and module_id.startswith(("module:", "device:", "instance:")):
+            actor = module_id
+        else:
+            actor = f"module:{module_id}"
         name = tool_name if isinstance(tool_name, str) and len(tool_name) <= MAX_TOOL_NAME else "?"
         tool = TOOLS.get(name)
         resource, problem, target = name, None, None
@@ -216,8 +219,10 @@ class ToolBroker:
         grant = None
         if problem is None:
             grant = self.grant_lookup(module_id)
+            if grant is None and isinstance(module_id, str) and module_id.startswith("module:"):
+                grant = self.grant_lookup(module_id.split(":", 1)[1])
             if not isinstance(grant, list):
-                problem = _deny("Das Modul ist nicht in diesem Stand freigegeben.", "broker.no_grant")
+                problem = _deny("Der Akteur ist nicht in diesem Stand freigegeben.", "broker.no_grant")
             elif not any(item.get("name") == tool.permission for item in grant):
                 problem = _deny(f"Das Recht {tool.permission} ist nicht freigegeben.", "broker.no_permission")
         if problem is None and "path" in tool.args:

@@ -25,6 +25,7 @@
     { id: "3d", label: "3D", idle: "Noch kein 3D-Modell. Sag zum Beispiel „Öffne modell.glb“." },
     { id: "apps", label: "Fremde Apps", planned: true },
   ];
+  const MODULE_LABELS = Object.fromEntries(MODULES.map((m) => [m.id, m.label]));
   const PLANNED = "Geplant: Ansichten fremder Apps brauchen erst eine sichere Isolation (Zieldatei Anhang E.6).";
   const KEEP = "Chat und Arbeitsstand bleiben erhalten.";
 
@@ -111,6 +112,20 @@
       previous = null;
     }
 
+    function unreadList() {
+      return Object.entries(buttons)
+        .filter(([, btn]) => btn.classList.contains("has-new"))
+        .map(([id]) => id);
+    }
+
+    function notifyState() {
+      opts.onStateChange?.({
+        active,
+        label: MODULE_LABELS[active] || active,
+        unread: unreadList(),
+      });
+    }
+
     function select(id, keepBanner) {
       if (!panels[id]) return;
       active = id;
@@ -124,6 +139,7 @@
       flush(id);
       if (opts.onSelect) opts.onSelect(id);
       if (!keepBanner) hideBanner();
+      notifyState();
     }
 
     function announce(msg) {
@@ -150,14 +166,30 @@
         const id = moduleFor(msg);
         if (!id) return;
         pending[id] = msg;
-        if (id === active && opts.isBuilderOpen()) flush(id);
-        else buttons[id].classList.add("has-new");
+        const wasOpen = Boolean(opts.isBuilderOpen?.());
+        if (!wasOpen && typeof opts.openSplit === "function") {
+          opts.openSplit(id);
+          select(id, true);
+        } else if (id === active && wasOpen) {
+          flush(id);
+        } else {
+          buttons[id].classList.add("has-new");
+        }
+        notifyState();
+        const title = (msg.data && typeof msg.data === "object" && (msg.data.title || msg.data.name)) || msg.title || "";
+        opts.onContent?.({
+          moduleId: id,
+          label: MODULE_LABELS[id] || id,
+          title: String(title || MODULE_LABELS[id] || id),
+          contentType: msg.content_type,
+        });
       } else if (msg.type === "projection_clear") {
         for (const id of Object.keys(stages)) {
           delete pending[id];
           buttons[id].classList.remove("has-new");
           stages[id].clear();
         }
+        notifyState();
       } else if (msg.type === "workspace_module") {
         announce(msg);
       }
@@ -175,5 +207,5 @@
     };
   }
 
-  return { MODULES, PLANNED, moduleFor, create };
+  return { MODULES, MODULE_LABELS, PLANNED, moduleFor, create };
 });

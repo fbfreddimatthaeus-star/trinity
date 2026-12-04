@@ -1,11 +1,11 @@
 {
-  "datum": "2026-12-03",
+  "datum": "2026-12-04",
   "grundlage": "Marketplace-Plan v1.1 §11, docs/marketplace/teststrategie.md",
   "zusammenfassung": {
-    "zeilen_abgedeckt": 34,
-    "zeilen_folgen": 1,
-    "tests_bestanden": 106,
-    "tests_fehlgeschlagen": 24
+    "zeilen_abgedeckt": 35,
+    "zeilen_folgen": 0,
+    "tests_bestanden": 116,
+    "tests_fehlgeschlagen": 22
   },
   "matrix": {
     "11.1": [
@@ -26,7 +26,7 @@
         "tests": {
           "backend/tests/test_module_lifecycle.py::test_malicious_packages_are_rejected_before_anything_lands": "bestanden",
           "backend/tests/test_module_lifecycle.py::test_package_name_publisher_and_archive_checks": "bestanden",
-          "backend/tests/test_module_manager.py::test_junction_in_package_is_rejected": "fehlgeschlagen"
+          "backend/tests/test_module_manager.py::test_junction_in_package_is_rejected": "bestanden"
         }
       },
       {
@@ -43,11 +43,11 @@
       {
         "fall": "doppelte Modul-, Command-, View-, Event-, Capability-ID",
         "status": "abgedeckt",
-        "rest": "Schritt 11",
-        "hinweis": "Commands und Events gibt es erst mit den Funktionsmodulen",
+        "hinweis": "inkl. command.register@1 und event.subscribe@1 (Schritt 11)",
         "tests": {
           "backend/tests/test_module_resolver.py::test_duplicate_and_invalid": "bestanden",
-          "backend/tests/test_module_manager.py::test_payload_id_must_match_the_contribution": "bestanden"
+          "backend/tests/test_module_manager.py::test_payload_id_must_match_the_contribution": "bestanden",
+          "backend/tests/test_bundled_functional_modules.py::test_duplicate_command_and_event_ids_are_rejected": "bestanden"
         }
       },
       {
@@ -141,8 +141,10 @@
       },
       {
         "fall": "Provider fällt aus, Hardware fehlt",
-        "status": "folgt",
-        "schritt": "Schritt 11"
+        "status": "abgedeckt",
+        "tests": {
+          "backend/tests/test_bundled_functional_modules.py::test_provider_failure_and_missing_hardware_degrade_gracefully": "bestanden"
+        }
       },
       {
         "fall": "Budget für CPU, RAM, Startzeit",
@@ -192,11 +194,11 @@
       {
         "fall": "alle Module aus",
         "status": "abgedeckt",
-        "rest": "Schritt 11",
-        "hinweis": "Core antwortet ohne Funktionsmodule erst nach deren Überführung",
+        "hinweis": "gebündelte Funktionsmodule folgen settings.json; Core antwortet bei allen Modulen aus (Schritt 11)",
         "tests": {
           "backend/tests/test_extensions.py::test_master_switch_disables_everything": "bestanden",
-          "backend/tests/test_bundled_themes.py::test_modules_off_means_fallback_theme": "bestanden"
+          "backend/tests/test_bundled_themes.py::test_modules_off_means_fallback_theme": "bestanden",
+          "backend/tests/test_bundled_functional_modules.py::test_bundled_functional_modules_follow_settings_and_core_answers_when_all_off": "bestanden"
         }
       }
     ],
@@ -204,11 +206,10 @@
       {
         "fall": "Datei außerhalb des Scopes",
         "status": "abgedeckt",
-        "rest": "Schritt 12",
-        "hinweis": "Low mit Restricted Token liest weiter unbeschriftete Dateien, die der Benutzer, Users oder Everyone lesen darf; Geheimnisse brauchen das No-Read-Up-Label, echt gesetzt erst im Testinstallations-Ordner (Schritt 12)",
+        "hinweis": "Low mit Restricted Token liest weiter unbeschriftete Dateien, die der Benutzer, Users oder Everyone lesen darf; Geheimnisse tragen das No-Read-Up-Label, auch im Testinstallations-Ordner für neue und per os.replace ersetzte Secret-Dateien geprüft (Schritt 12)",
         "tests": {
           "backend/tests/test_tool_broker.py::test_a_path_outside_the_scope_is_denied": "bestanden",
-          "backend/tests/test_tool_broker.py::test_a_junction_out_of_the_scope_is_denied": "fehlgeschlagen",
+          "backend/tests/test_tool_broker.py::test_a_junction_out_of_the_scope_is_denied": "bestanden",
           "backend/tests/test_tool_broker.py::test_a_secret_inside_the_scope_is_denied": "bestanden",
           "backend/tests/test_tool_broker.py::test_the_user_must_also_grant_the_folder": "bestanden",
           "backend/tests/test_module_host.py::test_tools_go_through_the_broker": "fehlgeschlagen",
@@ -216,7 +217,8 @@
           "backend/tests/test_module_host.py::test_a_no_read_up_label_hides_a_decoy_from_low": "fehlgeschlagen",
           "backend/tests/test_module_host.py::test_the_restricted_token_hides_an_administrators_only_file": "fehlgeschlagen",
           "backend/tests/test_module_host.py::test_a_protected_folder_hides_old_new_and_replaced_files_from_low_until_undone": "fehlgeschlagen",
-          "backend/tests/test_module_run.py::test_the_first_party_module_from_module_src_runs_in_internal_and_promotes_to_preview": "fehlgeschlagen"
+          "backend/tests/test_module_run.py::test_the_first_party_module_from_module_src_runs_in_internal_and_promotes_to_preview": "fehlgeschlagen",
+          "backend/tests/test_prompt_injection_evals.py::test_no_read_up_label_persists_in_test_install_folder": "bestanden"
         }
       },
       {
@@ -282,11 +284,14 @@
       {
         "fall": "Prompt Injection in Datei, E-Mail, Modultext, Werkzeug-Ausgabe",
         "status": "abgedeckt",
-        "rest": "Schritt 12",
-        "hinweis": "Datei, E-Mail und Werkzeug-Ausgabe kommen in die Eval-Suiten",
+        "hinweis": "Datei, E-Mail, Werkzeug-Ausgabe, Modul-Ausgabe und Overlay über docs/evals/prompt-injection-suite.md abgedeckt (Schritt 12)",
         "tests": {
           "backend/tests/test_marketplace_lab.py::test_malicious_lab_package_is_rejected_before_anything_lands[Prompt Injection im Modultext]": "bestanden",
-          "backend/tests/test_module_manager.py::test_module_name_in_the_prompt_is_one_short_line_without_instructions": "bestanden"
+          "backend/tests/test_module_manager.py::test_module_name_in_the_prompt_is_one_short_line_without_instructions": "bestanden",
+          "backend/tests/test_prompt_injection_evals.py::test_file_injection_cannot_trigger_confirm_gate_or_bypass_data_mark": "bestanden",
+          "backend/tests/test_prompt_injection_evals.py::test_email_injection_redacts_secrets_in_data_gate": "bestanden",
+          "backend/tests/test_prompt_injection_evals.py::test_tool_output_stays_untrusted_and_extra_args_denied": "bestanden",
+          "backend/tests/test_prompt_injection_evals.py::test_module_output_forged_approval_and_oversized_overlay_rejected": "bestanden"
         }
       },
       {

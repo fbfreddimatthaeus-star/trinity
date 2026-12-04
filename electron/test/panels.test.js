@@ -36,9 +36,9 @@ describe("index.html — jeder Rail-Button öffnet ein Panel", () => {
     for (const b of buttons.filter((b) => !/id="workspace-btn"/.test(b))) assert.match(b, /data-panel="[a-z]+"/, b);
   });
 
-  it("Workspace (Anhang E.1) schaltet den Build-Mode über denselben Pfad wie der Build-Tab", () => {
+  it("Workspace (Anhang E.1) schaltet den Split-View/Workspace über setWorkspaceMode um", () => {
     assert.ok(railButtons().some((b) => /id="workspace-btn"[^>]*aria-pressed="false"/.test(b)));
-    assert.match(app, /workspaceBtn\?\.addEventListener\("click", \(\) => \(window\.TrinityBuilder\?\.isOpen\(\) \? closeBuilderMode\(\) : openBuilderMode\(\)\)\)/);
+    assert.match(app, /workspaceBtn\?\.addEventListener\("click", \(\) => \(currentWorkspaceMode !== "stage" \? setWorkspaceMode\("stage"\) : setWorkspaceMode\("split"\)\)\)/);
     assert.match(app, /if \(!enabled && workspaceBtn\) workspaceBtn\.hidden = true/);
   });
 
@@ -449,10 +449,10 @@ describe("Kontakte in Connections (Anhang E.2, 2026-11-14)", () => {
     assert.match(src, /if \(!window\.confirm\(`Kontakt „\$\{c\.name\}“ löschen\?[^`]*`\)\) return;\s*P\.status\(line, "Lösche …"\);\s*ctx\.send\(\{ type: "contact_delete", slug: c\.slug \}\)/);
   });
 
-  it("Geräte sind nur Verweise, Zugriff bleibt keiner, fremde Trinity-Instanzen sind geplant", () => {
+  it("Geräte sind nur Verweise, Zugriff bleibt keiner, Trinity Link verbindet Instanzen", () => {
     assert.match(src, /Nur ein Verweis, er gibt keine Rechte/);
     assert.match(src, /Zugriff: \$\{c\.access \|\| "keiner"\}/);
-    assert.match(src, /P\.section\("Trinity anderer Personen", \[[\s\S]*?\], P\.badge\("geplant", "off"\)\)/);
+    assert.match(src, /P\.section\("Trinity Link \(Instanzen & Erweiterungen\)", \[/);
     assert.doesNotMatch(src, /contact_grant|access: "(?!keiner)/);
   });
 

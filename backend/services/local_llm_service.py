@@ -91,6 +91,8 @@ class LocalLLMService:
         self.base_url = prefer_ipv4_loopback(cfg_get(settings, "local_llm.base_url", "http://localhost:11434"))
         self.enabled = cfg_get(settings, "local_llm.enabled", True)
         self.timeout = cfg_get(settings, "local_llm.timeout_seconds", 40)
+        self.cold_start_timeout = cfg_get(settings, "local_llm.cold_start_timeout_seconds", 120)
+        self.is_warming_up: bool = False
         # Testkampagne 2026-09-25, real gemessen: ohne num_ctx lädt Ollama 0.34 ein
         # Modell mit seiner VOLLEN Kontextlänge — deepseek-r1:14b (131 072 Token)
         # belegte 35,9 GB statt ~12 GB, lief aus dem 16-GB-VRAM in den RAM und
@@ -309,6 +311,12 @@ class LocalLLMService:
             logger.warning("`ollama stop %s` fehlgeschlagen: %s", model, exc)
             return False
 
+    def effective_timeout(self) -> float:
+        """Verlängert den 40s-Timeout während des Kaltstarts/Warmladens, damit kein unnötiger Cloud-Fallback auslöst."""
+        if self.is_warming_up:
+            return float(max(self.timeout, self.cold_start_timeout))
+        return float(self.timeout)
+
     def warm_up(self, model: str) -> bool:
         """Phase 7.3.11 Game Modus (Rückkehr): lädt `model` proaktiv wieder
         ins (V)RAM, OHNE echten Prompt/Antwort zu erzeugen — Ollama lädt bei
@@ -326,16 +334,19 @@ class LocalLLMService:
             # Proaktives Vorwärmen darf nie selbst zum Speicherproblem werden.
             logger.warning("Warmlade-Versuch für %s übersprungen: %s", model, exc)
             return False
+        self.is_warming_up = True
         try:
             # gleiche Lade-Optionen (num_ctx, use_mmap) wie die späteren Anfragen — sonst lädt Ollama sofort neu
             # 2026-10-28: so lange wie echte Anfragen (local_llm.keep_alive) — mit 5 min war das beim Start
             # vorgewärmte Modell wieder kalt, wenn die erste Frage später kam
             payload = {"model": model, "keep_alive": self.keep_alive or "5m", "options": self._options()}
-            r = requests.post(f"{self.base_url}/api/generate", json=payload, timeout=self.timeout)
+            r = requests.post(f"{self.base_url}/api/generate", json=payload, timeout=self.effective_timeout())
             return r.ok
         except requests.RequestException as exc:
             logger.warning("Warmlade-Versuch für %s fehlgeschlagen: %s", model, exc)
             return False
+        finally:
+            self.is_warming_up = False
 
     def _log_tokens(self, model: str, data: dict, task_type: str) -> None:
         # Zieldatei 9.2.9 "Routing-Entscheidung in logs/tokens.json loggen:

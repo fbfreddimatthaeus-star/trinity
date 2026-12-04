@@ -65,6 +65,14 @@ class Client:
         self.session = secrets.token_hex(4)
         port = int(_settings_value("websocket.port", 8765))
         try:
+            rp_file = ROOT / "config" / "runtime_ports.json"
+            if rp_file.exists():
+                rp = json.loads(rp_file.read_text(encoding="utf-8"))
+                if isinstance(rp, dict) and isinstance(rp.get("ws_port"), int):
+                    port = rp["ws_port"]
+        except (OSError, ValueError, TypeError):
+            pass
+        try:
             token = (ROOT / "config" / "ws_token").read_text(encoding="utf-8").strip()
         except OSError:
             token = ""

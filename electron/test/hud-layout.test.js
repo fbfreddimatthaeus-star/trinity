@@ -54,11 +54,13 @@ describe("Design-Tokens: Aufbau aus dem PDF (Seite 5), Werte Titanium Copper", (
 });
 
 describe("Layout (Seiten 1–3, 11)", () => {
-  it("Topbar: Stage/Build, Sprachzustand, Modus, Systemstatus, Uhr", () => {
-    for (const id of ["mode-core-btn", "builder-link", "voice-pill", "state-label", "mode-label", "stat-model", "stat-vault", "conn", "tb-clock", "calibrate-btn"]) {
+  it("Topbar: Stage/Split/Workspace, Sprachzustand, Status-Popover, Uhr", () => {
+    for (const id of ["mode-core-btn", "mode-split-btn", "builder-link", "voice-pill", "state-label", "tb-status-btn", "tb-status-popover", "stat-model", "stat-vault", "conn", "tb-clock", "calibrate-btn"]) {
       assert.match(html, new RegExp(`id="${id}"`), id);
     }
-    assert.match(html, /id="mode-core-btn" type="button">Stage</);
+    assert.match(html, /id="mode-core-btn" type="button"[^>]*>Stage</);
+    assert.match(html, /id="mode-split-btn" type="button"[^>]*>Split</);
+    assert.match(html, /id="builder-link" type="button"[^>]*>Workspace</);
   });
 
   it("linke Sidebar mit den acht Bereichen aus Zieldatei v6.0 21.2 (scrollend), Kompakt-Schalter und Fußzeile", () => {
@@ -182,27 +184,25 @@ describe("Stufe 4 — Breakpoints, Builder-Dock, reduzierte Bewegung (PDF Seiten
     assert.match(html, /id="rr-toggle"/);
   });
 
-  it("im Builder dockt ein statischer Core unten links (130 px), der große pausiert", () => {
+  it("im Builder dockt ein statischer Core unten links (130 px), der große pausiert in Split & Workspace", () => {
     assert.match(html, /<canvas id="builder-core" aria-hidden="true"><\/canvas>/);
     assert.match(html, /#builder-core\{position:absolute;left:28px;bottom:22px;width:130px;height:130px;/);
     assert.match(appSrc, /TrinityCore\?\.create\(document\.getElementById\("builder-core"\), \{ static: true \}\)/);
-    assert.match(appSrc, /core\?\.setPaused\(true\)/);
-    assert.match(appSrc, /core\?\.setPaused\(false\)/);
+    assert.match(appSrc, /core\?\.setPaused\(isOpen\)/);
   });
 
-  it("Kopfzeile passt bis 960 px: Doppeltes weicht, das Entwicklermodus-Signal bleibt (Live-Prüfung 2026-11-16)", () => {
-    assert.match(html, /@media \(max-width:1499px\)\{ #mode-label,#stat-model,#stat-vault\{display:none;\} \}/);
-    const narrow = html.match(/@media \(max-width:1105px\)\{([^}]*\}[^}]*\})/);
+  it("Kopfzeile entschlackt: Status-Details im Popover, Entwicklermodus-Signal bleibt immer sichtbar (Zieldatei 6.4)", () => {
+    assert.match(html, /class="tb-status-popover" id="tb-status-popover"/);
+    const narrow = html.match(/@media \(max-width:1105px\)\{([^}]*)\}/);
     assert.ok(narrow, "Stufe unter 1106 px fehlt");
-    assert.match(narrow[1], /\.tb-stat:not\(\.tb-devmode\) b\{display:none;\}/);
     const hidden = [...html.matchAll(/([^{}]+)\{display:none;\}/g)].map((m) => m[1]);
     assert.ok(!hidden.some((sel) => /#stat-devmode(?!:not)|\.tb-devmode(?!\))/.test(sel)), "Entwicklermodus bleibt sichtbar (Zieldatei 6.4)");
-    assert.match(html, /@media \(max-width:1365px\)\{ \.top-bar:has\(#stat-devmode:not\(\[hidden\]\)\) #calibrate-btn\{display:none;\} \}/);
   });
 
-  it("mit navigation_v2 weichen Modell und Vault schon unter 1800 px (Abnahme 2026-11-25: Strg+K bei 1536 px außerhalb)", () => {
-    assert.match(html, /@media \(max-width:1799px\)\{ #panel\.nav-v2 :is\(#mode-label,#stat-model,#stat-vault\)\{display:none;\} \}/);
-    assert.match(html, /@media \(max-width:1849px\)\{ #panel\.nav-v2 \.top-bar:has\(#stat-devmode:not\(\[hidden\]\)\) #calibrate-btn\{display:none;\} \}/);
+  it("Split-View blendet den großen Core aus, zeigt Splitter und Workspace nebeneinander", () => {
+    assert.match(html, /#panel\.ws-split\.builder-active #chat-view \.core-wrap[^{]*\{display:none;\}/);
+    assert.match(html, /id="ws-splitter" role="separator"/);
+    assert.match(html, /id="ws-dock-pill"/);
   });
 
   it("rechte Leiste: Abschnittsköpfe, Umschalter und Meldungen zeigen den Tastaturfokus", () => {

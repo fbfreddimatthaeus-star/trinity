@@ -610,25 +610,128 @@
     ctx.send({ type: "providers_reload" });
   }
 
+  let budgetPricesInfo = null;
+  const ramProfileState = { profile: "compact_7b", auto_fallback: true };
+
+  function renderRamBudget(ctx) {
+    if (!refs?.ramBudget) return;
+    clear(refs.ramBudget);
+    const bp = budgetPricesInfo || {};
+    const limitVal = bp.daily_limit_usd ?? 2.0;
+    const prices = bp.prices || {};
+    const templates = bp.templates || {};
+    const profileVal = ramProfileState.profile || "compact_7b";
+    const autoFbVal = ramProfileState.auto_fallback !== false;
+
+    const profSelect = h("select", { class: "sp-select", attrs: { "aria-label": "Lokales Modell-Profil" } }, [
+      h("option", { value: "compact_7b", text: "Kompakt (7B, sparsamer RAM)" }),
+      h("option", { value: "standard_14b", text: "Standard (14B, höhere Qualität)" }),
+      h("option", { value: "custom", text: "Eigene Modellwahl" }),
+    ]);
+    profSelect.value = profileVal;
+    profSelect.addEventListener("change", () => {
+      ramProfileState.profile = profSelect.value;
+      ctx.send({ type: "settings_update", key: "local_llm.model_profile", value: profSelect.value });
+    });
+
+    const fbCheck = h("input", { type: "checkbox", attrs: { "aria-label": "Automatischer RAM-Fallback" } });
+    fbCheck.checked = autoFbVal;
+    fbCheck.addEventListener("change", () => {
+      ramProfileState.auto_fallback = fbCheck.checked;
+      ctx.send({ type: "settings_update", key: "memory_guard.auto_fallback", value: fbCheck.checked });
+    });
+
+    const limitInput = h("input", {
+      class: "sp-input", type: "number", value: String(limitVal),
+      attrs: { "aria-label": "Tagesbudget USD", min: "0", max: "500", step: "0.5" },
+    });
+    const limitBtn = h("button", {
+      class: "sp-btn", type: "button", text: "Budget speichern",
+      on: { click: () => ctx.send({ type: "settings_update", key: "budget.daily_limit_usd", value: Number(limitInput.value) }) },
+    });
+
+    const tplSelect = h("select", { class: "sp-select", attrs: { "aria-label": "Preisvorlage" } }, [
+      h("option", { value: "", text: "Vorlage wählen …" }),
+      ...Object.entries(templates).map(([k, t]) => h("option", { value: k, text: t.label || k })),
+    ]);
+    const provInput = h("input", { class: "sp-input", type: "text", attrs: { placeholder: "Anbieter (z. B. openai)", "aria-label": "Anbieter" } });
+    const inInput = h("input", { class: "sp-input", type: "number", value: "0", attrs: { min: "0", max: "1000", step: "0.01", "aria-label": "Input USD / 1M" } });
+    const outInput = h("input", { class: "sp-input", type: "number", value: "0", attrs: { min: "0", max: "1000", step: "0.01", "aria-label": "Output USD / 1M" } });
+    tplSelect.addEventListener("change", () => {
+      const t = templates[tplSelect.value];
+      if (!t) return;
+      provInput.value = t.provider || "";
+      inInput.value = String(t.input_per_1m ?? 0);
+      outInput.value = String(t.output_per_1m ?? 0);
+    });
+    const addPriceBtn = h("button", {
+      class: "sp-btn", type: "button", text: "Preis übernehmen",
+      on: {
+        click: () => {
+          const prov = provInput.value.trim().toLowerCase();
+          if (!prov) return note("_budget_prices", "Bitte Anbietername angeben.", "err");
+          const next = { ...prices, [prov]: { input_per_1m: Number(inInput.value), output_per_1m: Number(outInput.value) } };
+          ctx.send({ type: "budget_prices_update", prices: next });
+        },
+      },
+    });
+
+    const priceRows = Object.entries(prices).map(([prov, p]) =>
+      h("div", { class: "sp-row between" }, [
+        h("span", { class: "sp-mono", text: `${prov}: $${p?.input_per_1m ?? 0} in / $${p?.output_per_1m ?? 0} out (je 1M)` }),
+        h("button", {
+          class: "sp-btn", type: "button", text: "Entfernen",
+          on: {
+            click: () => {
+              const next = { ...prices };
+              delete next[prov];
+              ctx.send({ type: "budget_prices_update", prices: next });
+            },
+          },
+        }),
+      ])
+    );
+
+    const statusLine = h("div", { class: "sp-status" });
+    lines.set("_budget_prices", statusLine);
+
+    refs.ramBudget.append(
+      h("div", { class: "sp-card" }, [
+        h("div", { class: "sp-row between" }, [h("span", { text: "Modell-Profil (RAM)" }), profSelect]),
+        h("label", { class: "sp-check" }, [fbCheck, h("span", { text: "Automatischer RAM-Fallback auf 7B mit Hinweis im HUD" })]),
+        h("div", { class: "sp-row between" }, [h("span", { text: "Tagesbudget (USD)" }), h("div", { class: "sp-row" }, [limitInput, limitBtn])]),
+      ]),
+      h("div", { class: "sp-card" }, [
+        h("div", { class: "sp-card-title", text: "Anbieterpreise (USD je 1M Tokens)" }),
+        h("div", { class: "sp-row" }, [tplSelect]),
+        h("div", { class: "sp-row" }, [provInput, inInput, outInput, addPriceBtn]),
+        ...(priceRows.length ? priceRows : [h("div", { class: "sp-empty", text: "Noch keine Anbieterpreise hinterlegt." })]),
+        statusLine,
+      ])
+    );
+  }
+
   P.register("models", {
     title: "Models",
     subtitle: "Lokale Modelle, Cloud-Provider und Routing",
-    messages: ["providers_info", "provider_test_result", "service_status", "provider_models_result", "fugu_info", "fugu_mode_saved", "colibri_test_result", "fugu_progress", "fugu_result", "routing_saved", "chain_saved", "runtime_info", "model_pull_started", "model_pull_progress", "model_pull_done", "model_assigned"],
+    messages: ["budget_prices_info", "budget_prices_saved", "settings_info", "settings_saved", "providers_info", "provider_test_result", "service_status", "provider_models_result", "fugu_info", "fugu_mode_saved", "colibri_test_result", "fugu_progress", "fugu_result", "routing_saved", "chain_saved", "runtime_info", "model_pull_started", "model_pull_progress", "model_pull_done", "model_assigned"],
     open(ctx) {
       const mode = h("div", { class: "sp-list" });
       const local = h("div", { class: "sp-list" });
       const providers = h("div", { class: "sp-list" }, [h("div", { class: "sp-empty", text: "Lade Provider …" })]);
       const fugu = h("div", { class: "sp-list" });
+      const ramBudget = h("div", { class: "sp-list" });
       const tasks = h("div", { class: "sp-list" });
       const chains = h("div", { class: "sp-list" });
       const opmode = h("div", { class: "sp-list" });
       const services = h("div", { class: "sp-list" }, [h("div", { class: "sp-empty", text: "Lade Status …" })]);
       const runtime = h("div", { class: "sp-list" }, [h("div", { class: "sp-empty", text: "Lade Laufzeit …" })]);
-      refs = { opmode, mode, services, tasks, chains, local, runtime, providers, fugu };
+      refs = { opmode, mode, services, tasks, chains, local, runtime, providers, fugu, ramBudget };
       ctx.body.append(
         P.section("Betriebsmodell", [opmode]),
         P.section("Routing-Präferenz", [mode]),
         P.section("Status je Dienst", [services]),
+        P.section("Modell-Profil, RAM-Schutz & Budget", [ramBudget]),
         P.section("Modell je Aufgabe", [
           h("div", { class: "sp-muted sp-small", text: "Lokal bleibt alles auf dem PC. Cloud-Anbieter nur mit Key und nur, wenn die Datenschleuse den Weg für diese Aufgabe erlaubt." }),
           tasks,
@@ -646,9 +749,12 @@
         P.section("Fugu · Jev · Colibri", [fugu])
       );
       renderFugu(ctx);
+      renderRamBudget(ctx);
       ctx.send({ type: "providers_get" });
       ctx.send({ type: "fugu_status" });
       ctx.send({ type: "runtime_get" });
+      ctx.send({ type: "budget_prices_get" });
+      ctx.send({ type: "settings_get" });
     },
     close() {
       refs = null;
@@ -661,6 +767,31 @@
         lastInfo = data;
         modelLists.clear();   // nach Speichern/Neuladen: Key oder Modell kann sich geändert haben
         if (ctx.isOpen("models")) render(ctx);
+        return;
+      }
+      if (data.type === "budget_prices_info") {
+        budgetPricesInfo = data;
+        if (ctx.isOpen("models")) renderRamBudget(ctx);
+        return;
+      }
+      if (data.type === "budget_prices_saved") {
+        if (data.ok && budgetPricesInfo) budgetPricesInfo.prices = data.prices || {};
+        if (ctx.isOpen("models")) renderRamBudget(ctx);
+        note("_budget_prices", data.message || (data.ok ? "Gespeichert." : "Fehler."), data.ok ? "ok" : "err");
+        return;
+      }
+      if (data.type === "settings_info") {
+        for (const item of data.settings || []) {
+          if (item.key === "local_llm.model_profile") ramProfileState.profile = item.value || "compact_7b";
+          if (item.key === "memory_guard.auto_fallback") ramProfileState.auto_fallback = item.value !== false;
+        }
+        if (ctx.isOpen("models")) renderRamBudget(ctx);
+        return;
+      }
+      if (data.type === "settings_saved") {
+        if (data.key === "local_llm.model_profile" || data.key === "memory_guard.auto_fallback" || data.key === "budget.daily_limit_usd") {
+          note("_budget_prices", data.message || (data.ok ? "Gespeichert." : "Fehler."), data.ok ? "ok" : "err");
+        }
         return;
       }
       if (data.type === "runtime_info") {

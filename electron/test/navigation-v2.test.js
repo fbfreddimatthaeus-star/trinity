@@ -60,6 +60,7 @@ function fakeDocument(markup = html) {
       if (sel === ".rail-scroll > .rail-group") return groups;
       if (sel === ".rail-scroll > .rail-nav") return navs;
       if (sel === ".rail-group, .rail-btn") return groups.flatMap((g, i) => [g, ...navs[i].children]);   // Dokumentreihenfolge
+      if (sel === ".rail-btn") return railButtons();
       throw new Error(`Selektor nicht nachgebaut: ${sel}`);
     },
     querySelector(sel) {
@@ -84,23 +85,28 @@ function memoryStore(initial = {}) {
   return { data, getItem: (k) => (k in data ? data[k] : null), setItem: (k, v) => { data[k] = String(v); } };
 }
 
-describe("Bereiche (53.3 & v7.2 §7: eine Funktion, ein Ort)", () => {
-  it("sieben Bereiche nach Zieldatei v7.2 §7", () => {
-    assert.deepEqual(Nav.AREAS.map((a) => a.label),
-      ["Start", "Assistent", "Arbeitsbereich", "Wissen", "Agenten & Automationen", "Marketplace", "System"]);
+describe("Bereiche (kompakte 8-Einträge-Navigation + Sub-Tabs)", () => {
+  it("zwei kompakte Gruppen mit 8 Kern-Einträgen und PANEL_GROUPS", () => {
+    assert.deepEqual(Nav.AREAS.map((a) => a.label), ["Trinity", "Bereiche"]);
+    assert.equal(Nav.AREAS.flatMap((a) => a.items).length, 8);
+    assert.equal(Nav.PANEL_GROUPS.length, 8);
     assert.deepEqual(Nav.DEFERRED, ["wallet"]);
+    assert.equal(Nav.groupForPanel("privacy")?.id, "system");
+    assert.equal(Nav.groupForPanel("sleep")?.id, "knowledge");
+    assert.equal(Nav.groupForPanel("unknown"), null);
   });
 
-  it("jeder Knopf der linken Leiste gehört zu genau einem Bereich oder ist zurückgestellt — und umgekehrt", () => {
-    const { railButtons } = fakeDocument();
-    const inMarkup = railButtons().map(keyOf);
-    const planned = [...Nav.AREAS.flatMap((a) => a.items), ...Nav.DEFERRED];
-    assert.equal(new Set(planned).size, planned.length, "doppelt zugeordnet");
-    assert.equal(new Set(inMarkup).size, inMarkup.length, "doppelt im Markup");
-    assert.deepEqual([...inMarkup].sort(), [...planned].sort());
+  it("alle Sub-Panels bleiben über subPanelEntries in Strg+K erreichbar", () => {
+    const opened = [];
+    const entries = Nav.subPanelEntries((id) => opened.push(id));
+    assert.ok(entries.length >= 20);
+    const priv = entries.find((e) => e.label === "Privacy");
+    assert.equal(priv.group, "System");
+    priv.run();
+    assert.deepEqual(opened, ["privacy"]);
   });
 
-  it("die alte Leiste hat acht Gruppen; apply() nutzt sieben Bereiche und blendet die achte aus (53.5)", () => {
+  it("die alte Leiste hat acht Gruppen; apply() nutzt zwei kompakte Gruppen und blendet die übrigen aus", () => {
     const { groups, navs } = fakeDocument();
     assert.equal(groups.length, 8);
     assert.equal(navs.length, 8);
@@ -109,22 +115,22 @@ describe("Bereiche (53.3 & v7.2 §7: eine Funktion, ein Ort)", () => {
 });
 
 describe("apply — Leiste umbauen", () => {
-  it("benennt um, verschiebt in Bereichsreihenfolge, blendet Wallet und achte Gruppe aus", () => {
+  it("reduziert auf 8 Kern-Einträge, blendet Wallet und Detail-Buttons in der Rail aus", () => {
     const { doc, panel, groups, navs, byId, railButtons } = fakeDocument();
     const before = railButtons().length;
     assert.equal(Nav.apply(doc, { storage: memoryStore() }), true);
     assert.deepEqual(groups.slice(0, Nav.AREAS.length).map((g) => g.textContent), Nav.AREAS.map((a) => a.label));
     assert.deepEqual(navs.slice(0, Nav.AREAS.length).map((n) => n.attrs["aria-label"]), Nav.AREAS.map((a) => a.label));
-    assert.equal(groups[7].hidden, true);
-    assert.equal(navs[7].hidden, true);
-    Nav.AREAS.forEach((area, i) => {
-      const keys = navs[i].children.map(keyOf).filter((k) => !Nav.DEFERRED.includes(k));
-      assert.deepEqual(keys, area.items, area.label);
-    });
+    for (let i = Nav.AREAS.length; i < groups.length; i++) {
+      assert.equal(groups[i].hidden, true);
+      assert.equal(navs[i].hidden, true);
+    }
+    const visible = railButtons().filter((b) => !b.hidden).map(keyOf);
+    assert.deepEqual(visible, Nav.AREAS.flatMap((a) => a.items));
     assert.equal(railButtons().length, before, "verschoben, nicht kopiert");
     const wallet = railButtons().find((b) => b.attrs["data-panel"] === "wallet");
     assert.equal(wallet.hidden, true);
-    for (const id of ["nav2-inbox-btn", "nav2-chat-btn", "nav2-ops-btn", "nav2-health-btn", "tb-capture", "tb-inbox", "tb-right", "tb-settings"]) {
+    for (const id of ["nav2-chat-btn", "tb-capture", "tb-right"]) {
       assert.equal(byId(id).hidden, false, id);
     }
     assert.equal(byId("cmdk-btn").textContent, "Suche · Strg+K");
@@ -140,27 +146,18 @@ describe("apply — Leiste umbauen", () => {
   });
 
   it("passt das Markup nicht (zu wenig Gruppen), bleibt die alte Leiste", () => {
-    const cut = html.replace('<div class="rail-group meta">Workflows</div>', "").replace('<div class="rail-group meta">Marktplatz</div>', "");
-    const { doc, panel, groups } = fakeDocument(cut);
+    const cut = html.replace(/<div class="rail-group meta">[^<]+<\/div>/g, "");
+    const { doc, panel } = fakeDocument(cut);
     assert.equal(Nav.apply(doc, { storage: memoryStore() }), false);
-    assert.equal(groups[0].textContent, "Übersicht");
     assert.equal(panel.classList.contains("nav-v2"), false);
   });
 
-  it("Gespräch, Inbox (Leiste und Topbar) und Einstellungen rufen ihre Ziele", () => {
-    const { doc, byId, railButtons } = fakeDocument();
+  it("Gespräch ruft onChat; Operations Center und Systemzustand sind echte Panels; Capture ist gesperrt", () => {
+    const { doc, byId } = fakeDocument();
     const calls = [];
-    Nav.apply(doc, { storage: memoryStore(), onChat: () => calls.push("chat"), onInbox: () => calls.push("inbox") });
+    Nav.apply(doc, { storage: memoryStore(), onChat: () => calls.push("chat") });
     byId("nav2-chat-btn").click();
-    byId("nav2-inbox-btn").click();
-    byId("tb-inbox").click();
-    byId("tb-settings").click();
-    assert.deepEqual(calls, ["chat", "inbox", "inbox"]);
-    assert.equal(railButtons().find((b) => b.attrs["data-panel"] === "settings").clicks, 1);
-  });
-
-  it("Operations Center und Systemzustand sind echte Panels; Capture ist sichtbar, aber gesperrt", () => {
-    const { byId } = fakeDocument();
+    assert.deepEqual(calls, ["chat"]);
     for (const [id, panel] of [["nav2-ops-btn", "ops"], ["nav2-health-btn", "health"]]) {
       assert.equal(byId(id).disabled, false, id);
       assert.equal(byId(id).attrs["data-panel"], panel);
@@ -170,31 +167,31 @@ describe("apply — Leiste umbauen", () => {
   });
 });
 
-describe("Kontextleiste rechts (53.2: einklappbar, gemerkt)", () => {
-  it("startet offen, klappt zu und merkt es sich", () => {
+describe("Kontextleiste rechts (einklappbar, Standard eingeklappt, gemerkt)", () => {
+  it("startet eingeklappt, klappt auf und zu und merkt es sich", () => {
     const { doc, panel, byId } = fakeDocument();
     const store = memoryStore();
     Nav.apply(doc, { storage: store });
-    assert.equal(panel.classList.contains("nav2-right-hidden"), false);
-    assert.equal(byId("tb-right").attrs["aria-pressed"], "true");
-    byId("tb-right").click();
     assert.equal(panel.classList.contains("nav2-right-hidden"), true);
     assert.equal(byId("tb-right").attrs["aria-pressed"], "false");
-    assert.equal(store.data["trinity.nav2.right"], "0");
     byId("tb-right").click();
     assert.equal(panel.classList.contains("nav2-right-hidden"), false);
+    assert.equal(byId("tb-right").attrs["aria-pressed"], "true");
     assert.equal(store.data["trinity.nav2.right"], "1");
+    byId("tb-right").click();
+    assert.equal(panel.classList.contains("nav2-right-hidden"), true);
+    assert.equal(store.data["trinity.nav2.right"], "0");
   });
 
-  it("gespeichert zu bleibt zu; ein kaputter Speicher stört nicht", () => {
-    const closed = fakeDocument();
-    Nav.apply(closed.doc, { storage: memoryStore({ "trinity.nav2.right": "0" }) });
-    assert.equal(closed.panel.classList.contains("nav2-right-hidden"), true);
+  it("gespeichert offen bleibt offen; ein kaputter Speicher stört nicht", () => {
+    const open = fakeDocument();
+    Nav.apply(open.doc, { storage: memoryStore({ "trinity.nav2.right": "1" }) });
+    assert.equal(open.panel.classList.contains("nav2-right-hidden"), false);
     const broken = fakeDocument();
     const store = { getItem() { throw new Error("gesperrt"); }, setItem() { throw new Error("gesperrt"); } };
     assert.equal(Nav.apply(broken.doc, { storage: store }), true);
     broken.byId("tb-right").click();
-    assert.equal(broken.panel.classList.contains("nav2-right-hidden"), true);
+    assert.equal(broken.panel.classList.contains("nav2-right-hidden"), false);
   });
 });
 
@@ -205,9 +202,8 @@ describe("Verdrahtung", () => {
     assert.ok(html.indexOf('<script src="navigation-v2.js"></script>') > 0);
     assert.ok(html.indexOf('<script src="navigation-v2.js"></script>') < html.indexOf('<script src="app.js"></script>'));
     const fresh = [...html.matchAll(/<button [^>]*nav2-only[^>]*>/g)].map((m) => m[0]);
-    assert.equal(fresh.length, 8);
+    assert.equal(fresh.length, 6);
     for (const tag of fresh) assert.match(tag, /\shidden[\s>]/, tag);
-    // Tooltip und Beschriftung wie bei allen Rail-Knöpfen (E.8); aria-pressed nicht, sie schalten nichts um
     const railNew = [...html.matchAll(/<button class="rail-btn nav2-only[^>]*>[\s\S]*?<\/button>/g)].map((m) => m[0]);
     assert.equal(railNew.length, 4);
     for (const b of railNew) {
@@ -217,7 +213,7 @@ describe("Verdrahtung", () => {
     }
   });
 
-  it("hidden wirkt auf Leisten- und Topbar-Knöpfe trotz all:unset; ohne Topbar-Platz weichen Capture und Einstellungen", () => {
+  it("hidden wirkt auf Leisten- und Topbar-Knöpfe trotz all:unset", () => {
     assert.match(html, /\.rail-btn\[hidden\]\{display:none;\}/);
     assert.match(html, /\.tb-cmdk\[hidden\]\{display:none;\}/);
     assert.match(html, /#panel\.nav2-right-hidden \.rail-right\{display:none !important;\}/);
@@ -226,7 +222,7 @@ describe("Verdrahtung", () => {
 
   it("die Topbar-Knöpfe stehen direkt in .top-bar-right (dort gilt no-drag, Befund 09d1e84)", () => {
     const right = html.slice(html.indexOf('<div class="top-bar-right">'), html.indexOf('id="tb-clock"'));
-    for (const id of ["tb-capture", "tb-inbox", "tb-right", "tb-settings"]) {
+    for (const id of ["tb-capture", "tb-right"]) {
       assert.match(right, new RegExp(`\\n {8}<button class="tb-cmdk nav2-only" id="${id}"`), id);
     }
     assert.match(html, /\.top-bar-left > \*, ?\.top-bar-right > \*\{-webkit-app-region:no-drag;\}/);
@@ -251,11 +247,9 @@ describe("Verdrahtung", () => {
 describe("Tastatur und Befehlspalette folgen den Bereichen (Produktreife Schritt 4)", () => {
   const Keyboard = require(path.join(__dirname, "..", "renderer", "keyboard-nav.js"));
   const Palette = require(path.join(__dirname, "..", "renderer", "command-palette.js"));
-  const PLANNED = [];
-  const reachable = Nav.AREAS.flatMap((a) => a.items).filter((k) => !PLANNED.includes(k));
-  const areaOf = (key) => Nav.AREAS.find((a) => a.items.includes(key))?.label;
+  const reachable = Nav.AREAS.flatMap((a) => a.items);
 
-  it("Pfeiltasten laufen die Bereiche der Reihe nach ab, ohne Wallet und ohne Geplantes", () => {
+  it("Pfeiltasten laufen die 8 Kern-Bereiche der Reihe nach ab, ohne Wallet und ausgeblendete Sub-Panels", () => {
     const { doc, railButtons } = fakeDocument();
     Nav.apply(doc, { storage: memoryStore() });
     const order = railButtons().filter(Keyboard.usable).map(keyOf);
@@ -263,26 +257,24 @@ describe("Tastatur und Befehlspalette folgen den Bereichen (Produktreife Schritt
     assert.equal(Keyboard.step(order.length, order.length - 1, "ArrowDown"), 0, "vom letzten Bereich zurück zum ersten");
   });
 
-  it("die Palette führt jeden Eintrag unter seinem Bereich, Wallet und Geplantes fehlen", () => {
-    const { doc, railButtons } = fakeDocument();
+  it("die Palette führt die sichtbaren Kern-Einträge und alle Sub-Panels ohne Wallet", () => {
+    const { doc } = fakeDocument();
     Nav.apply(doc, { storage: memoryStore() });
-    const keyByTitle = new Map(railButtons().map((b) => [b.attrs.title, keyOf(b)]));
-    const entries = Palette.railEntries(doc.getElementById("rail-left"));
-    assert.deepEqual(entries.map((e) => keyByTitle.get(e.label)), reachable);
-    for (const e of entries) assert.equal(e.group, areaOf(keyByTitle.get(e.label)), e.label);
+    const entries = [...Palette.railEntries(doc.getElementById("rail-left")), ...Nav.subPanelEntries(() => {})];
+    assert.ok(entries.some((e) => e.label === "Privacy" && e.group === "System"));
+    assert.ok(entries.some((e) => e.label === "Schlaf" && e.group === "Wissen"));
     assert.ok(!entries.some((e) => /wallet/i.test(e.label)));
   });
 
   it("der Bereich des offenen Panels ist hervorgehoben (53.2), über aria-pressed von Panels und Werkbank", () => {
     assert.match(html, /#panel\.nav-v2 \.rail-group:has\(\+ \.rail-nav \.rail-btn\[aria-pressed="true"\]\)\{color:var\(--text\);\}/);
     assert.match(read("renderer/panels.js"), /btn\.setAttribute\("aria-pressed", active \? "true" : "false"\)/);
-    assert.match(read("renderer/app.js"), /workspaceBtn\?\.setAttribute\("aria-pressed", "true"\)/);
+    assert.match(read("renderer/app.js"), /workspaceBtn\?\.setAttribute\("aria-pressed", String\(isOpen\)\)/);
   });
 });
 
-describe("Ansichten Normal, Fokus, Kompakt, Build, Monitoring (53.4, Abnahme 2026-11-25)", () => {
-  // Attrappe der Schalter mit dem Verhalten aus hud-layout.js, navigation-v2.js und app.js
-  function viewDoc({ compact = false, rightHidden = false, builder = false } = {}) {
+describe("Ansichten Stage, Split, Workspace, Fokus, Kompakt", () => {
+  function viewDoc({ compact = false, rightHidden = true, builder = false } = {}) {
     const store = memoryStore(compact ? { "trinity.hud.compact": "1" } : {});
     const panel = el("div", ' id="panel"');
     if (rightHidden) panel.classList.add("nav2-right-hidden");
@@ -292,45 +284,35 @@ describe("Ansichten Normal, Fokus, Kompakt, Build, Monitoring (53.4, Abnahme 202
     const buttons = {
       "rail-compact-btn": () => store.setItem("trinity.hud.compact", store.getItem("trinity.hud.compact") === "1" ? "0" : "1"),
       "tb-right": () => panel.classList.toggle("nav2-right-hidden"),
-      "builder-link": () => panel.classList.add("builder-active"),
-      "mode-core-btn": () => panel.classList.toggle("builder-active", false),
+      "builder-link": () => { panel.classList.add("builder-active"); panel.classList.toggle("ws-split", false); },
+      "mode-split-btn": () => { panel.classList.add("builder-active"); panel.classList.add("ws-split"); },
+      "mode-core-btn": () => { panel.classList.toggle("builder-active", false); panel.classList.toggle("ws-split", false); },
     };
     const byId = { panel, "text-input": input };
     for (const [id, fn] of Object.entries(buttons)) { byId[id] = el("button", ` id="${id}"`); byId[id].addEventListener("click", fn); }
-    const opened = [];
+    const modes = [];
     let focused = 0;
     const doc = { getElementById: (id) => byId[id] || null };
-    const set = (name) => Nav.setView(doc, name, { storage: store, openPanel: (id) => opened.push(id), focusInput: () => { focused += 1; } });
-    return { set, store, panel, input, opened, focused: () => focused };
+    const set = (name) => Nav.setView(doc, name, { storage: store, focusInput: () => { focused += 1; }, setWorkspaceMode: (m) => modes.push(m) });
+    return { set, store, panel, input, modes, focused: () => focused };
   }
-  const state = (d) => ({ compact: d.store.getItem("trinity.hud.compact") === "1", right: !d.panel.classList.contains("nav2-right-hidden"),
-    build: d.panel.classList.contains("builder-active") });
 
   it("fünf Ansichten in fester Reihenfolge", () => {
-    assert.deepEqual(Nav.VIEWS, ["Normal", "Fokus", "Kompakt", "Build", "Monitoring"]);
+    assert.deepEqual(Nav.VIEWS, ["Stage", "Split", "Workspace", "Fokus", "Kompakt"]);
   });
 
-  it("jede Ansicht setzt die Schalter, die Eingabe bleibt stehen", () => {
+  it("jede Ansicht setzt den Modus und die Schalter, die Eingabe bleibt stehen", () => {
     const d = viewDoc();
+    d.set("Split");
+    assert.deepEqual(d.modes, ["split"]);
+    d.set("Workspace");
+    assert.deepEqual(d.modes, ["split", "workspace"]);
     d.set("Fokus");
-    assert.deepEqual(state(d), { compact: true, right: false, build: false });
-    assert.equal(d.focused(), 1, "Fokus setzt den Cursor in die Eingabe");
-    d.set("Kompakt");
-    assert.deepEqual(state(d), { compact: true, right: true, build: false });
-    d.set("Build");
-    assert.deepEqual(state(d), { compact: true, right: true, build: true });
-    d.set("Monitoring");
-    assert.deepEqual(state(d), { compact: true, right: true, build: false }, "Monitoring verlässt Build");
-    assert.deepEqual(d.opened, ["ops"]);
-    d.set("Normal");
-    assert.deepEqual(state(d), { compact: false, right: true, build: false });
+    assert.equal(d.store.getItem("trinity.hud.compact"), "1");
+    assert.equal(d.focused(), 1);
+    d.set("Stage");
+    assert.equal(d.store.getItem("trinity.hud.compact"), "0");
     assert.equal(d.input.value, "halb geschrieben");
-  });
-
-  it("schon gesetzte Schalter werden nicht noch einmal umgelegt", () => {
-    const d = viewDoc({ compact: true, rightHidden: true });
-    d.set("Fokus");
-    assert.deepEqual(state(d), { compact: true, right: false, build: false });
   });
 
   it("die Befehlspalette bietet „Ansicht: …“ für jede Ansicht", () => {
@@ -338,12 +320,12 @@ describe("Ansichten Normal, Fokus, Kompakt, Build, Monitoring (53.4, Abnahme 202
     assert.match(read("renderer/app.js"), /label: `Ansicht: \$\{view\}`, keywords: `ansicht layout \$\{window\.TrinityNavV2\.VIEW_KEYWORDS\[view\]\}`/);
   });
 
-  it("„Ansicht: X“ in der Palette trifft genau die Ansicht X (Befund der Abnahme 25.11.: Build lief auf Normal)", () => {
+  it("„Ansicht: X“ in der Palette trifft genau die Ansicht X", () => {
     const Palette = require(path.join(__dirname, "..", "renderer", "command-palette.js"));
     const entries = Nav.VIEWS.map((view) => ({ group: "Aktionen", label: `Ansicht: ${view}`, keywords: `ansicht layout ${Nav.VIEW_KEYWORDS[view]}` }));
     for (const view of Nav.VIEWS) {
       assert.deepEqual(Palette.filter(entries, `Ansicht: ${view}`).map((e) => e.label), [`Ansicht: ${view}`]);
     }
-    assert.deepEqual(Palette.filter(entries, "stage").map((e) => e.label), ["Ansicht: Normal"], "Stage heißt jetzt Normal");
+    assert.deepEqual(Palette.filter(entries, "split").map((e) => e.label), ["Ansicht: Split"]);
   });
 });

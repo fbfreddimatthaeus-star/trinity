@@ -570,7 +570,9 @@
   }
   const inbox = window.TrinityInbox?.create(document.getElementById("rr-inbox"), {
     // zweiter Zähler: Inbox-Knopf der Topbar (navigation_v2, Produktreife Schritt 2)
-    countEl: [document.getElementById("rr-count-inbox"), document.getElementById("tb-count-inbox")], onOpen: openInboxItem,
+    countEl: [document.getElementById("rr-count-inbox"), document.getElementById("tb-count-inbox")],
+    onOpen: openInboxItem,
+    onAction: (msg) => { if (msg) send(msg); },
   });
   // Kontext-Leiste (HUD Nocturne H3, echt seit Vorschlag c): Klick -> context_set, das Backend bestätigt mit
   // context_info. Startet Personal, Work sperrt die Eingabe (Gespräche nur im Personal-Kontext).
@@ -588,9 +590,10 @@
     if (hud?.classList.contains("side-r-compact") && !hud.classList.contains("rr-open")) document.getElementById("rr-toggle")?.click();
     openInboxItem({ sec: "inbox" });
   }
-  // im Build ist die Gesprächsansicht ausgeblendet (nicht fokussierbar): erst zurück auf Stage
+  // im Build/Workspace-Vollbild ist die Gesprächsansicht ausgeblendet (nicht fokussierbar): erst zurück auf Stage
   function focusInput() {
-    if (document.getElementById("panel").classList.contains("builder-active")) document.getElementById("mode-core-btn")?.click();
+    const p = document.getElementById("panel");
+    if (p.classList.contains("builder-active") && !p.classList.contains("ws-split")) setWorkspaceMode("stage");
     textInput.focus();
   }
   // Produktreife 5b: Treffer der Suche öffnen ihr Panel; Dokumente zusätzlich das Original (wie „Original öffnen“)
@@ -609,17 +612,24 @@
       query: (payload) => send({ type: "search_query", ...payload }),
       open: openSearchHit,
     },
-    entries: () => [
-      ...window.TrinityPalette.railEntries(document.getElementById("rail-left")),
-      { group: "Aktionen", kind: "Aktion", label: "Kontext wechseln (Personal / Work)", keywords: "privat arbeit", run: () => contextBar?.toggle() },
-      { group: "Aktionen", kind: "Aktion", label: "Eingabe fokussieren", keywords: "chat schreiben nachricht", run: focusInput },
-      { group: "Aktionen", kind: "Aktion", label: "Inbox zeigen", keywords: "offen freigabe frage", run: showInbox },
-      // 53.4: Ansichten Normal (= Stage), Fokus, Kompakt, Build, Monitoring
-      ...(window.TrinityNavV2?.VIEWS || []).map((view) => ({
-        group: "Aktionen", kind: "Aktion", label: `Ansicht: ${view}`, keywords: `ansicht layout ${window.TrinityNavV2.VIEW_KEYWORDS[view]}`,
-        run: () => window.TrinityNavV2.setView(document, view, { openPanel: (id) => panels?.openPanel(id, { focus: true }), focusInput }),
-      })),
-    ],
+    entries: () => {
+      const openSub = (id) => panels?.openPanel(id, { focus: true });
+      const sub = window.TrinityNavV2?.subPanelEntries?.(openSub) || [];
+      const railAll = window.TrinityPalette.railEntries(document.getElementById("rail-left"));
+      const railFiltered = sub.length ? railAll.filter((e) => e.label === "Gespräch" || e.label === "Workspace") : railAll;
+      return [
+        ...railFiltered,
+        ...sub,
+        { group: "Aktionen", kind: "Aktion", label: "Kontext wechseln (Personal / Work)", keywords: "privat arbeit", run: () => contextBar?.toggle() },
+        { group: "Aktionen", kind: "Aktion", label: "Eingabe fokussieren", keywords: "chat schreiben nachricht", run: focusInput },
+        { group: "Aktionen", kind: "Aktion", label: "Inbox zeigen", keywords: "offen freigabe frage", run: showInbox },
+        // Ansichten: Stage, Split, Workspace, Fokus, Kompakt
+        ...(window.TrinityNavV2?.VIEWS || []).map((view) => ({
+          group: "Aktionen", kind: "Aktion", label: `Ansicht: ${view}`, keywords: `ansicht layout ${window.TrinityNavV2.VIEW_KEYWORDS[view]}`,
+          run: () => window.TrinityNavV2.setView(document, view, { openPanel: openSub, focusInput, setWorkspaceMode }),
+        })),
+      ];
+    },
   });
   // Produktreife 5f (Zieldatei 46.2, PROTOTYP): Global Capture nur mit capture.enabled; „Frage“ landet nur in der Eingabe
   const captureBtn = document.getElementById("tb-capture");
@@ -653,8 +663,63 @@
     }
   });
 
-  // Workspace (Zieldatei Anhang E.6, 2026-11-14): Modul-Reiter im Build-Mode, siehe workspace-view.js.
-  // Steht vor openBuilderMode, weil beide Funktionen ihn benutzen.
+  // Workspace + Visuelle Brücke (Stage <-> Split <-> Workspace Vollbild)
+  const dockPill = document.getElementById("ws-dock-pill");
+  const dockLabel = document.getElementById("ws-dock-label");
+  const dockDot = document.getElementById("ws-dock-dot");
+  const wsSplitter = document.getElementById("ws-splitter");
+  const splitBtn = document.getElementById("mode-split-btn");
+  const coreBtn = document.getElementById("mode-core-btn");
+  const wsExpandBtn = document.getElementById("ws-expand-btn");
+  const wsCloseBtn = document.getElementById("ws-close-btn");
+  let currentWorkspaceMode = "stage"; // "stage" | "split" | "workspace"
+
+  function updateWorkspaceDockPill(st) {
+    if (!dockPill || !st) return;
+    const label = st.label || "Builder";
+    const hasUnread = Array.isArray(st.unread) && st.unread.length > 0;
+    if (dockLabel) dockLabel.textContent = hasUnread ? `Workspace · ${label} · Neu` : `Workspace · ${label}`;
+    if (dockDot) dockDot.hidden = !hasUnread;
+  }
+
+  function pulseWorkspaceBridge() {
+    wsSplitter?.classList.remove("ws-pulse");
+    if (wsSplitter) void wsSplitter.offsetWidth;
+    wsSplitter?.classList.add("ws-pulse");
+    const activeTab = document.querySelector('#ws-bar .ws-tab[aria-selected="true"]');
+    if (activeTab) {
+      activeTab.classList.remove("ws-pulse");
+      void activeTab.offsetWidth;
+      activeTab.classList.add("ws-pulse");
+    }
+  }
+
+  function appendWorkspaceCard(info) {
+    if (!transcript || !info) return;
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = "ws-chat-card";
+    const left = document.createElement("div");
+    const meta = document.createElement("div");
+    meta.className = "ws-chat-card-meta";
+    meta.textContent = `Workspace · ${info.label || info.moduleId}`;
+    const title = document.createElement("div");
+    title.className = "ws-chat-card-title";
+    title.textContent = info.title || info.label || "Inhalt aktualisiert";
+    left.append(meta, title);
+    const cta = document.createElement("span");
+    cta.className = "ws-chat-card-cta";
+    cta.textContent = "Im Workspace öffnen →";
+    card.append(left, cta);
+    card.addEventListener("click", () => {
+      if (currentWorkspaceMode === "stage") setWorkspaceMode("split");
+      workspace?.select(info.moduleId);
+      pulseWorkspaceBridge();
+    });
+    transcript.appendChild(card);
+    transcript.scrollTop = transcript.scrollHeight;
+  }
+
   const workspace = window.TrinityWorkspace?.create({
     send,
     tabs: document.getElementById("ws-bar"),
@@ -663,52 +728,160 @@
     banner: document.getElementById("ws-banner"),
     bannerText: document.getElementById("ws-banner-text"),
     back: document.getElementById("ws-banner-back"),
-    openBuilder: () => openBuilderMode(),
-    closeBuilder: () => closeBuilderMode(),
-    isBuilderOpen: () => !!window.TrinityBuilder?.isOpen(),
+    openBuilder: () => setWorkspaceMode("split"),
+    openSplit: (id) => {
+      setWorkspaceMode("split");
+      if (id) workspace?.select(id, true);
+      pulseWorkspaceBridge();
+    },
+    closeBuilder: () => setWorkspaceMode("stage"),
+    isBuilderOpen: () => currentWorkspaceMode !== "stage",
     onSelect: (id) => { if (id === "builder") setTimeout(() => builderCore?.redraw(), 60); },
+    onContent: (info) => {
+      appendWorkspaceCard(info);
+      pulseWorkspaceBridge();
+    },
+    onStateChange: updateWorkspaceDockPill,
   });
 
-  // --------------------------------------------------------------
-  // Builder-Modus (Zieldatei Block 8, KERN) — zweiter Modus in DIESEM
-  // Fenster (siehe builder-view.js + index.html #builder-view), kein
-  // eigenes BrowserWindow mehr. openBuilderMode()/closeBuilderMode() sind
-  // die einzigen beiden Stellen, die den Wechsel tatsächlich auslösen —
-  // Win+B, die Core/Build-Tabs der Top-Bar und der Sprach-/Chat-Intent
-  // laufen alle hier zusammen (das frühere ✕ im Builder entfiel mit dem
-  // Build-Redesign 2026-09-23).
-  // --------------------------------------------------------------
+  function setWorkspaceMode(mode) {
+    const next = mode === "split" || mode === "workspace" ? mode : "stage";
+    const prev = currentWorkspaceMode;
+    if (next === prev) return;
+    currentWorkspaceMode = next;
+    const panelEl = document.getElementById("panel");
+    const isOpen = next !== "stage";
+    const isSplit = next === "split";
+    panelEl?.classList.toggle("ws-split", isSplit);
+    if (wsSplitter) wsSplitter.hidden = !isSplit;
+    if (dockPill) dockPill.hidden = isOpen;
+
+    coreBtn?.setAttribute("aria-pressed", String(next === "stage"));
+    splitBtn?.setAttribute("aria-pressed", String(isSplit));
+    builderLink?.setAttribute("aria-pressed", String(next === "workspace"));
+    workspaceBtn?.setAttribute("aria-pressed", String(isOpen));
+    if (wsExpandBtn) {
+      wsExpandBtn.setAttribute("aria-pressed", String(next === "workspace"));
+      wsExpandBtn.textContent = next === "workspace" ? "Split" : "Vollbild";
+    }
+
+    if (isOpen && prev === "stage") {
+      window.trinityAPI?.resizeForBuilder();
+      window.TrinityBuilder?.show();
+      workspace?.opened();
+      send({ type: "builder_mode", active: true });
+    } else if (!isOpen && prev !== "stage") {
+      window.TrinityBuilder?.hide();
+      window.trinityAPI?.resizeForChat();
+      workspace?.dismiss();
+      send({ type: "builder_mode", active: false });
+    }
+    hud?.setWorkspaceMode ? hud.setWorkspaceMode(next) : hud?.setBuilderActive(isOpen);
+    core?.setPaused(isOpen);
+    setTimeout(() => {
+      builderCore?.redraw();
+      window.TrinityBuilder?.fitView?.();
+      window.dispatchEvent(new Event("resize"));
+    }, 80);
+  }
+
   function openBuilderMode() {
-    if (window.TrinityBuilder?.isOpen()) return;
-    window.trinityAPI?.resizeForBuilder();
-    window.TrinityBuilder?.show();
-    hud?.setBuilderActive(true);
-    core?.setPaused(true);
-    setTimeout(() => builderCore?.redraw(), 60); // erst sichtbar hat die Canvas ihre Größe
-    workspaceBtn?.setAttribute("aria-pressed", "true");
-    workspace?.opened(); // Inhalt, der bei geschlossenem Build-Mode kam, erst jetzt mit Größe rendern
-    send({ type: "builder_mode", active: true });
+    setWorkspaceMode("split");
   }
 
   function closeBuilderMode() {
-    if (!window.TrinityBuilder?.isOpen()) return;
-    window.TrinityBuilder?.hide();
-    hud?.setBuilderActive(false);
-    core?.setPaused(false);
-    window.trinityAPI?.resizeForChat();
-    workspaceBtn?.setAttribute("aria-pressed", "false");
-    workspace?.dismiss();
-    send({ type: "builder_mode", active: false });
+    setWorkspaceMode("stage");
   }
 
-  builderLink.addEventListener("click", openBuilderMode);
-  // Anhang E.1: der Rail-Eintrag „Workspace“ schaltet den Build-Mode um (derselbe Pfad wie der Build-Tab)
-  workspaceBtn?.addEventListener("click", () => (window.TrinityBuilder?.isOpen() ? closeBuilderMode() : openBuilderMode()));
-  // Dashboard-Redesign (2026-09-22): der "Core"-Tab im neuen Umschalter ist
-  // das Gegenstück zum "Build"-Tab (= #builder-link, s.o.) — beide laufen
-  // über dieselben zwei Funktionen wie Win+B/Sprache, damit alle
-  // Auslöser exakt denselben Pfad nehmen (siehe openBuilderMode-Kommentar).
-  document.getElementById("mode-core-btn")?.addEventListener("click", closeBuilderMode);
+  // Splitter-Logik: ziehbar (25%–60%), Tastatur (←/→), Doppelklick Reset auf 38%, gemerkt in localStorage
+  (() => {
+    const SPLIT_KEY = "trinity.ws.splitRatio";
+    const panelEl = document.getElementById("panel");
+    const stackEl = document.querySelector(".mode-stack");
+    const clampRatio = (r) => Math.min(60, Math.max(25, Math.round(r)));
+    function applyRatio(pct, persist) {
+      const clamped = clampRatio(pct);
+      panelEl?.style.setProperty("--ws-chat-width", `${clamped}%`);
+      if (persist) {
+        try { localStorage.setItem(SPLIT_KEY, String(clamped)); } catch (_e) {}
+      }
+      return clamped;
+    }
+    try {
+      const saved = Number(localStorage.getItem(SPLIT_KEY));
+      if (Number.isFinite(saved) && saved >= 25 && saved <= 60) applyRatio(saved, false);
+    } catch (_e) {}
+    if (!wsSplitter || !stackEl) return;
+    let dragging = false;
+    wsSplitter.addEventListener("pointerdown", (e) => {
+      dragging = true;
+      wsSplitter.classList.add("dragging");
+      wsSplitter.setPointerCapture?.(e.pointerId);
+      e.preventDefault();
+    });
+    wsSplitter.addEventListener("pointermove", (e) => {
+      if (!dragging) return;
+      const rect = stackEl.getBoundingClientRect();
+      if (!rect.width) return;
+      const pct = ((e.clientX - rect.left) / rect.width) * 100;
+      applyRatio(pct, false);
+    });
+    const endDrag = (e) => {
+      if (!dragging) return;
+      dragging = false;
+      wsSplitter.classList.remove("dragging");
+      wsSplitter.releasePointerCapture?.(e.pointerId);
+      const cur = parseFloat(panelEl?.style.getPropertyValue("--ws-chat-width")) || 38;
+      applyRatio(cur, true);
+      window.dispatchEvent(new Event("resize"));
+    };
+    wsSplitter.addEventListener("pointerup", endDrag);
+    wsSplitter.addEventListener("pointercancel", endDrag);
+    wsSplitter.addEventListener("dblclick", () => {
+      applyRatio(38, true);
+      window.dispatchEvent(new Event("resize"));
+    });
+    wsSplitter.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      e.preventDefault();
+      const cur = parseFloat(panelEl?.style.getPropertyValue("--ws-chat-width")) || 38;
+      applyRatio(cur + (e.key === "ArrowRight" ? 2 : -2), true);
+      window.dispatchEvent(new Event("resize"));
+    });
+  })();
+
+  builderLink.addEventListener("click", () => setWorkspaceMode("workspace"));
+  splitBtn?.addEventListener("click", () => setWorkspaceMode("split"));
+  dockPill?.addEventListener("click", () => setWorkspaceMode("split"));
+  wsExpandBtn?.addEventListener("click", () => setWorkspaceMode(currentWorkspaceMode === "workspace" ? "split" : "workspace"));
+  wsCloseBtn?.addEventListener("click", () => setWorkspaceMode("stage"));
+  // Anhang E.1: der Rail-Eintrag „Workspace“ schaltet Split-View um
+  workspaceBtn?.addEventListener("click", () => (currentWorkspaceMode !== "stage" ? setWorkspaceMode("stage") : setWorkspaceMode("split")));
+  document.getElementById("mode-core-btn")?.addEventListener("click", () => setWorkspaceMode("stage"));
+
+  // Topbar Status-Popover (#tb-status-btn / #tb-status-popover)
+  (() => {
+    const btn = document.getElementById("tb-status-btn");
+    const pop = document.getElementById("tb-status-popover");
+    if (!btn || !pop) return;
+    const setOpen = (on) => {
+      pop.hidden = !on;
+      btn.setAttribute("aria-expanded", String(on));
+    };
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      setOpen(pop.hidden);
+    });
+    document.addEventListener("click", (e) => {
+      if (!pop.hidden && !pop.contains(e.target) && e.target !== btn) setOpen(false);
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !pop.hidden) {
+        setOpen(false);
+        btn.focus();
+      }
+    });
+  })();
 
   // --------------------------------------------------------------
   // Dashboard-Redesign (2026-09-22; Sternensystem seit 2026-11-09 durch den Linien-Core ersetzt) —
@@ -826,6 +999,10 @@
     const status = connection.evaluate();
     connLabel.textContent = status === "ok" ? "VERBUNDEN" : "VERBINDE…";
     connLabel.className = status === "ok" ? "connected" : "disconnected";
+    const statusDot = document.getElementById("tb-status-dot");
+    const statusText = document.getElementById("tb-status-label");
+    if (statusDot) statusDot.className = `tb-status-dot ${status === "ok" ? "connected" : "disconnected"}`;
+    if (statusText) statusText.textContent = status === "ok" ? "Bereit" : "Verbinde…";
     if (status === "ok") {
       everConnected = true;
       banner.hidden = true;
@@ -871,11 +1048,17 @@
   // B7 (2026-09-26): Token des Backends an die Adresse hängen (backend/main.py make_ws_token_check).
   // Marketplace 3b: client=hud — kritische Aktionen nimmt das Backend nur vom HUD an (Selbstauskunft, ADR 0006).
   async function wsUrl() {
+    let wsBase = WS_URL;
     try {
+      const ports = await window.trinityAPI?.getRuntimePorts?.();
+      if (ports && Number.isInteger(ports.ws_port) && ports.ws_port > 0) {
+        wsBase = `ws://localhost:${ports.ws_port}`;
+      }
       const token = await window.trinityAPI?.getWsToken?.();
-      return token ? `${WS_URL}/?token=${encodeURIComponent(token)}&client=hud` : `${WS_URL}/?client=hud`;
+      const url = token ? `${WS_URL}/?token=${encodeURIComponent(token)}&client=hud` : `${WS_URL}/?client=hud`;
+      return wsBase === WS_URL ? url : url.replace(WS_URL, wsBase);
     } catch (_err) {
-      return `${WS_URL}/?client=hud`;
+      return `${wsBase}/?client=hud`;
     }
   }
 
@@ -888,6 +1071,7 @@
       // Beta 1.3: das Backend liefert noch aktive Systemmeldungen nach
       // (Ollama down, Modell fehlt, ...), falls das HUD später als sie kam.
       send({ type: "hud_ready" });
+      send({ type: "selfdev_pending_get" });
       send({ type: "workspace_ready" }); // E.6: eigene Projektionen (ohne Fremdinhalt) auch im Workspace
       send({ type: "context_get" }); // Vorschlag c: Kontext des Backends (nach Neustart wieder Personal)
       send({ type: "workflows_get" }); // offene Workflows für die Inbox
@@ -914,9 +1098,14 @@
       connection.onMessage();
       panels?.handleMessage(data);
       inbox?.onMessage(data);
+      if (data.type === "startup_progress" && !loadingGone && data.message) {
+        const pct = Number.isFinite(Number(data.progress_pct)) && Number(data.progress_pct) > 0 ? ` (${Math.round(Number(data.progress_pct))}%)` : "";
+        loadingText.textContent = `${data.message}${pct}`;
+      }
       // navigation_v2 baut die Leiste beim Start um; umgeschaltet wird über einen Neustart des HUD
       if (data.type === "settings_saved" && data.ok && data.key === "ui.navigation_v2") location.reload();
       if (data.type === "context_info") contextBar?.apply(data.context);
+      if (data.type === "context_info") contextBar?.setDock?.(data.dock);
       if (data.type === "context_info") palette?.setContext(data.context);
       capture?.onMessage(data);   // 5f: Kontext fürs Ziel, Bestätigung capture_saved
       if (data.type === "search_results") palette?.setRemote(data);

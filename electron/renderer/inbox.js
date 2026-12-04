@@ -22,6 +22,24 @@
     return { id: `goal:${id}`, kind: "question", title: `Ziel-Vorschlag: ${str(title) || "ohne Titel"}`, detail: str(goalTitle), open: { panel: "goals" } };
   }
 
+  function selfdevPendingItem(p) {
+    const sid = str(p?.suggestion_id);
+    if (!sid) return null;
+    const title = str(p.title) || sid;
+    const files = Array.isArray(p.target_files) ? p.target_files.join(", ") : "";
+    return {
+      id: `selfdev:${sid}`,
+      kind: "approval",
+      title: `Self-Dev Freigabe: ${title}`,
+      detail: files ? `Ziel: ${files}` : "",
+      open: { sec: "selfdev" },
+      actions: [
+        { label: "Freigeben…", kind: "approve", msg: { type: "selfdev_approve", suggestion_id: sid } },
+        { label: "Ablehnen", kind: "reject", msg: { type: "selfdev_reject", suggestion_id: sid } },
+      ],
+    };
+  }
+
   // Eine WS-Nachricht -> Änderung an der Inbox. `replace` = alle Einträge mit diesem Präfix ersetzen (Zustandslisten).
   function changes(data) {
     if (!data || typeof data !== "object") return null;
@@ -49,13 +67,28 @@
         }));
         return { replace: "task:", upsert: items };
       }
+      case "selfdev_approval_pending": {
+        const item = selfdevPendingItem(data);
+        return item ? { upsert: [item] } : null;
+      }
+      case "selfdev_pending_list": {
+        const list = Array.isArray(data.items) ? data.items.map(selfdevPendingItem).filter(Boolean) : [];
+        return { replace: "selfdev:", upsert: list };
+      }
+      case "selfdev_approval_resolved":
+        return str(data.suggestion_id) ? { remove: `selfdev:${data.suggestion_id}` } : null;
+      case "selfdev_decision_result":
+        if (Array.isArray(data.items)) {
+          return { replace: "selfdev:", upsert: data.items.map(selfdevPendingItem).filter(Boolean) };
+        }
+        return data.ok && str(data.suggestion_id) ? { remove: `selfdev:${data.suggestion_id}` } : null;
       case "dashboard_data": {
         // shortcut: erkennt den offenen Vorschlag am Kartentitel aus main.py (_send_dashboard_data); ein Status-Feld
         // in der Karte wäre robuster, sobald das Backend eins mitschickt.
         const cards = Array.isArray(data.relevant_now) ? data.relevant_now : [];
         const card = cards.find((c) => c && String(c.tag).toLowerCase() === "self-dev" && c.title === "Vorschlag wartet");
         const items = card ? [{ id: "selfdev:open", kind: "approval", title: `Self-Dev: ${str(card.desc) || "Vorschlag wartet"}`, open: { sec: "selfdev" } }] : [];
-        return { replace: "selfdev:", upsert: items };
+        return { replace: "selfdev:open", upsert: items };
       }
       case "workflows_info": {
         const list = Array.isArray(data.items) ? data.items : [];
@@ -71,7 +104,7 @@
     }
   }
 
-  function create(root, { countEl, onOpen, doc } = {}) {
+  function create(root, { countEl, onOpen, onAction, doc } = {}) {
     const d = doc || (typeof document !== "undefined" ? document : null);
     const items = new Map();
     let ctx = "personal";
@@ -84,6 +117,29 @@
     }
 
     function row(item) {
+      if (Array.isArray(item.actions) && item.actions.length) {
+        const box = el("div", `ib-item ${item.kind} ib-with-actions`);
+        const head = el("button", "ib-head");
+        head.type = "button";
+        head.appendChild(el("span", "ib-kind", KIND_LABEL[item.kind] || item.kind));
+        const text = el("span", "ib-text", item.title);
+        if (item.detail) text.title = item.detail;
+        head.appendChild(text);
+        head.addEventListener("click", () => onOpen?.(item.open || {}, item));
+        box.appendChild(head);
+        const bar = el("div", "ib-actions");
+        for (const act of item.actions) {
+          const b = el("button", `ib-act ${act.kind || ""}`, act.label);
+          b.type = "button";
+          b.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            onAction?.(act.msg, item);
+          });
+          bar.appendChild(b);
+        }
+        box.appendChild(bar);
+        return box;
+      }
       const n = el("button", `ib-item ${item.kind}`);
       n.type = "button";
       n.appendChild(el("span", "ib-kind", KIND_LABEL[item.kind] || item.kind));

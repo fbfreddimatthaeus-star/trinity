@@ -96,6 +96,14 @@ class BroadcastPayload(BaseModel):
     device_ids: list[str] | None = None
 
 
+class LinkPairPayload(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    kind: str = Field(default="instance", max_length=20)
+    trust_tier: str = Field(default="paired", max_length=20)
+    capabilities: list[str] = Field(default_factory=list, max_length=30)
+    version: str = Field(default="1.0", max_length=32)
+
+
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -137,6 +145,7 @@ class TrinityConnectService:
         settings: dict,
         on_message: Callable[[dict, str], str] | None = None,
         broadcast_fn: Callable[[dict], None] | None = None,
+        link_manager=None,
     ):
         self.enabled = bool(cfg_get(settings, "trinity_connect.enabled", True))
         self.host = str(cfg_get(settings, "trinity_connect.host", "127.0.0.1") or "127.0.0.1")
@@ -146,6 +155,7 @@ class TrinityConnectService:
         self._settings_master = str(cfg_get(settings, "trinity_connect_master_token", "") or "").strip()
         self.on_message = on_message
         self.broadcast_fn = broadcast_fn
+        self.link_manager = link_manager
         self._lock = threading.RLock()
         self._data: dict | None = None
         self._connections: dict[str, Any] = {}
@@ -521,6 +531,20 @@ class TrinityConnectService:
                 await service._close_ws(previous)
             service._touch(device)
             service._event("connected", device)
+            if service.link_manager is not None:
+                from backend.services.link_manager import LinkSession
+                actor_id = f"device:{device_id}"
+                service.link_manager.register_session(LinkSession(
+                    actor_id=actor_id,
+                    peer_id=device_id,
+                    kind="device",
+                    name=str(device.get("name") or device_id),
+                    trust_tier="paired",
+                    requests=list(device.get("capabilities") or []),
+                    approved_scopes=list(device.get("capabilities") or []),
+                    online=True,
+                    transport="ws",
+                ))
             await websocket.send_json({"type": "welcome", "device_id": device_id, "name": device.get("name", "")})
             queued = service._outbox.pop(device_id, None)
             while queued:
@@ -557,10 +581,105 @@ class TrinityConnectService:
             except Exception as exc:  # noqa: BLE001 — Regel 4: ein Gerät darf nie den Server kippen
                 logger.debug("Connect-WebSocket %s beendet: %s", device_id, exc)
             finally:
+                if service.link_manager is not None:
+                    service.link_manager.unregister_session(f"device:{device_id}")
                 if service._connections.get(device_id) is websocket:
                     service._connections.pop(device_id, None)
                     current = service.device_for_token(token)
                     if current is not None:
                         service._event("disconnected", current)
+
+        @app.get("/link/capabilities")
+        async def link_capabilities():
+            if service.link_manager is None:
+                return {"ucp": "1.0", "capabilities": []}
+            return {
+                "ucp": "1.0",
+                "peer": service.link_manager.local_peer.to_dict(),
+                "capabilities": [c.to_dict() for c in service.link_manager.local_capabilities()],
+            }
+
+        @app.post("/link/pair")
+        async def link_pair(payload: LinkPairPayload, request: Request):
+            denied = require_master(request)
+            if denied is not None:
+                return denied
+            kind = payload.kind if payload.kind in ("device", "instance") else "instance"
+            trust = payload.trust_tier if payload.trust_tier in ("untrusted", "paired", "own_instance") else "paired"
+            reg = service.register_device(payload.name, kind, payload.capabilities)
+            peer_id = reg["device_id"]
+            actor_id = f"{kind}:{peer_id}"
+            if service.link_manager is not None:
+                service.link_manager.set_peer_grant(actor_id, trust_tier=trust, scopes=list(payload.capabilities))
+            host = request.url.hostname or "localhost"
+            return {
+                "ucp": "1.0",
+                "peer_id": peer_id,
+                "actor_id": actor_id,
+                "name": reg["name"],
+                "kind": kind,
+                "trust_tier": trust,
+                "token": reg["token"],
+                "ws_url": f"ws://{host}:{service.port}/link/ws",
+            }
+
+        @app.websocket("/link/ws")
+        async def link_ws(websocket: WebSocket):
+            origin = websocket.headers.get("origin")
+            if origin and origin.startswith(("http://", "https://")) and origin not in service.allowed_origins:
+                await websocket.close(code=4003)
+                return
+            if service.link_manager is None:
+                await websocket.close(code=4002)
+                return
+            token = websocket.query_params.get("token")
+            device = service.device_for_token(token)
+            if device is None:
+                await websocket.close(code=4001)
+                return
+            from backend.services.link_protocol import ProtocolError, make_envelope, parse_envelope, serialize_envelope
+            peer_id = device["device_id"]
+            kind = device.get("type") if device.get("type") in ("device", "instance") else "device"
+            actor_id = f"{kind}:{peer_id}"
+            await websocket.accept()
+            try:
+                raw_hello = await asyncio.wait_for(websocket.receive_text(), timeout=10)
+                hello_env = parse_envelope(raw_hello)
+
+                async def _send_env(env):
+                    await websocket.send_text(serialize_envelope(env))
+
+                def _close_ws():
+                    service._run_on_loop(service._close_ws(websocket))
+
+                _sess, welcome = service.link_manager.negotiate_hello(
+                    hello_env,
+                    authenticated_kind=kind,
+                    authenticated_id=peer_id,
+                    default_trust="paired",
+                    transport="ws",
+                    send_fn=_send_env,
+                    close_fn=_close_ws,
+                )
+                service._touch(device)
+                await websocket.send_text(serialize_envelope(welcome))
+                while True:
+                    raw = await websocket.receive_text()
+                    reply = await service.link_manager.handle_incoming(actor_id, raw)
+                    if reply is not None:
+                        await websocket.send_text(serialize_envelope(reply))
+            except WebSocketDisconnect:
+                pass
+            except (ProtocolError, asyncio.TimeoutError) as exc:
+                try:
+                    err = make_envelope("error", "link.handshake", {"ok": False, "error": str(exc)}, origin="instance:local", trust="untrusted")
+                    await websocket.send_text(serialize_envelope(err))
+                except Exception:  # noqa: BLE001
+                    pass
+                await service._close_ws(websocket)
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("Link-WebSocket %s beendet: %s", actor_id, exc)
+            finally:
+                service.link_manager.unregister_session(actor_id)
 
         return app

@@ -54,9 +54,14 @@ ACTION_LEVELS = {
     "memory.read": "read", "memory.write": "data_change", "payment.request": "external",
     # Modul-Aktionen (ADR 0005 §7, Marketplace Schritt 7): nur über den Tool Broker
     "net.fetch": "external", "hardware.use": "tool_run", "notify.user": "task_write",
+    # Link-/UCP-Aktionen (Geräte & Trinity-Instanzen)
+    "link.connect": "external", "chat.send": "task_write", "cap.invoke": "tool_run",
+    "memory.sync": "read", "task.delegate": "delegate",
 }
 # Akteur eines Code-Moduls (ADR 0006 §5): module:<id>, id wie MODULE_ID_RE (Namespace mit Punkt)
 _MODULE_ACTOR_RE = re.compile(r"^module:[a-z0-9][a-z0-9-]{0,47}(?:\.[a-z0-9][a-z0-9-]{0,47}){1,2}$")
+_DEVICE_ACTOR_RE = re.compile(r"^device:[a-z0-9][a-z0-9_-]{0,63}$")
+_INSTANCE_ACTOR_RE = re.compile(r"^instance:[a-z0-9][a-z0-9._-]{0,63}$")
 # Nur ein Modellaufruf darf im Arbeitskontext an einen freigegebenen Anbieter (18.4), Zahlungen nie
 WORK_EXTERNAL_ACTIONS = ("model.call",)
 
@@ -184,6 +189,10 @@ def _actor_ok(actor) -> bool:
         return True
     if isinstance(actor, str) and actor.startswith("module:"):
         return bool(_MODULE_ACTOR_RE.match(actor)) and len(actor) <= len("module:") + 96
+    if isinstance(actor, str) and actor.startswith("device:"):
+        return bool(_DEVICE_ACTOR_RE.match(actor))
+    if isinstance(actor, str) and actor.startswith("instance:"):
+        return bool(_INSTANCE_ACTOR_RE.match(actor))
     return isinstance(actor, str) and actor.startswith("agent:") and len(actor) > len("agent:")
 
 
@@ -203,6 +212,8 @@ def _decide(request, checks: tuple, agent: dict | None, allowed_providers: tuple
                               f"'{LEVEL_LABELS[ACTION_LEVELS[request.action]]}'.", "engine.level_mismatch")
     if request.actor.startswith("module:") and request.action not in ACTION_LEVELS:
         return PolicyDecision(DENY, "Ein Modul darf nur bekannte Aktionen anfragen.", "module.unknown_action")
+    if request.actor.startswith(("device:", "instance:")) and request.action not in ACTION_LEVELS:
+        return PolicyDecision(DENY, "Ein externer Peer darf nur bekannte Aktionen anfragen.", "link.unknown_action")
     if request.level in USER_ONLY_LEVELS and request.actor != "user":
         return PolicyDecision(DENY, f"{LEVEL_LABELS[request.level]} darf nur der Nutzer selbst.", "actor.user_only")
     if CONTEXT_RULES[request.context_id][request.level] == DENY and not (

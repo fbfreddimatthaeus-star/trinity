@@ -286,10 +286,95 @@
     ]));
   }
 
+  function renderLink(ctx) {
+    if (!refs || !refs.linkPeers || !state) return;
+    clear(refs.linkPeers);
+    const link = state.link || {};
+    const peers = link.peers || [];
+    const saved = link.saved_instances || [];
+    const grants = link.grants || {};
+
+    if (refs.linkHaltBtn) {
+      refs.linkHaltBtn.textContent = link.halted ? "Not-Aus aufheben" : "Not-Aus (Alle trennen)";
+    }
+
+    const shown = new Set();
+    const allItems = [];
+    for (const p of peers) {
+      shown.add(p.actor_id);
+      allItems.push(p);
+    }
+    for (const inst of saved) {
+      if (!shown.has(inst.actor_id)) {
+        allItems.push({
+          actor_id: inst.actor_id,
+          peer_id: inst.instance_id,
+          kind: "instance",
+          name: inst.name || inst.instance_id,
+          trust_tier: inst.trust_tier || "paired",
+          approved_scopes: (grants[inst.actor_id] && grants[inst.actor_id].scopes) || [],
+          online: false,
+          transport: "outbound_ws",
+        });
+      }
+    }
+
+    if (!allItems.length) {
+      refs.linkPeers.appendChild(h("div", { class: "sp-empty", text: "Keine aktiven Link-Peers (Instanzen, Geräte oder Erweiterungen)." }));
+      return;
+    }
+
+    const availableScopes = ["chat", "notifications", "tools", "memory.sync"];
+    for (const p of allItems) {
+      const grantEntry = grants[p.actor_id] || {};
+      const currentTrust = grantEntry.trust_tier || p.trust_tier || "untrusted";
+      const currentScopes = new Set(grantEntry.scopes || p.approved_scopes || []);
+
+      const scopeChecks = availableScopes.map((sc) => {
+        const disabled = sc === "memory.sync" && currentTrust !== "own_instance";
+        const box = h("input", {
+          type: "checkbox",
+          attrs: { "aria-label": `${p.name} Scope ${sc}`, ...(disabled ? { disabled: "disabled" } : {}) },
+          on: {
+            change: () => {
+              const next = new Set(currentScopes);
+              if (box.checked) next.add(sc);
+              else next.delete(sc);
+              ctx.send({ type: "link_set_scopes", actor_id: p.actor_id, trust_tier: currentTrust, scopes: Array.from(next) });
+            },
+          },
+        });
+        box.checked = currentScopes.has(sc);
+        return h("label", { class: "sp-check" }, [box, h("span", { class: "sp-small", text: sc })]);
+      });
+
+      const disconnectBtn = h("button", {
+        class: "sp-btn danger", type: "button", text: p.kind === "instance" ? "Entfernen" : "Trennen",
+        on: { click: () => ctx.send({ type: "link_disconnect", actor_id: p.actor_id, remove: p.kind === "instance" }) },
+      });
+
+      refs.linkPeers.appendChild(h("div", { class: "sp-card" }, [
+        h("div", { class: "sp-row between" }, [
+          h("span", {}, [
+            h("strong", { text: p.name || p.actor_id }),
+            h("span", { class: "sp-muted sp-small", text: ` · ${p.kind} · ${p.transport || "ws"}` }),
+          ]),
+          h("div", { class: "sp-row" }, [
+            P.badge(currentTrust, currentTrust === "own_instance" ? "on" : currentTrust === "paired" ? "" : "off"),
+            P.badge(p.online ? "online" : "offline", p.online ? "on" : "off"),
+          ]),
+        ]),
+        h("div", { class: "sp-row" }, scopeChecks),
+        h("div", { class: "sp-row" }, [disconnectBtn]),
+      ]));
+    }
+  }
+
   P.register("connect", {
     title: "Connections",
     subtitle: "Kontakte, eigene Geräte (Trinity Connect) und Integrationen",
     messages: ["connect_status", "connect_event", "connect_message", "connect_device_removed", "connect_push_result",
+      "link_status", "link_pair_result", "link_scopes_updated", "link_disconnected", "link_halted",
       "contacts_list", "contact_saved", "contact_deleted"],
     open(ctx) {
       const server = h("div", { class: "sp-list" }, [h("div", { class: "sp-empty", text: "Lade Status …" })]);
@@ -300,7 +385,44 @@
       const contactList = h("div", { class: "sp-list" }, [h("div", { class: "sp-empty", text: "Lade Kontakte …" })]);
       const contactForm = h("div", { class: "sp-list" });
       const contactsLine = h("div", { class: "sp-status" });
-      refs = { server, devices, feed: feedList, other, pushLine, contacts: contactList, contactForm, contactsLine };
+      const linkPeers = h("div", { class: "sp-list" }, [h("div", { class: "sp-empty", text: "Lade Trinity Link …" })]);
+      const linkLine = h("div", { class: "sp-status" });
+      const linkUrl = h("input", { class: "sp-input", type: "text", attrs: { placeholder: "http://192.168.1.10:8766", "aria-label": "Remote-Instanz URL" } });
+      const linkName = h("input", { class: "sp-input", type: "text", attrs: { placeholder: "Name (z. B. Arbeits-PC)", "aria-label": "Instanz-Name" } });
+      const linkToken = h("input", { class: "sp-input mono", type: "password", attrs: { placeholder: "Master-/Pairing-Token der Ziel-Instanz", "aria-label": "Pairing-Token" } });
+      const linkTrust = h("select", { class: "sp-input", attrs: { "aria-label": "Trust-Stufe" } }, [
+        h("option", { value: "paired", text: "paired (Standard)" }),
+        h("option", { value: "own_instance", text: "own_instance (eigene Instanz)" }),
+      ]);
+      const linkPairBtn = h("button", {
+        class: "sp-btn primary", type: "button", text: "Instanz verbinden",
+        on: {
+          click: () => {
+            if (!linkUrl.value.trim() || !linkToken.value.trim()) {
+              P.status(linkLine, "URL und Pairing-Token erforderlich.", "err");
+              return;
+            }
+            P.status(linkLine, "Verbinde …");
+            ctx.send({
+              type: "link_pair_instance",
+              url: linkUrl.value.trim(),
+              master_token: linkToken.value.trim(),
+              name: linkName.value.trim() || "Remote Trinity",
+              trust_tier: linkTrust.value,
+            });
+          },
+        },
+      });
+      const linkHaltBtn = h("button", {
+        class: "sp-btn danger", type: "button", text: "Not-Aus (Alle trennen)",
+        on: {
+          click: () => {
+            const isHalted = Boolean(state && state.link && state.link.halted);
+            ctx.send({ type: "link_halt", resume: isHalted });
+          },
+        },
+      });
+      refs = { server, devices, feed: feedList, other, pushLine, contacts: contactList, contactForm, contactsLine, linkPeers, linkLine, linkHaltBtn };
       editing = null;
       const pushBtn = h("button", {
         class: "sp-btn", type: "button", text: "Test-Push an alle Geräte",
@@ -308,9 +430,17 @@
       });
       ctx.body.append(
         P.section("Kontakte", [contactList, contactsLine, contactForm]),
-        P.section("Trinity anderer Personen", [
-          h("div", { class: "sp-muted sp-small", text: "Verbindungen zu Trinity-Instanzen anderer Personen brauchen gegenseitige Bestätigung, eine prüfbare Identität, verschlüsselte Übertragung und eine widerrufbare Freigabe. Bis das gebaut ist, spricht Trinity mit keiner fremden Instanz." }),
-        ], P.badge("geplant", "off")),
+        P.section("Trinity Link (Instanzen & Erweiterungen)", [
+          linkPeers,
+          h("div", { class: "sp-card" }, [
+            h("div", { class: "sp-card-title", text: "Trinity-Instanz verbinden" }),
+            linkUrl,
+            h("div", { class: "sp-row" }, [linkName, linkTrust]),
+            linkToken,
+            h("div", { class: "sp-row" }, [linkPairBtn, linkHaltBtn]),
+          ]),
+          linkLine,
+        ]),
         P.section("Trinity Connect", [server]),
         P.section("Geräte", [devices, h("div", { class: "sp-row" }, [pushBtn]), pushLine]),
         P.section("Live-Feed", [feedList]),
@@ -333,7 +463,16 @@
           render(ctx);
           renderFeed();
           renderContacts(ctx);
+          renderLink(ctx);
         }
+      } else if (data.type === "link_pair_result" && refs) {
+        P.status(refs.linkLine, data.ok ? `Verbunden: ${data.instance?.name || data.instance?.actor_id}` : (data.error || "Verbindung fehlgeschlagen."), data.ok ? "ok" : "err");
+      } else if (data.type === "link_scopes_updated" && refs) {
+        P.status(refs.linkLine, data.ok ? `Scopes für ${data.actor_id} aktualisiert.` : (data.error || "Aktualisierung fehlgeschlagen."), data.ok ? "ok" : "err");
+      } else if (data.type === "link_disconnected" && refs) {
+        P.status(refs.linkLine, data.ok ? `${data.actor_id} getrennt.` : "Trennen fehlgeschlagen.", data.ok ? "ok" : "err");
+      } else if (data.type === "link_halted" && refs) {
+        P.status(refs.linkLine, data.halted ? `Not-Aus aktiv (${data.closed || 0} getrennt).` : "Not-Aus aufgehoben.", data.halted ? "err" : "ok");
       } else if (data.type === "connect_message") {
         feed.push(data);
         if (feed.length > 60) feed.splice(0, feed.length - 60);

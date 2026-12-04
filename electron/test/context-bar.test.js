@@ -105,7 +105,7 @@ describe("Kontext-Leiste — keine Speicherung, Backend nur über app.js", () =>
   it("index.html: Leiste mit Personal aktiv, Work ohne Mock-Marke, Band versteckt, Skript vor app.js", () => {
     assert.match(html, /<div class="ctx-bar" id="ctx-bar" role="group" aria-label="Kontext">/);
     assert.match(html, /data-ctx="personal" aria-pressed="true">Personal</);
-    assert.match(html, /data-ctx="work" aria-pressed="false"[^>]*>Work<\/button>/);
+    assert.match(html, /data-ctx="work" aria-pressed="false"[^>]*>Work · Lokal<\/button>/);
     assert.doesNotMatch(html, /ctx-mock|Mock-Vorschau/);
     assert.match(html, /<div class="ctx-band" id="ctx-band" role="status" hidden>/);
     const ctxPos = html.indexOf('<script src="context-bar.js"></script>');
@@ -178,5 +178,16 @@ describe("Kontext-Leiste — Lebensbereiche", () => {
     assert.match(app, /onArea: \(area\) => send\(\{ type: "area_set", area \}\)/);
     assert.match(app, /data\.type === "context_info"\) contextBar\?\.showAreas\(data\)/);
     assert.match(app, /data\.type === "area_error"\) \{/);
+  });
+
+  it("Work zeigt Dock-Status (Work · Lokal / Work · Verbunden) ohne Mock-Label", () => {
+    const { ctl, work } = setup();
+    assert.doesNotMatch(src, /Mock/);
+    assert.match(html, /Work · Lokal/);
+    ctl.setDock({ connected: true, workspace_name: "Acme GmbH" });
+    assert.equal(work.textContent, "Work · Verbunden");
+    assert.match(work.title, /Acme GmbH/);
+    ctl.setDock({ connected: false });
+    assert.equal(work.textContent, "Work · Lokal");
   });
 });

@@ -814,5 +814,5 @@ window.TrinityBuilder = (() => {
   bindCanvas();
   bindToolbar();
 
-  return { setSender, handleGraphState, handleSaved, show, hide, isOpen };
+  return { setSender, handleGraphState, handleSaved, show, hide, isOpen, fitView };
 })();

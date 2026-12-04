@@ -103,11 +103,12 @@
     padding:5px 12px;border-radius:var(--r-chip);cursor:pointer;transition:color var(--t-hover) var(--ease),background var(--t-hover) var(--ease);}
   .mode-tab[hidden]{display:none;}
   #panel:not(.builder-active) #mode-core-btn,
-  #panel.builder-active #builder-link{background:var(--surface-2);color:var(--text);}
+  #panel.builder-active.ws-split #mode-split-btn,
+  #panel.builder-active:not(.ws-split) #builder-link{background:var(--surface-2);color:var(--text);}
   #panel.builder-active #workspace-btn{background:var(--surface-2);color:var(--text);}
   .mode-tab:hover{color:var(--text);}
   .mode-tab:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
-  /* Kontext-Leiste (context-bar.js): Outline-Segmente, Work trägt die Marke „Mock“ */
+  /* Kontext-Leiste (context-bar.js): Outline-Segmente, Work zeigt Dock-Status (Lokal oder Verbunden) */
   .ctx-bar{display:inline-flex;gap:2px;padding:2px;border:1px solid var(--line-card);border-radius:var(--r-card);}
   .ctx-tab{all:unset;box-sizing:border-box;font:500 12px/16px var(--font-sans);color:var(--text-muted);padding:4px 10px;
     border-radius:var(--r-chip);cursor:pointer;display:inline-flex;align-items:center;gap:6px;
@@ -160,20 +161,28 @@
   .tb-cmdk:disabled{cursor:default;opacity:.5;border-color:var(--line-card);color:var(--text-muted);}
   #tb-capture:disabled{display:none;}   /* 56.6: ohne capture.enabled kein toter Knopf in der Topbar */
   .tb-cmdk .rr-count{margin-left:6px;}
-  /* Kopfzeile passt bis zur Mindestbreite 960 px: zuerst weicht Doppeltes (Modell und Vault stehen auch rechts in der Leiste) */
-  @media (max-width:1499px){ #mode-label,#stat-model,#stat-vault{display:none;} }
+  /* Kompakter Status-Indikator + Popover (ersetzt 5 einzelne Status-Texte in der Topbar) */
+  .tb-status-wrap{position:relative;display:inline-flex;align-items:center;}
+  .tb-status-btn{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:7px;height:26px;padding:0 10px;
+    border:1px solid var(--line-card);border-radius:999px;cursor:pointer;font:400 11.5px/16px var(--font-sans);color:var(--text-muted);
+    transition:border-color var(--t-hover) var(--ease),color var(--t-hover) var(--ease),background var(--t-hover) var(--ease);}
+  .tb-status-btn:hover,.tb-status-btn[aria-expanded="true"]{border-color:var(--border);background:var(--surface-2);color:var(--text);}
+  .tb-status-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+  .tb-status-dot{width:7px;height:7px;border-radius:50%;background:var(--accent-hi);flex-shrink:0;}
+  .tb-status-dot.connected{background:var(--color-success, var(--accent));}
+  .tb-status-dot.disconnected{background:var(--danger);}
+  .tb-status-popover{position:absolute;top:calc(100% + 8px);right:0;z-index:25;min-width:250px;padding:12px 14px;
+    background:color-mix(in srgb, var(--elevated) 96%, transparent);backdrop-filter:blur(16px);
+    border:1px solid var(--line-card);border-radius:var(--r-card);box-shadow:0 16px 40px rgba(0,0,0,.45);
+    display:flex;flex-direction:column;gap:8px;-webkit-app-region:no-drag;}
+  .tb-status-popover[hidden]{display:none;}
+  .tb-status-row{display:flex;align-items:center;justify-content:space-between;gap:12px;}
+  .tb-status-divider{height:1px;background:var(--line-card);margin:2px 0;}
+  /* Kopfzeile passt bis zur Mindestbreite 960 px */
   @media (max-width:1105px){
     .top-bar-left,.top-bar-right{gap:10px;}
-    .top-bar .tb-divider,.brand-sub,.tb-stat:not(.tb-devmode) b{display:none;}
+    .top-bar .tb-divider,.brand-sub{display:none;}
   }
-  /* Entwicklermodus an: das Signal (~240 px) bleibt immer sichtbar (Zieldatei 6.4), dafür weichen Kalibrieren (einmalige Einrichtung) und Zyklus (Details im Panel Schlaf) */
-  @media (max-width:1799px){ .top-bar:has(#stat-devmode:not([hidden])) :is(#mode-label,#stat-model,#stat-vault){display:none;} }
-  @media (max-width:1365px){ .top-bar:has(#stat-devmode:not([hidden])) #calibrate-btn{display:none;} }
-  @media (max-width:1239px){ .top-bar:has(#stat-devmode:not([hidden])) #stat-cycle{display:none;} }
-  /* navigation_v2 bringt Inbox, Kontextleiste und Einstellungen in die Kopfzeile (~260 px): Modell und Vault weichen schon unter 1800 px
-     (Abnahme 2026-11-25: bei 1920×1080 mit 125 % lagen Strg+K und Uhr im Builder außerhalb), mit Entwicklermodus auch Kalibrieren (unter 1850 px, live gemessen) */
-  @media (max-width:1799px){ #panel.nav-v2 :is(#mode-label,#stat-model,#stat-vault){display:none;} }
-  @media (max-width:1849px){ #panel.nav-v2 .top-bar:has(#stat-devmode:not([hidden])) #calibrate-btn{display:none;} }
   .cmdk{position:fixed;inset:0;z-index:20;display:flex;justify-content:center;align-items:flex-start;padding:14vh 16px 0;background:rgba(10,11,18,.55);}
   .cmdk[hidden]{display:none;}
   .cmdk-box{width:min(560px,100%);background:var(--surface);border:1px solid var(--line-card);border-radius:var(--r-card);
@@ -287,6 +296,13 @@
   .sp-help[hidden]{display:none;}
   .sp-help[aria-expanded="true"]{color:var(--accent);background:var(--surface-2);}
   .sp-help-box{margin:12px 18px 0;padding:10px 12px;border:1px solid var(--line-card);border-radius:var(--r-card);background:var(--surface-2);font:400 12px/17px var(--font-sans);color:var(--text-muted);}
+  .sp-tabs{display:flex;align-items:center;gap:4px;flex-wrap:wrap;padding:8px 18px;border-bottom:1px solid var(--line-card);background:var(--surface);}
+  .sp-tabs[hidden]{display:none;}
+  .sp-tab{all:unset;box-sizing:border-box;padding:4px 10px;border-radius:var(--r-chip);font:400 12px/17px var(--font-sans);
+    color:var(--text-muted);cursor:pointer;transition:background var(--t-hover) var(--ease),color var(--t-hover) var(--ease);}
+  .sp-tab:hover{background:var(--surface-2);color:var(--text);}
+  .sp-tab[aria-selected="true"]{background:var(--surface-2);color:var(--text);box-shadow:inset 0 -2px 0 var(--accent);}
+  .sp-tab:focus-visible{outline:2px solid var(--accent);outline-offset:1px;}
   .sp-body{flex:1;overflow-y:auto;padding:14px 18px 22px;display:flex;flex-direction:column;gap:12px;font:400 13px/18px var(--font-sans);color:var(--text);}
   .sp-body::-webkit-scrollbar,.rail-right::-webkit-scrollbar,#transcript::-webkit-scrollbar,#builder-sidebar::-webkit-scrollbar,#builder-inspector::-webkit-scrollbar{width:6px;}
   .sp-body::-webkit-scrollbar-thumb,.rail-right::-webkit-scrollbar-thumb,#transcript::-webkit-scrollbar-thumb,#builder-sidebar::-webkit-scrollbar-thumb,#builder-inspector::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px;}
@@ -635,6 +651,50 @@
   #loading-detail{display:flex;align-items:center;gap:10px;max-width:340px;text-align:center;font-size:13px;line-height:18px;color:var(--text-muted);}
   #loading-screen.timeout #loading-detail{color:var(--danger);}
 
+  /* Split-View & Visuelle Workspace-Brücke */
+  #panel.ws-split.builder-active .mode-stack{display:flex;flex-direction:row;min-width:0;}
+  #panel.ws-split.builder-active #chat-view{position:relative;inset:auto;flex:0 0 var(--ws-chat-width, 38%);min-width:280px;max-width:60%;
+    opacity:1;transform:none;pointer-events:auto;visibility:visible;transition-delay:0s;}
+  #panel.ws-split.builder-active #chat-view .stage{padding:16px 20px 16px;}
+  #panel.ws-split.builder-active #chat-view .core-wrap,
+  #panel.ws-split.builder-active #chat-view .stage-spacer,
+  #panel.ws-split.builder-active #chat-view #ws-dock-pill{display:none;}
+  #panel.ws-split.builder-active #chat-view #transcript{max-height:none;flex:1 1 auto;}
+  #panel.ws-split.builder-active #builder-view{position:relative;inset:auto;flex:1 1 auto;min-width:340px;
+    opacity:1;transform:none;pointer-events:auto;visibility:visible;transition-delay:0s;}
+  #panel.ws-split:not(.nav2-right-hidden) .rail-right{position:absolute;right:0;top:0;bottom:0;z-index:7;
+    background:color-mix(in srgb, var(--elevated) 96%, transparent);backdrop-filter:blur(16px);box-shadow:-16px 0 36px rgba(0,0,0,.38);}
+  #ws-splitter{position:relative;width:7px;flex-shrink:0;cursor:col-resize;background:transparent;z-index:4;-webkit-app-region:no-drag;
+    display:flex;align-items:center;justify-content:center;outline:none;}
+  #ws-splitter[hidden]{display:none;}
+  #ws-splitter::before{content:"";width:1px;height:100%;background:var(--line);transition:background var(--t-hover) var(--ease),width var(--t-hover) var(--ease);}
+  #ws-splitter:hover::before,#ws-splitter:focus-visible::before,#ws-splitter.dragging::before{width:2px;background:var(--accent);}
+  #ws-splitter.ws-pulse::before,.ws-tab.ws-pulse{animation:wsBridgePulse 900ms var(--ease);}
+  @keyframes wsBridgePulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--accent) 55%,transparent);}50%{box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 28%,transparent);}100%{box-shadow:0 0 0 0 transparent;}}
+  .ws-dock-pill{all:unset;box-sizing:border-box;position:absolute;top:16px;right:20px;z-index:4;display:inline-flex;align-items:center;gap:8px;
+    padding:6px 12px;border-radius:999px;background:color-mix(in srgb,var(--surface-2) 90%,transparent);backdrop-filter:blur(12px);
+    border:1px solid var(--line-card);color:var(--text-muted);font:400 12px/16px var(--font-sans);cursor:pointer;-webkit-app-region:no-drag;
+    transition:border-color var(--t-hover) var(--ease),color var(--t-hover) var(--ease),background var(--t-hover) var(--ease);}
+  .ws-dock-pill:hover{border-color:var(--accent-line);color:var(--text);background:var(--elevated);}
+  .ws-dock-pill:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+  .ws-dock-pill[hidden]{display:none;}
+  .ws-dock-dot{width:6px;height:6px;border-radius:50%;background:var(--accent);flex-shrink:0;}
+  .ws-dock-dot[hidden]{display:none;}
+  .ws-header{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 20px 0;-webkit-app-region:no-drag;}
+  .ws-header #ws-bar{padding:0;flex:1;min-width:0;}
+  .ws-bar-actions{display:inline-flex;align-items:center;gap:6px;flex-shrink:0;}
+  .ws-chat-card{align-self:flex-start;max-width:min(420px,92%);display:flex;align-items:center;justify-content:space-between;gap:12px;
+    padding:9px 13px;border-radius:var(--r-card);background:var(--surface);border:1px solid var(--line-card);border-left:3px solid var(--accent);
+    cursor:pointer;text-align:left;transition:border-color var(--t-hover) var(--ease),background var(--t-hover) var(--ease);}
+  .ws-chat-card:hover{background:var(--surface-2);border-color:var(--accent-line);}
+  .ws-chat-card:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+  .ws-chat-card-meta{font:400 10.5px/14px var(--font-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--accent-hi);}
+  .ws-chat-card-title{font:500 13px/18px var(--font-sans);color:var(--text);}
+  .ws-chat-card-cta{font:400 12px/16px var(--font-sans);color:var(--text-muted);white-space:nowrap;}
+  /* Builder-Layout in Split-View kompakt halten */
+  #panel.ws-split #builder-layout{grid-template-columns:170px minmax(0,1fr) 230px;}
+  #panel.ws-split.nav2-right-hidden #builder-layout{grid-template-columns:170px minmax(0,1fr);}
+
   /* ============================================================
      BUILD — Bibliothek (links) · Raster-Canvas mit schwebender Werkzeugleiste ·
      Inspector (rechts, 304 px). Funktion unverändert in builder-view.js.
@@ -880,37 +940,44 @@
         <!-- HUD Nocturne (Schritt H3): Kontext nach Zieldatei v6.0 24.2 — Work ist nur Vorschau (context-bar.js) -->
         <div class="ctx-bar" id="ctx-bar" role="group" aria-label="Kontext">
           <button class="ctx-tab" type="button" data-ctx="personal" aria-pressed="true">Personal</button>
-          <button class="ctx-tab" type="button" data-ctx="work" aria-pressed="false" title="Work-Kontext — Workflows mit eigenem lokalem Datenraum, Gespräche nur in Personal">Work</button>
+          <button class="ctx-tab" type="button" data-ctx="work" aria-pressed="false" title="Work-Kontext — Workflows mit eigenem lokalem Datenraum, Gespräche nur in Personal">Work · Lokal</button>
         </div>
         <!-- Zieldatei 37: Lebensbereich innerhalb von Personal; Bereiche anlegen im Panel Memory -->
         <select class="ctx-area" id="ctx-area" aria-label="Lebensbereich" title="Lebensbereich: eigene Sitzung, eigene Fakten, eigener Rückblick" hidden></select>
         <span class="tb-divider" aria-hidden="true"></span>
         <div class="mode-switch">
-          <button class="mode-tab" id="mode-core-btn" type="button">Stage</button>
-          <button class="mode-tab" id="builder-link" type="button" title="Builder öffnen (Alt+B)">Build</button>
+          <button class="mode-tab" id="mode-core-btn" type="button" aria-pressed="true">Stage</button>
+          <button class="mode-tab" id="mode-split-btn" type="button" aria-pressed="false" title="Chat und Workspace nebeneinander">Split</button>
+          <button class="mode-tab" id="builder-link" type="button" aria-pressed="false" title="Workspace im Vollbild öffnen (Alt+B)">Workspace</button>
         </div>
         <div class="voice-pill" id="voice-pill" title="Sprachzustand (Win+J startet eine Aufnahme)">
           <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="9" y="3.5" width="6" height="11" rx="3"></rect><path d="M6 11a6 6 0 0 0 12 0M12 17v3.4"></path></svg>
           <span class="voice-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
           <span class="voice-dot"></span><span id="state-label">IDLE</span>
         </div>
-        <span class="mode-label meta" id="mode-label">Ambient</span>
+        <span class="sr-only" id="mode-label">Ambient</span>
       </div>
       <div class="top-bar-right">
-        <button id="calibrate-btn" type="button" title="Misst 5 Sekunden lang die Umgebungsgeräusche und stellt die Mikrofon-Empfindlichkeit automatisch ein">MIKROFON KALIBRIEREN</button>
-        <span class="tb-stat" id="stat-model" hidden><b>Ollama</b><span id="stat-model-value"></span></span>
-        <span class="tb-stat" id="stat-vault" hidden><b>Vault</b><span id="stat-vault-value"></span></span>
-        <span class="tb-stat"><b>Backend</b><span id="conn" class="disconnected">VERBINDE...</span></span>
-        <!-- Zieldatei 11.6: Standby bzw. Schlaf in der Kopfzeile (panel-sleep.js) -->
-        <span class="tb-stat" id="stat-cycle" role="status" title="Tageszyklus — Details im Panel Schlaf" hidden><b>Trinity</b><span id="stat-cycle-value"></span></span>
         <!-- Zieldatei 6.4: dauerhaft sichtbar, solange der Entwicklermodus an ist (dev-mode.js) -->
         <span class="tb-stat tb-devmode" id="stat-devmode" role="status" title="Trinity darf den eigenen Kern ändern — ausschalten im Panel Settings" hidden><b>Entwicklermodus</b><span id="stat-devmode-value"></span></span>
-        <!-- Produktreife Schritt 2 (Zieldatei 53.2, PROTOTYP): nur mit ui.navigation_v2 sichtbar (navigation-v2.js) -->
+        <div class="tb-status-wrap">
+          <button class="tb-status-btn" id="tb-status-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="tb-status-popover" title="Systemstatus, Modelle und Mikrofon">
+            <span class="tb-status-dot" id="tb-status-dot" aria-hidden="true"></span>
+            <span id="tb-status-label">Verbinde…</span>
+          </button>
+          <div class="tb-status-popover" id="tb-status-popover" role="region" aria-label="Systemstatus" hidden>
+            <div class="tb-status-row"><span class="tb-stat"><b>Backend</b><span id="conn" class="disconnected">VERBINDE...</span></span></div>
+            <div class="tb-status-row" id="stat-model" hidden><span class="tb-stat"><b>Ollama</b><span id="stat-model-value"></span></span></div>
+            <div class="tb-status-row" id="stat-vault" hidden><span class="tb-stat"><b>Vault</b><span id="stat-vault-value"></span></span></div>
+            <div class="tb-status-row" id="stat-cycle" role="status" title="Tageszyklus — Details im Panel Schlaf" hidden><span class="tb-stat"><b>Trinity</b><span id="stat-cycle-value"></span></span></div>
+            <div class="tb-status-divider"></div>
+            <button id="calibrate-btn" type="button" title="Misst 5 Sekunden lang die Umgebungsgeräusche und stellt die Mikrofon-Empfindlichkeit automatisch ein">MIKROFON KALIBRIEREN</button>
+          </div>
+        </div>
+        <!-- Produktreife Schritt 2 (Zieldatei 53.2, PROTOTYP): Capture nur sichtbar wenn aktiviert -->
         <button class="tb-cmdk nav2-only" id="tb-capture" type="button" disabled hidden title="Capture ist aus (capture.enabled in settings.json)">Capture</button>
-        <button class="tb-cmdk nav2-only" id="tb-inbox" type="button" hidden title="Inbox: Freigaben, Fragen und offene Aufgaben">Inbox<span class="rr-count" id="tb-count-inbox"></span></button>
-        <button class="tb-cmdk nav2-only" id="tb-right" type="button" aria-pressed="true" hidden title="Kontextleiste rechts ein- oder ausklappen">Kontext</button>
-        <button class="tb-cmdk nav2-only" id="tb-settings" type="button" hidden title="Einstellungen">Einstellungen</button>
-        <button class="tb-cmdk" id="cmdk-btn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="cmdk" title="Befehlspalette (Strg+K)">Strg+K</button>
+        <button class="tb-cmdk" id="cmdk-btn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="cmdk" title="Befehlspalette (Strg+K)">Suche · Strg+K</button>
+        <button class="tb-cmdk nav2-only" id="tb-right" type="button" aria-pressed="false" hidden title="Kontextleiste rechts ein- oder ausklappen">Kontext<span class="rr-count" id="tb-count-inbox"></span></button>
         <span class="tb-clock" id="tb-clock" aria-label="Uhrzeit"></span>
       </div>
     </div>
@@ -1080,6 +1147,7 @@
           <button class="sp-close sp-help" id="side-panel-help" type="button" aria-label="Hilfe zu diesem Panel" title="Hilfe zu diesem Panel" aria-expanded="false" hidden>?</button>
           <button class="sp-close" id="side-panel-close" type="button" aria-label="Panel schließen">✕</button>
         </div>
+        <div class="sp-tabs" id="side-panel-tabs" role="tablist" aria-label="Unterbereiche" hidden></div>
         <div class="sp-body" id="side-panel-body"></div>
       </section>
 
@@ -1088,6 +1156,11 @@
 
       <!-- STAGE: Core in der Mitte, Unterhaltung wächst von unten -->
       <main class="stage">
+        <button class="ws-dock-pill" id="ws-dock-pill" type="button" title="Workspace im Split-View öffnen">
+          <svg viewBox="0 0 256 256" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M104,40H56A16,16,0,0,0,40,56v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V56A16,16,0,0,0,104,40Zm0,64H56V56h48v48Zm96-64H152a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V56A16,16,0,0,0,200,40Zm0,64H152V56h48v48Zm-96,32H56a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V152A16,16,0,0,0,104,136Zm0,64H56V152h48v48Zm96-64H152a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V152A16,16,0,0,0,200,136Zm0,64H152V152h48v48Z"></path></svg>
+          <span id="ws-dock-label">Workspace · Builder</span>
+          <span class="ws-dock-dot" id="ws-dock-dot" hidden></span>
+        </button>
         <div class="stars stars-far" aria-hidden="true"></div>
         <div class="stars stars-near" aria-hidden="true"></div>
 
@@ -1192,10 +1265,18 @@
       </aside>
     </div>
 
-    <!-- BUILD — Funktion in builder-view.js (Blueprint in #builder-network, graph_state, Toggles, Positions-Speicherung). -->
+    <div id="ws-splitter" role="separator" aria-orientation="vertical" aria-label="Breite zwischen Chat und Workspace anpassen" tabindex="0" hidden></div>
+
+    <!-- BUILD / WORKSPACE — Funktion in builder-view.js + workspace-view.js -->
     <div id="builder-view" hidden>
       <!-- Workspace (Anhang E.6): Reiter und Module baut workspace-view.js; Builder bleibt #builder-layout -->
-      <div id="ws-bar" role="tablist" aria-label="Workspace-Module"></div>
+      <div class="ws-header">
+        <div id="ws-bar" role="tablist" aria-label="Workspace-Module"></div>
+        <div class="ws-bar-actions">
+          <button class="sp-btn ghost" id="ws-expand-btn" type="button" aria-pressed="false" title="Zwischen Split-View und Vollbild wechseln">Vollbild</button>
+          <button class="sp-btn ghost" id="ws-close-btn" type="button" title="Zurück zu Stage">Schließen</button>
+        </div>
+      </div>
       <div id="ws-banner" role="status" aria-live="polite" hidden>
         <span id="ws-banner-text"></span>
         <button class="action-btn" id="ws-banner-back" type="button">Zurück</button>
@@ -1338,6 +1419,7 @@
   <script src="panel-workflows.js"></script>
   <script src="panel-agents.js"></script>
   <script src="panel-traces.js"></script>
+  <script src="panel-observability.js"></script>
   <script src="panel-ops.js"></script>
   <script src="panel-health.js"></script>
   <script src="appearance.js"></script>

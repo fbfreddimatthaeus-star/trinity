@@ -65,6 +65,18 @@
       return now;
     }
 
+    function setDock(dock) {
+      const workBtn = buttons.find((b) => b.dataset.ctx === "work");
+      if (!workBtn) return;
+      const connected = Boolean(dock && dock.connected);
+      workBtn.textContent = connected ? "Work · Verbunden" : "Work · Lokal";
+      if (connected && dock.workspace_name) {
+        workBtn.title = `Work-Kontext — Verbunden mit ${dock.workspace_name}`;
+      } else {
+        workBtn.title = "Work-Kontext — Workflows mit eigenem lokalem Datenraum, Gespräche nur in Personal";
+      }
+    }
+
     for (const b of buttons) b.addEventListener("click", () => choose(b.dataset.ctx));
     areaSelect?.addEventListener("change", () => onArea?.(areaSelect.value));
     set("personal");
@@ -74,6 +86,7 @@
       apply: (next) => (next === ctx ? ctx : set(next)),
       toggle: () => choose(ctx === "work" ? "personal" : "work"),
       showAreas,
+      setDock,
     };
   }
 

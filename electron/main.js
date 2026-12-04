@@ -238,6 +238,8 @@ function registerBuilderResizeHandlers() {
   // B7, auch für das Setup-Fenster
   ipcMain.handle("get-ws-token", (event) => (isFromMainWindow(event) || setupWindow.isFromWizard(event)
     ? settingsIO.readWsToken() : null));
+  ipcMain.handle("get-runtime-ports", (event) => (isFromMainWindow(event) || setupWindow.isFromWizard(event)
+    ? settingsIO.readRuntimePorts() : null));
 }
 
 // Marketplace Schritt 3c (ADR 0006 Punkt 4): Absender ist index.html im Hauptframe des HUD, kein iframe, keine fremde Seite

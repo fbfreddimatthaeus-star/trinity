@@ -53,7 +53,7 @@ class ModuleHost:
     def __init__(self, module_id: str, entry, data_dir, broker=None, *, memory_mb: int = 128,
                  cpu_seconds: float = 10, active_processes: int = 1, start_timeout: float = 10,
                  run_timeout: float = 30, max_calls: int = 50, context_id: str = "personal",
-                 low_integrity: bool = True, python: str | None = None):
+                 low_integrity: bool = True, python: str | None = None, link_manager=None):
         """low_integrity=False nur für Gegenproben in Tests."""
         self.module_id = module_id
         self.entry = Path(entry).resolve()
@@ -63,6 +63,7 @@ class ModuleHost:
         self.start_timeout, self.run_timeout, self.max_calls = start_timeout, run_timeout, max_calls
         self.context_id, self.low_integrity = context_id, low_integrity
         self.python = python or getattr(sys, "_base_executable", sys.executable)   # nie der venv-Starter
+        self.link_manager = link_manager
         self._stop = threading.Event()
         self._proc = None
 
@@ -79,10 +80,16 @@ class ModuleHost:
     def run(self) -> dict:
         out = {"ok": False, "herkunft": f"module:{self.module_id}", "vertrauen": "untrusted", "calls": 0}
         job = proc = None
+        adapter = None
         try:
-            if self._stop.is_set():
+            if self._stop.is_set() or (self.link_manager is not None and self.link_manager.halted):
                 raise HostError("gestoppt (Not-Aus)")
             self._check_separation()
+            scopes = self.broker.scopes_for(self.module_id) if self.broker is not None else []
+            if self.link_manager is not None:
+                from .link_adapter import ModuleLinkAdapter
+                adapter = ModuleLinkAdapter(self.link_manager, self.module_id, self.stop, scopes)
+                adapter.register()
             try:
                 job = ws.create_job(self.memory_mb * 1024 * 1024, self.cpu_seconds, self.active_processes)
                 out["limits"] = ws.query_limits(job)
@@ -142,6 +149,8 @@ class ModuleHost:
         except HostError as exc:
             out["error"] = "gestoppt (Not-Aus)" if self._stop.is_set() else str(exc)
         finally:
+            if adapter is not None:
+                adapter.unregister()
             if job is not None:
                 ws.close(job)                      # beendet alles im Job
             if proc is not None:

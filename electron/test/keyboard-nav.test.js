@@ -106,7 +106,7 @@ describe("Verdrahtung im HUD (E.8)", () => {
   it("panels.js: Rail und Panel gebunden, Fokus beim Öffnen ins Panel und beim Schließen zurück", () => {
     assert.match(panels, /window\.TrinityKeyboard\?\.bindRail\(document\.querySelector\("\.rail"\)\)/);
     assert.match(panels, /window\.TrinityKeyboard\?\.bindTrap\(panelEl\)/);
-    assert.match(panels, /else openPanel\(id, \{ focus: true \}\)/);
+    assert.match(panels, /openPanel\(targetId, \{ focus: true \}\)/);
     assert.match(panels, /openPanel: \(id\) => openPanel\(id, \{ focus: true \}\)/);
     assert.match(panels, /if \(opts\.focus\) panelEl\.focus\(\{ preventScroll: true \}\)/);
     assert.match(panels, /back && back\.isConnected && !back\.hidden\) back\.focus\(\)/);

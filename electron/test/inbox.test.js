@@ -177,6 +177,33 @@ describe("Inbox — Workflows je Kontext (Vorschlag c)", () => {
     assert.equal(Inbox.WORK_MOCK, undefined);
     assert.doesNotMatch(src, /mock/i);
   });
+
+  it("Self-Dev-Freigabe direkt in der Inbox mit Freigeben/Ablehnen-Aktionen (Stufe B)", () => {
+    const doc = fakeDocument();
+    const root = doc.createElement("div");
+    const countEl = doc.createElement("span");
+    const actions = [];
+    const inbox = Inbox.create(root, { countEl, doc, onAction: (msg) => actions.push(msg) });
+    inbox.onMessage({
+      type: "selfdev_approval_pending",
+      suggestion_id: "sd-42",
+      title: "Timer-Fix",
+      target_files: ["backend/main.py"],
+    });
+    assert.equal(inbox.items().length, 1);
+    assert.equal(countEl.textContent, "1");
+    const row = rows(root)[0];
+    const btns = row.children.find((c) => c.className === "ib-actions").children;
+    assert.equal(btns.length, 2);
+    btns[0].listeners.click({ stopPropagation() {} });
+    btns[1].listeners.click({ stopPropagation() {} });
+    assert.deepEqual(actions, [
+      { type: "selfdev_approve", suggestion_id: "sd-42" },
+      { type: "selfdev_reject", suggestion_id: "sd-42" },
+    ]);
+    inbox.onMessage({ type: "selfdev_approval_resolved", suggestion_id: "sd-42" });
+    assert.equal(inbox.items().length, 0);
+  });
 });
 
 describe("Inbox — keine eigene Entscheidung, keine Speicherung, Verdrahtung", () => {

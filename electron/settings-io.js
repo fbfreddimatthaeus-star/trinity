@@ -50,6 +50,16 @@ function readConfirmKey() {
   }
 }
 
+function readRuntimePorts() {
+  try {
+    const raw = fs.readFileSync(path.join(path.dirname(settingsPath()), "runtime_ports.json"), "utf-8");
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch (_err) {
+    return null;
+  }
+}
+
 function examplePath() {
   return path.join(PROJECT_ROOT, "config", "settings.example.json");
 }
@@ -160,4 +170,5 @@ module.exports = {
   PROJECT_ROOT, settingsPath, examplePath, loadSettings, updateSettings, deepMerge, SettingsError, settingsFileIsInvalid,
   readWsToken,
   readConfirmKey,
+  readRuntimePorts,
 };

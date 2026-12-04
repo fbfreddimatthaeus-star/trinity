@@ -172,7 +172,7 @@
     });
     $("rr-notices")?.addEventListener("click", () => $("meldungen-btn")?.click());
 
-    // --- Chat: Ambient <-> Interaction
+    // --- Chat: Ambient <-> Interaction / Split / Workspace
     const modeLabel = $("mode-label");
     const rrTitle = $("rr-title");
     const resume = $("chat-resume");
@@ -180,16 +180,19 @@
     let chatOpen = false;
     let idleTimer = null;
     let builderActive = false;
+    let workspaceMode = "stage"; // "stage" | "split" | "workspace"
     function renderMode() {
-      if (modeLabel) modeLabel.textContent = builderActive ? "Builder · Canvas" : chatOpen ? "Interaction" : "Ambient";
+      const modeNames = { stage: chatOpen ? "Interaction" : "Ambient", split: "Split · Workspace", workspace: "Workspace" };
+      if (modeLabel) modeLabel.textContent = modeNames[workspaceMode] || (builderActive ? "Workspace" : chatOpen ? "Interaction" : "Ambient");
       if (rrTitle) rrTitle.textContent = chatOpen ? "Kontext dieser Unterhaltung" : "System";
       const conv = doc.querySelector('.rr-sec[data-sec="conversation"]');
       if (conv) conv.hidden = !chatOpen || turns === 0;
     }
     function armIdle() {
-      if (opts.noTimers) return;
+      if (opts.noTimers || workspaceMode === "split") return;
       clearTimeout(idleTimer);
       idleTimer = setTimeout(() => {
+        if (workspaceMode === "split") return;
         // nach 90 s ohne Interaktion zurück in den Grundzustand — aber nie, während getippt wird
         if (doc.activeElement !== $("text-input") || !$("text-input").value) closeChat();
       }, IDLE_COLLAPSE_MS);
@@ -421,13 +424,22 @@
       if (count) { count.textContent = high ? "hoch" : "live"; count.classList.toggle("hot", high); }
     }
 
-    function setBuilderActive(on) {
-      builderActive = Boolean(on);
+    function setWorkspaceMode(mode) {
+      workspaceMode = mode === "split" || mode === "workspace" ? mode : "stage";
+      builderActive = workspaceMode !== "stage";
+      if (workspaceMode === "split") {
+        clearTimeout(idleTimer);
+        openChat();
+      }
       renderMode();
     }
 
+    function setBuilderActive(on) {
+      setWorkspaceMode(on ? "workspace" : "stage");
+    }
+
     renderMode();
-    return { onState, onMessage, onNotice, onActivity, seedActivity, onDashboardData, onGraphState, onSystemLoad, setNoticeCount, setBuilderActive, setMute, setHalt,
+    return { onState, onMessage, onNotice, onActivity, seedActivity, onDashboardData, onGraphState, onSystemLoad, setNoticeCount, setBuilderActive, setWorkspaceMode, setMute, setHalt,
       openChat, closeChat, fitInput, isChatOpen: () => chatOpen, stop: () => { clearInterval(clockTimer); clearTimeout(idleTimer); } };
   }
 
